@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Printer, RefreshCw, RotateCw } from 'lucide-react';
 import { SHEET_STANDARDS } from '../../data/catalogs';
 import { CuttingSettings, SheetStandardId } from '../../types/workbench';
@@ -9,6 +9,8 @@ import {
   recalculateSheetStats,
   SheetPlan2D
 } from '../../utils/cuttingOptimizer2D';
+import { useWorkbench } from '../../context/WorkbenchContext';
+import { computeBenchMachiningSummary, getPieceMachining2D } from '../../utils/pieceMachining2D';
 import { printSheetCuttingPlan } from '../../utils/printPlans';
 
 interface SheetCutting2DPanelProps {
@@ -38,9 +40,21 @@ export const SheetCutting2DPanel: React.FC<SheetCutting2DPanelProps> = ({
   selectedPartKey,
   onSelectPartKey
 }) => {
+  const { model } = useWorkbench();
+  const machiningSummary = useMemo(() => computeBenchMachiningSummary(model), [model]);
   const [localPlan, setLocalPlan] = useState<CuttingResult2D>(plan);
   const [activeSheetIdx, setActiveSheetIdx] = useState(0);
   const [selectedPlacedId, setSelectedPlacedId] = useState<string | null>(null);
+  const [showMachining, setShowMachining] = useState(true);
+  const [hoveredMachining, setHoveredMachining] = useState<{
+    label: string;
+    sizeLabel: string;
+    posLabel: string;
+    pieceLabel: string;
+    color: string;
+    screenX: number;
+    screenY: number;
+  } | null>(null);
   const [dragging, setDragging] = useState<{
     pieceId: string;
     offsetX: number;
@@ -283,6 +297,14 @@ export const SheetCutting2DPanel: React.FC<SheetCutting2DPanelProps> = ({
             />
             mm
           </label>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5 }}>
+            <input
+              type="checkbox"
+              checked={showMachining}
+              onChange={(e) => setShowMachining(e.target.checked)}
+            />
+            Furos & Usinagem
+          </label>
         </div>
 
         <div style={{ display: 'flex', gap: 6 }}>
@@ -321,6 +343,12 @@ export const SheetCutting2DPanel: React.FC<SheetCutting2DPanelProps> = ({
           </span>
           <span className="badge badge-warn">
             Perda: {(100 - localPlan.overallEfficiencyPct).toFixed(1)}%
+          </span>
+          <span
+            className="badge badge-info"
+            title={`Dog Holes: ${machiningSummary.dogHoles} • Chumbadores Parede: ${machiningSummary.wallAnchorHoles} • Ferrolhos: ${machiningSummary.latchBoltHoles} • Pocket Holes: ${machiningSummary.pocketHoles} • Recortes/Canais: ${machiningSummary.cutoutsAndTracks}`}
+          >
+            Furos: {machiningSummary.totalCircularHoles} • Pocket: {machiningSummary.pocketHoles}
           </span>
         </div>
       </div>
@@ -368,67 +396,182 @@ export const SheetCutting2DPanel: React.FC<SheetCutting2DPanelProps> = ({
             />
 
             {/* Peças */}
-            {currentSheet.placedPieces.map((piece, idx) => {
-              const isDraggingThis = dragging?.pieceId === piece.id;
-              const px = isDraggingThis ? dragging.x : piece.x;
-              const py = isDraggingThis ? dragging.y : piece.y;
-              const color = PIECE_COLORS[idx % PIECE_COLORS.length];
-              const isSelected =
-                selectedPlacedId === piece.id || selectedPartKey === piece.pieceKey;
-              const stroke = isDraggingThis && !dragging.valid
-                ? '#ef4444'
-                : isSelected
-                  ? '#ffffff'
-                  : color.stroke;
-              const fontSize = Math.min(40, Math.max(18, piece.w / 24));
+            {(() => {
+              const keyCounters: Record<string, number> = {};
+              return currentSheet.placedPieces.map((piece, idx) => {
+                const instIdx = keyCounters[piece.pieceKey] ?? 0;
+                keyCounters[piece.pieceKey] = instIdx + 1;
 
-              return (
-                <g
-                  key={piece.id}
-                  transform={`translate(${px}, ${py})`}
-                  style={{ cursor: 'grab' }}
-                  onPointerDown={(e) => handlePointerDown(e, piece)}
-                >
-                  <title>{`${piece.label} — ${piece.origLengthMm} × ${piece.origWidthMm} × ${piece.thicknessMm} mm (${piece.module})`}</title>
-                  <rect
-                    width={piece.w}
-                    height={piece.h}
-                    rx={4}
-                    fill={isDraggingThis && !dragging.valid ? 'rgba(239,68,68,0.35)' : color.fill}
-                    stroke={stroke}
-                    strokeWidth={isSelected ? 6 : 3}
-                  />
-                  <text
-                    x={piece.w / 2}
-                    y={piece.h / 2 - fontSize * 0.45}
-                    textAnchor="middle"
-                    dominantBaseline="middle"
-                    fill="#f8fafc"
-                    fontSize={fontSize}
-                    fontWeight={700}
+                const isDraggingThis = dragging?.pieceId === piece.id;
+                const px = isDraggingThis ? dragging.x : piece.x;
+                const py = isDraggingThis ? dragging.y : piece.y;
+                const color = PIECE_COLORS[idx % PIECE_COLORS.length];
+                const isSelected =
+                  selectedPlacedId === piece.id || selectedPartKey === piece.pieceKey;
+                const stroke = isDraggingThis && !dragging.valid
+                  ? '#ef4444'
+                  : isSelected
+                    ? '#ffffff'
+                    : color.stroke;
+                const fontSize = Math.min(40, Math.max(18, piece.w / 24));
+                const machiningShapes = showMachining
+                  ? getPieceMachining2D(
+                      piece.pieceKey,
+                      instIdx,
+                      piece.origLengthMm,
+                      piece.origWidthMm,
+                      model.config,
+                      model.dims
+                    )
+                  : [];
+
+                return (
+                  <g
+                    key={piece.id}
+                    transform={`translate(${px}, ${py})`}
+                    style={{ cursor: 'grab' }}
+                    onPointerDown={(e) => handlePointerDown(e, piece)}
                   >
-                    {piece.label}
-                  </text>
-                  <text
-                    x={piece.w / 2}
-                    y={piece.h / 2 + fontSize * 0.75}
-                    textAnchor="middle"
-                    dominantBaseline="middle"
-                    fill="#fbbf24"
-                    fontSize={Math.max(16, fontSize * 0.8)}
-                    fontWeight={700}
-                    fontFamily="JetBrains Mono, monospace"
-                  >
-                    {piece.w} × {piece.h} mm {piece.rotated ? '↻' : ''}
-                  </text>
-                </g>
-              );
-            })}
+                    <title>{`${piece.label} — ${piece.origLengthMm} × ${piece.origWidthMm} × ${piece.thicknessMm} mm (${piece.module})`}</title>
+                    <rect
+                      width={piece.w}
+                      height={piece.h}
+                      rx={4}
+                      fill={isDraggingThis && !dragging.valid ? 'rgba(239,68,68,0.35)' : color.fill}
+                      stroke={stroke}
+                      strokeWidth={isSelected ? 6 : 3}
+                    />
+                    {/* Furos, rasgos e recortes de usinagem */}
+                    {machiningShapes.map((m, mi) => {
+                      if (m.kind === 'circle') {
+                        const cx = piece.rotated ? piece.origWidthMm - m.cy : m.cx;
+                        const cy = piece.rotated ? m.cx : m.cy;
+                        const sizeLabel = m.sizeLabel ?? `Ø ${Math.round(m.r * 2)} mm`;
+                        const posLabel = `Centro: X=${Math.round(cx)} mm, Y=${Math.round(cy)} mm`;
+                        return (
+                          <circle
+                            key={mi}
+                            cx={cx}
+                            cy={cy}
+                            r={m.r}
+                            fill={m.fill ?? 'rgba(251, 191, 36, 0.3)'}
+                            stroke={m.color}
+                            strokeWidth={2}
+                            style={{ cursor: 'help' }}
+                            onPointerMove={(e) => {
+                              e.stopPropagation();
+                              setHoveredMachining({
+                                label: m.label ?? 'Furo',
+                                sizeLabel,
+                                posLabel,
+                                pieceLabel: piece.label,
+                                color: m.color,
+                                screenX: e.clientX,
+                                screenY: e.clientY
+                              });
+                            }}
+                            onPointerLeave={() => setHoveredMachining(null)}
+                          />
+                        );
+                      }
+                      const rx = piece.rotated ? piece.origWidthMm - m.y - m.h : m.x;
+                      const ry = piece.rotated ? m.x : m.y;
+                      const rw = piece.rotated ? m.h : m.w;
+                      const rh = piece.rotated ? m.w : m.h;
+                      const sizeLabel = m.sizeLabel ?? `${Math.round(rw)} × ${Math.round(rh)} mm`;
+                      const posLabel = `Posição: X=${Math.round(rx)} mm, Y=${Math.round(ry)} mm (centro X=${Math.round(rx + rw / 2)}, Y=${Math.round(ry + rh / 2)} mm)`;
+                      return (
+                        <rect
+                          key={mi}
+                          x={rx}
+                          y={ry}
+                          width={rw}
+                          height={rh}
+                          fill={m.fill ?? 'rgba(56, 189, 248, 0.25)'}
+                          stroke={m.color}
+                          strokeWidth={2}
+                          strokeDasharray={m.dashed ? '10,6' : undefined}
+                          style={{ cursor: 'help' }}
+                          onPointerMove={(e) => {
+                            e.stopPropagation();
+                            setHoveredMachining({
+                              label: m.label ?? 'Usinagem',
+                              sizeLabel,
+                              posLabel,
+                              pieceLabel: piece.label,
+                              color: m.color,
+                              screenX: e.clientX,
+                              screenY: e.clientY
+                            });
+                          }}
+                          onPointerLeave={() => setHoveredMachining(null)}
+                        />
+                      );
+                    })}
+                    <text
+                      x={piece.w / 2}
+                      y={piece.h / 2 - fontSize * 0.45}
+                      textAnchor="middle"
+                      dominantBaseline="middle"
+                      fill="#f8fafc"
+                      fontSize={fontSize}
+                      fontWeight={700}
+                    >
+                      {piece.label}
+                    </text>
+                    <text
+                      x={piece.w / 2}
+                      y={piece.h / 2 + fontSize * 0.75}
+                      textAnchor="middle"
+                      dominantBaseline="middle"
+                      fill="#fbbf24"
+                      fontSize={Math.max(16, fontSize * 0.8)}
+                      fontWeight={700}
+                      fontFamily="JetBrains Mono, monospace"
+                    >
+                      {piece.w} × {piece.h} mm {piece.rotated ? '↻' : ''}
+                    </text>
+                  </g>
+                );
+              });
+            })()}
           </svg>
         ) : (
           <div style={{ color: 'var(--text-muted)' }}>Nenhuma chapa neste grupo.</div>
         )}
       </div>
+
+      {/* Tooltip detalhado ao passar o mouse sobre furos e usinagens */}
+      {hoveredMachining && (
+        <div
+          style={{
+            position: 'fixed',
+            left: hoveredMachining.screenX + 14,
+            top: hoveredMachining.screenY + 14,
+            zIndex: 60,
+            pointerEvents: 'none',
+            background: 'rgba(15, 23, 42, 0.96)',
+            border: `1px solid ${hoveredMachining.color}`,
+            borderRadius: 8,
+            padding: '8px 11px',
+            boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
+            minWidth: 210
+          }}
+        >
+          <div style={{ fontSize: 10, fontWeight: 700, textTransform: 'uppercase', color: hoveredMachining.color }}>
+            Usinagem • {hoveredMachining.pieceLabel}
+          </div>
+          <div style={{ fontSize: 13, fontWeight: 700, color: '#f8fafc', marginTop: 2 }}>
+            {hoveredMachining.label}
+          </div>
+          <div style={{ fontSize: 12, fontWeight: 700, color: '#fbbf24', fontFamily: 'JetBrains Mono, monospace', marginTop: 3 }}>
+            Tamanho: {hoveredMachining.sizeLabel}
+          </div>
+          <div style={{ fontSize: 11, color: '#94a3b8', fontFamily: 'JetBrains Mono, monospace', marginTop: 2 }}>
+            {hoveredMachining.posLabel}
+          </div>
+        </div>
+      )}
 
       {/* Inspetor da Peça Selecionada */}
       {selectedPiece && (

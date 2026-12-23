@@ -1,5 +1,5 @@
 import React from 'react';
-import { Box, ClipboardList, Scale, Scissors, ShoppingCart } from 'lucide-react';
+import { Box, ClipboardList, Scale, Scissors, ShoppingCart, Wrench } from 'lucide-react';
 import { useWorkbench } from '../../context/WorkbenchContext';
 import { ViewMode } from '../../types/workbench';
 
@@ -8,7 +8,8 @@ const TABS: Array<{ id: ViewMode; label: string; icon: React.ReactNode }> = [
   { id: 'cutting', label: '2. Peças & Plano de Corte', icon: <Scissors size={14} /> },
   { id: 'materials', label: '3. Materiais & Compras', icon: <ShoppingCart size={14} /> },
   { id: 'weights', label: '4. Pesos & Cargas', icon: <Scale size={14} /> },
-  { id: 'execution', label: '5. Plano de Execução', icon: <ClipboardList size={14} /> }
+  { id: 'execution', label: '5. Plano de Execução', icon: <ClipboardList size={14} /> },
+  { id: 'tools', label: '6. Ferramentas', icon: <Wrench size={14} /> }
 ];
 
 export const WorkspaceSwitcher: React.FC = () => {

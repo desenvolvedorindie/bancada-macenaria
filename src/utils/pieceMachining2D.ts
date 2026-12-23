@@ -1,0 +1,564 @@
+import { BenchGeometryModel, DerivedDimensions, WorkbenchConfig } from '../types/workbench';
+
+export type MachiningShape2D =
+  | {
+      kind: 'circle';
+      cx: number;
+      cy: number;
+      r: number;
+      color: string;
+      fill?: string;
+      label?: string;
+      sizeLabel?: string;
+    }
+  | {
+      kind: 'rect';
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      color: string;
+      fill?: string;
+      dashed?: boolean;
+      label?: string;
+      sizeLabel?: string;
+    };
+
+/**
+ * Gera os furos, rasgos e recortes de usinagem em coordenadas locais da peça (mm),
+ * considerando a orientação original (0..origLengthMm × 0..origWidthMm).
+ */
+export function getPieceMachining2D(
+  pieceKey: string,
+  instanceIndex: number,
+  origL: number,
+  origW: number,
+  config: WorkbenchConfig,
+  dims: DerivedDimensions
+): MachiningShape2D[] {
+  const shapes: MachiningShape2D[] = [];
+  const ov = config.overhangMm;
+
+  // 1. TAMPO (top_panel / top_panel_2)
+  if (
+    pieceKey === 'top_panel' ||
+    pieceKey === 'top_panel_2' ||
+    pieceKey === 'top_main' ||
+    pieceKey === 'top_second'
+  ) {
+    const L = origL;
+    const D = origW;
+    const frameL = dims.frameL;
+    const frameD = dims.frameD;
+    const innerFrameD = dims.innerFrameD;
+    const hingeAbsXTop = frameL / 2 - dims.apronT - dims.legW;
+
+    // Demarcação onde passa a caixa estrutural sob o tampo (beiral + parede das longarinas/cabeceiras + travessa central)
+    shapes.push({
+      kind: 'rect',
+      x: ov,
+      y: ov,
+      w: frameL,
+      h: frameD,
+      color: '#10b981',
+      fill: 'none',
+      dashed: true,
+      label: 'Caixa Estrutural (Contorno Externo)',
+      sizeLabel: `${Math.round(frameL)} × ${Math.round(frameD)} mm (beiral ${ov} mm)`
+    });
+    shapes.push({
+      kind: 'rect',
+      x: ov + dims.apronT,
+      y: ov + dims.apronT,
+      w: dims.innerFrameL,
+      h: dims.innerFrameD,
+      color: '#10b981',
+      fill: 'none',
+      dashed: true,
+      label: 'Caixa Estrutural (Contorno Interno)',
+      sizeLabel: `${Math.round(dims.innerFrameL)} × ${Math.round(dims.innerFrameD)} mm (parede ${dims.apronT} mm)`
+    });
+    shapes.push({
+      kind: 'rect',
+      x: L / 2 - dims.legW / 2,
+      y: ov + dims.apronT,
+      w: dims.legW,
+      h: dims.innerFrameD,
+      color: '#10b981',
+      fill: 'rgba(16, 185, 129, 0.08)',
+      dashed: true,
+      label: 'Travessa Divisória Central (Caixa)',
+      sizeLabel: `${dims.legW} × ${Math.round(dims.innerFrameD)} mm`
+    });
+    const sawCutAlongX = 690;
+    const sawCutAlongZ = 690;
+    const maxInnerHalfX = Math.max(sawCutAlongX / 2, hingeAbsXTop - 55);
+    const totalSpanX = maxInnerHalfX * 2;
+    const hasSaw =
+      Boolean(config.includeTableSaw) &&
+      totalSpanX >= sawCutAlongX &&
+      innerFrameD >= sawCutAlongZ - (ov + dims.apronT);
+
+    const maxSawTravel = Math.max(0, totalSpanX - sawCutAlongX);
+    const sawTravel =
+      config.tableSawOffsetMm !== undefined
+        ? Math.max(0, Math.min(maxSawTravel, config.tableSawOffsetMm))
+        : maxSawTravel;
+    const cutCenterX = L / 2 - maxInnerHalfX + sawCutAlongX / 2 + sawTravel;
+    const cutX0 = cutCenterX - sawCutAlongX / 2;
+    const cutX1 = cutCenterX + sawCutAlongX / 2;
+    const cutY0 = D - sawCutAlongZ;
+
+    if (hasSaw) {
+      shapes.push({
+        kind: 'rect',
+        x: Math.max(0, cutX0),
+        y: Math.max(0, cutY0),
+        w: Math.min(L, cutX1) - Math.max(0, cutX0),
+        h: D - Math.max(0, cutY0),
+        color: '#f43f5e',
+        fill: 'rgba(244, 63, 94, 0.22)',
+        dashed: true,
+        label: 'Recorte Bosch GTS 254',
+        sizeLabel: `${Math.round(Math.min(L, cutX1) - Math.max(0, cutX0))} × ${Math.round(D - Math.max(0, cutY0))} mm (passante)`
+      });
+    }
+
+    const routerPlateW = 205;
+    const routerPlateD = 164;
+    const routerThroughW = 136;
+    const routerThroughD = 136;
+    const hasRouter =
+      Boolean(config.includeRouterTable) &&
+      totalSpanX >= routerPlateW &&
+      innerFrameD >= routerPlateD + 20;
+    const maxRouterX = Math.max(0, maxInnerHalfX * 2 - routerPlateW);
+    const routerTravelX =
+      config.routerOffsetXMm !== undefined
+        ? Math.max(0, Math.min(maxRouterX, config.routerOffsetXMm))
+        : maxRouterX * 0.15;
+    const routerCX = L / 2 - maxInnerHalfX + routerPlateW / 2 + routerTravelX;
+
+    const maxRouterZ = Math.max(0, innerFrameD - routerPlateD - 20);
+    const routerTravelZ =
+      config.routerOffsetZMm !== undefined
+        ? Math.max(0, Math.min(maxRouterZ, config.routerOffsetZMm))
+        : maxRouterZ * 0.5;
+    const routerCY = D / 2 - (innerFrameD / 2 - 10) + routerPlateD / 2 + routerTravelZ;
+
+    if (hasRouter) {
+      shapes.push({
+        kind: 'rect',
+        x: routerCX - routerPlateW / 2,
+        y: routerCY - routerPlateD / 2,
+        w: routerPlateW,
+        h: routerPlateD,
+        color: '#a855f7',
+        fill: 'rgba(168, 85, 247, 0.2)',
+        dashed: true,
+        label: 'Rebaixo Tupia RT0700',
+        sizeLabel: '205 × 164 mm (prof. 5 mm)'
+      });
+      shapes.push({
+        kind: 'rect',
+        x: routerCX - routerThroughW / 2,
+        y: routerCY - routerThroughD / 2,
+        w: routerThroughW,
+        h: routerThroughD,
+        color: '#c084fc',
+        fill: 'rgba(192, 132, 252, 0.32)',
+        label: 'Furo Passante Tupia RT0700',
+        sizeLabel: '136 × 136 mm (passante)'
+      });
+    }
+
+    const tTrackLayout = config.tTrackLayout ?? 'double_long';
+    const tTrackLenX = Math.max(400, L - 2 * (ov + dims.apronT + 40));
+    const tTrackBackY = ov + dims.apronT + 65;
+    const tTrackMidY = hasSaw ? cutY0 - 55 : D - ov - dims.apronT - 65;
+    const tTrackTransX =
+      hasSaw && cutCenterX < L / 2
+        ? L - ov - dims.apronT - 65
+        : ov + dims.apronT + 65;
+    const tTrackTransLenZ = Math.max(400, D - 2 * (ov + dims.apronT + 90));
+
+    if (config.includeTTrack) {
+      shapes.push({
+        kind: 'rect',
+        x: (L - tTrackLenX) / 2,
+        y: tTrackBackY - 9.5,
+        w: tTrackLenX,
+        h: 19,
+        color: '#38bdf8',
+        fill: 'rgba(56, 189, 248, 0.28)',
+        label: 'Canal T-Track',
+        sizeLabel: `${Math.round(tTrackLenX)} × 19 mm (prof. 9,5 mm)`
+      });
+      if (tTrackLayout === 'double_long') {
+        shapes.push({
+          kind: 'rect',
+          x: (L - tTrackLenX) / 2,
+          y: tTrackMidY - 9.5,
+          w: tTrackLenX,
+          h: 19,
+          color: '#38bdf8',
+          fill: 'rgba(56, 189, 248, 0.28)',
+          label: 'Canal T-Track',
+          sizeLabel: `${Math.round(tTrackLenX)} × 19 mm (prof. 9,5 mm)`
+        });
+      } else {
+        shapes.push({
+          kind: 'rect',
+          x: tTrackTransX - 9.5,
+          y: (D - tTrackTransLenZ) / 2,
+          w: 19,
+          h: tTrackTransLenZ,
+          color: '#38bdf8',
+          fill: 'rgba(56, 189, 248, 0.28)',
+          label: 'Canal T-Track Transversal',
+          sizeLabel: `19 × ${Math.round(tTrackTransLenZ)} mm (prof. 9,5 mm)`
+        });
+      }
+    }
+
+    if (config.includeDogHoles) {
+      const r = (config.dogHoleDiameterMm ?? 20) / 2;
+      const spacing = 100;
+      const usableHalfX = Math.max(0, frameL / 2 - dims.apronT - r - 15);
+      const usableHalfY = Math.max(0, frameD / 2 - dims.apronT - r - 15);
+      const countX = Math.max(1, Math.floor((2 * usableHalfX) / spacing) + 1);
+      const countY = Math.max(1, Math.floor((2 * usableHalfY) / spacing) + 1);
+      const startX = L / 2 - ((countX - 1) * spacing) / 2;
+      const startY = D / 2 - ((countY - 1) * spacing) / 2;
+      const ttMargin = r + 20;
+
+      for (let ix = 0; ix < countX; ix++) {
+        const hx = startX + ix * spacing;
+        for (let iz = 0; iz < countY; iz++) {
+          const hy = startY + iz * spacing;
+          if (hasSaw && hx >= cutX0 - r - 15 && hx <= cutX1 + r + 15 && hy >= cutY0 - r - 15) {
+            continue;
+          }
+          if (
+            hasRouter &&
+            hx >= routerCX - routerPlateW / 2 - r - 15 &&
+            hx <= routerCX + routerPlateW / 2 + r + 15 &&
+            hy >= routerCY - routerPlateD / 2 - r - 15 &&
+            hy <= routerCY + routerPlateD / 2 + r + 15
+          ) {
+            continue;
+          }
+          if (config.includeTTrack) {
+            if (Math.abs(hy - tTrackBackY) < ttMargin && Math.abs(hx - L / 2) <= tTrackLenX / 2 + ttMargin) continue;
+            if (tTrackLayout === 'double_long' && Math.abs(hy - tTrackMidY) < ttMargin && Math.abs(hx - L / 2) <= tTrackLenX / 2 + ttMargin) continue;
+            if (tTrackLayout === 'l_shape' && Math.abs(hx - tTrackTransX) < ttMargin && Math.abs(hy - D / 2) <= tTrackTransLenZ / 2 + ttMargin) continue;
+          }
+          shapes.push({
+            kind: 'circle',
+            cx: hx,
+            cy: hy,
+            r,
+            color: '#fbbf24',
+            fill: 'rgba(251, 191, 36, 0.35)',
+            label: 'Dog Hole',
+            sizeLabel: `Ø ${r * 2} mm (passante)`
+          });
+        }
+      }
+    }
+  }
+
+  // 2. LONGARINAS DO QUADRO (apron_long: idx 0 = Frontal, idx 1 = Traseira)
+  if (pieceKey === 'apron_long') {
+    const slotLen = 36;
+    const slotW = 9;
+    // Rasgos horizontais nas pontas
+    for (const endSign of [-1, 1]) {
+      const cx = origL / 2 + endSign * (origL / 2 - slotLen / 2 - 1);
+      for (const yFrac of [0.28, 0.72]) {
+        shapes.push({
+          kind: 'rect',
+          x: cx - slotLen / 2,
+          y: origW * yFrac - slotW / 2,
+          w: slotLen,
+          h: slotW,
+          color: '#38bdf8',
+          fill: 'rgba(56, 189, 248, 0.25)',
+          label: 'Pocket Hole (Canto)',
+          sizeLabel: '36 × 9 mm (prof. ~10 mm)'
+        });
+      }
+    }
+    // Rasgos verticais faceando a borda superior (y = 0)
+    for (const baySign of [-1, 1]) {
+      const bayStart = baySign === -1 ? 65 : origL / 2 + dims.legW / 2 + 40;
+      const bayEnd = baySign === -1 ? origL / 2 - dims.legW / 2 - 40 : origL - 65;
+      if (bayEnd - bayStart > 120) {
+        for (const px of [
+          bayStart,
+          bayStart + 55,
+          (bayStart + bayEnd) / 2 - 25,
+          (bayStart + bayEnd) / 2 + 25,
+          bayEnd - 55,
+          bayEnd
+        ]) {
+          shapes.push({
+            kind: 'rect',
+            x: px - slotW / 2,
+            y: 1,
+            w: slotW,
+            h: slotLen,
+            color: '#38bdf8',
+            fill: 'rgba(56, 189, 248, 0.25)',
+            label: 'Pocket Hole (Tampo)',
+            sizeLabel: '9 × 36 mm (prof. ~10 mm)'
+          });
+        }
+      }
+    }
+    // 2 furos Ø 15 mm dos ferrolhos apenas na longarina frontal (instância 0)
+    if (instanceIndex === 0) {
+      const minWallLatchMm = Math.ceil((dims.railH / 2 + 25) / 5) * 5;
+      const maxWallLatchSpanMm = Math.min(dims.backPanelLengthMm, config.tableLengthMm);
+      const maxWallLatchMm = Math.max(
+        minWallLatchMm,
+        Math.floor((maxWallLatchSpanMm / 2 - dims.railH / 2 - 15) / 5) * 5
+      );
+      const rawWallLatchMm = config.wallLatchOffsetMm ?? Math.round(config.tableLengthMm * 0.36);
+      const latchOff = Math.max(minWallLatchMm, Math.min(maxWallLatchMm, rawWallLatchMm));
+      const holeY = Math.max(12, Math.min(origW - 12, dims.railT + 7.5 - dims.effectiveTopT));
+      for (const sx of [-1, 1]) {
+        shapes.push({
+          kind: 'circle',
+          cx: origL / 2 + sx * latchOff,
+          cy: holeY,
+          r: 7.5,
+          color: '#f43f5e',
+          fill: 'rgba(244, 63, 94, 0.45)',
+          label: 'Furo Ferrolho da Parede',
+          sizeLabel: 'Ø 15 mm (passante)'
+        });
+      }
+    }
+  }
+
+  // 3. CABECEIRAS LATERAIS (apron_side)
+  if (pieceKey === 'apron_side') {
+    const slotLen = 36;
+    const slotW = 9;
+    const halfSpan = dims.innerFrameD / 2 - 55;
+    for (const dz of [-halfSpan, -halfSpan + 50, -25, 25, halfSpan - 50, halfSpan]) {
+      shapes.push({
+        kind: 'rect',
+        x: origL / 2 + dz - slotW / 2,
+        y: 1,
+        w: slotW,
+        h: slotLen,
+        color: '#38bdf8',
+        fill: 'rgba(56, 189, 248, 0.25)',
+        label: 'Pocket Hole (Tampo)',
+        sizeLabel: '9 × 36 mm (prof. ~10 mm)'
+      });
+    }
+  }
+
+  // 4. PRATELEIRA INFERIOR (lower_shelf)
+  if (pieceKey === 'lower_shelf' && config.includeBottomShelf) {
+    const handleZ = origW / 2 + dims.strT / 2 + 24;
+    const bottomHandleX = Math.min(origL * 0.28, (dims.innerFrameL - 4) * 0.28);
+    for (const sx of [-1, 1]) {
+      shapes.push({
+        kind: 'rect',
+        x: origL / 2 + sx * bottomHandleX - 62.5,
+        y: handleZ - 35,
+        w: 125,
+        h: 70,
+        color: '#f43f5e',
+        fill: 'rgba(244, 63, 94, 0.22)',
+        dashed: true,
+        label: 'Recorte Passagem Puxador',
+        sizeLabel: '125 × 70 mm (passante)'
+      });
+    }
+  }
+
+  // 5. 2ª PRATELEIRA DA BASE (bottom_shelf)
+  if (pieceKey === 'bottom_shelf') {
+    const notchX = dims.legW + 4;
+    const notchY = dims.legD + 4;
+    for (const [cx, cy] of [
+      [0, 0],
+      [origL - notchX, 0],
+      [0, origW - notchY],
+      [origL - notchX, origW - notchY]
+    ]) {
+      shapes.push({
+        kind: 'rect',
+        x: cx,
+        y: cy,
+        w: notchX,
+        h: notchY,
+        color: '#f43f5e',
+        fill: 'rgba(244, 63, 94, 0.22)',
+        dashed: true,
+        label: 'Recorte de Canto (Pé)',
+        sizeLabel: `${notchX} × ${notchY} mm (passante)`
+      });
+    }
+  }
+
+  // 6. CHAPAS DE FIXAÇÃO NA PAREDE (Sarrafo Batente Frontal + Painel / Faixas Traseiras)
+  if (pieceKey === 'wall_ledger_lip') {
+    const boltY = ov + dims.wallLedgerH / 2;
+    for (const frac of [-0.42, -0.25, -0.08, 0.08, 0.25, 0.42]) {
+      shapes.push({
+        kind: 'circle',
+        cx: origL / 2 + frac * origL,
+        cy: boltY,
+        r: 6,
+        color: '#f43f5e',
+        fill: 'rgba(244, 63, 94, 0.45)',
+        label: 'Furo Chumbador Parede (Barrote)',
+        sizeLabel: 'Ø 12 mm (passante)'
+      });
+    }
+  }
+
+  if (pieceKey === 'wall_ledger_back') {
+    for (const frac of [-0.44, -0.15, 0.15, 0.44]) {
+      shapes.push({
+        kind: 'circle',
+        cx: origL / 2 + frac * origL,
+        cy: 45,
+        r: 6,
+        color: '#f43f5e',
+        fill: 'rgba(244, 63, 94, 0.45)',
+        label: 'Furo Chumbador Parede (Superior)',
+        sizeLabel: 'Ø 12 mm (passante)'
+      });
+    }
+    for (const frac of [-0.44, 0, 0.44]) {
+      shapes.push({
+        kind: 'circle',
+        cx: origL / 2 + frac * origL,
+        cy: origW * 0.52,
+        r: 6,
+        color: '#f43f5e',
+        fill: 'rgba(244, 63, 94, 0.45)',
+        label: 'Furo Chumbador Parede (Meio)',
+        sizeLabel: 'Ø 12 mm (passante)'
+      });
+    }
+    const bottomBoltY = origW - dims.wallLedgerH / 2;
+    for (const frac of [-0.42, -0.25, -0.08, 0.08, 0.25, 0.42]) {
+      shapes.push({
+        kind: 'circle',
+        cx: origL / 2 + frac * dims.wallLedgerLength,
+        cy: bottomBoltY,
+        r: 6,
+        color: '#f43f5e',
+        fill: 'rgba(244, 63, 94, 0.45)',
+        label: 'Furo Chumbador Parede (Barrote)',
+        sizeLabel: 'Ø 12 mm (passante)'
+      });
+    }
+  }
+
+  if (pieceKey === 'wall_ledger_back_top') {
+    for (const frac of [-0.44, -0.15, 0.15, 0.44]) {
+      shapes.push({
+        kind: 'circle',
+        cx: origL / 2 + frac * origL,
+        cy: 45,
+        r: 6,
+        color: '#f43f5e',
+        fill: 'rgba(244, 63, 94, 0.45)',
+        label: 'Furo Chumbador Parede (Superior)',
+        sizeLabel: 'Ø 12 mm (passante)'
+      });
+    }
+  }
+
+  if (pieceKey === 'wall_ledger_back_bottom') {
+    const bottomBoltY = origW - dims.wallLedgerH / 2;
+    for (const frac of [-0.42, -0.25, -0.08, 0.08, 0.25, 0.42]) {
+      shapes.push({
+        kind: 'circle',
+        cx: origL / 2 + frac * dims.wallLedgerLength,
+        cy: bottomBoltY,
+        r: 6,
+        color: '#f43f5e',
+        fill: 'rgba(244, 63, 94, 0.45)',
+        label: 'Furo Chumbador Parede (Barrote)',
+        sizeLabel: 'Ø 12 mm (passante)'
+      });
+    }
+  }
+
+  return shapes;
+}
+
+export interface BenchMachiningSummary {
+  totalCircularHoles: number;
+  dogHoles: number;
+  wallAnchorHoles: number;
+  latchBoltHoles: number;
+  pocketHoles: number;
+  cutoutsAndTracks: number;
+  totalOperations: number;
+}
+
+/**
+ * Calcula a contagem total de furos, rasgos Pocket Hole e recortes/canais na bancada.
+ */
+export function computeBenchMachiningSummary(model: BenchGeometryModel): BenchMachiningSummary {
+  let dogHoles = 0;
+  let wallAnchorHoles = 0;
+  let latchBoltHoles = 0;
+  let pocketHoles = 0;
+  let cutoutsAndTracks = 0;
+
+  for (const part of model.parts) {
+    if (part.kind !== 'sheet') continue;
+    // Tampo duplo e sarrafo batente duplo são furados juntos (posições únicas na bancada)
+    const effectiveQty =
+      part.key === 'top_panel_2' ? 0 : part.key === 'wall_ledger_lip' ? 1 : part.qty;
+
+    for (let idx = 0; idx < effectiveQty; idx++) {
+      const shapes = getPieceMachining2D(
+        part.key,
+        idx,
+        part.lengthMm,
+        part.widthMm,
+        model.config,
+        model.dims
+      );
+      for (const s of shapes) {
+        if (s.label?.startsWith('Caixa Estrutural') || s.label?.startsWith('Travessa Divisória')) {
+          continue; // apenas linhas guia visuais
+        }
+        if (s.kind === 'circle') {
+          if (s.label === 'Dog Hole') dogHoles += 1;
+          else if (s.label?.startsWith('Furo Chumbador')) wallAnchorHoles += 1;
+          else if (s.label?.startsWith('Furo Ferrolho')) latchBoltHoles += 1;
+        } else {
+          if (s.label?.startsWith('Pocket Hole')) pocketHoles += 1;
+          else cutoutsAndTracks += 1;
+        }
+      }
+    }
+  }
+
+  const totalCircularHoles = dogHoles + wallAnchorHoles + latchBoltHoles;
+  const totalOperations = totalCircularHoles + pocketHoles + cutoutsAndTracks;
+
+  return {
+    totalCircularHoles,
+    dogHoles,
+    wallAnchorHoles,
+    latchBoltHoles,
+    pocketHoles,
+    cutoutsAndTracks,
+    totalOperations
+  };
+}

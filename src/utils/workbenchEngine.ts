@@ -398,21 +398,21 @@ export function computeWorkbenchModel(
     'apron_long',
     'Longarina do Quadro (Frontal e Traseira)',
     'Quadro Estrutural',
-    frameL,
+    innerFrameL,
     apronH,
     apronT,
     2,
-    `Faixa de ${config.topMaterial} (${apronT} mm); parafusar no tampo com cola PVA${sawApronNote}`
+    `Faixa de ${config.topMaterial} (${apronT} mm); encaixada por dentro das cabeceiras laterais • c/ rasgos Pocket Hole p/ parafusar no tampo e nos cantos com cola PVA${sawApronNote}`
   );
   addSheetPart(
     'apron_side',
     'Cabeceira Lateral do Quadro (Esq. e Dir.)',
     'Quadro Estrutural',
-    innerFrameD,
+    frameD,
     apronH,
     apronT,
     2,
-    `Faixa de ${config.topMaterial} (${apronT} mm); serve de batente lateral externo para as pernas`
+    `Faixa de ${config.topMaterial} (${apronT} mm); fecha os cantos por fora das longarinas, c/ rasgos Pocket Hole p/ fixação oculta no tampo e serve de batente lateral externo para as pernas`
   );
   addLumberPart(
     'apron_center',
@@ -578,8 +578,8 @@ export function computeWorkbenchModel(
     wallLedgerLength,
     wallLedgerH + lipAboveLedgerMm,
     backPanelThicknessMm,
-    1,
-    `Faixa de ${config.topMaterial} (${backPanelThicknessMm} mm, mesma chapa do painel de parede) cobrindo toda a frente do barrote e sobressaindo ${lipAboveLedgerMm} mm acima`
+    2,
+    `2 chapas de ${config.topMaterial} (${backPanelThicknessMm} mm cada = ${backPanelThicknessMm * 2} mm total) coladas/parafusadas na frente do barrote e sobressaindo ${lipAboveLedgerMm} mm acima`
   );
   addLumberPart(
     'wall_latch_block',
@@ -596,7 +596,7 @@ export function computeWorkbenchModel(
   if (config.includeLowerShelf) {
     const cleatDir = config.lowerShelfCleatDirection ?? 'transversal';
     const handleCutNote = config.includeBottomShelf
-      ? ' • c/ 2 recortes (125×45 mm) p/ passagem dos puxadores da 2ª prateleira'
+      ? ' • c/ 2 recortes retos (125×70 mm) p/ passagem dos puxadores inclinados da 2ª prateleira'
       : '';
     if (cleatDir === 'full') {
       const notchX = Math.round(legW / 2 + railT / 2 + 2);
@@ -694,19 +694,29 @@ export function computeWorkbenchModel(
       unitWeightKg: 0.22,
       defaultUnitPriceBRL: 24
     },
+    {
+      id: 'hw_latches',
+      name: 'Trinco Ferrolho 4" Aço Zincado (para Parede)',
+      category: 'Dobradiças & Trincos',
+      spec: '100 × 34 mm — instalado nos 2 calços superiores, travando para baixo na longarina do quadro',
+      qty: 2,
+      unit: 'un',
+      unitWeightKg: 0.18,
+      defaultUnitPriceBRL: 22
+    },
     ...(config.includeLowerShelf
       ? [
         {
           id: 'hw_shelf_latches',
-          name: 'Fecho Rápido Regulável GH-4001 (89–110 mm) c/ Alça Vermelha',
+          name: 'Trava Rápida Sem Folga p/ Prateleira (GH-4001 c/ Fuso + Pino-Guia)',
           category: 'Dobradiças & Trincos' as const,
           spec: config.includeBottomShelf
-            ? 'Aço zincado 3,5"–4,2" — 4 travas p/ prateleira superior + 4 travas nas quinas p/ prateleira da base'
-            : 'Aço zincado 3,5"–4,2" (alça 56×28 mm + gancho triangular + chapa batente) — 4 travas para prender a prateleira inferior ao fechar',
+            ? 'Aço zincado c/ fuso regulável + contraporca e pino-guia cônico — 4 travas p/ prateleira superior + 4 p/ prateleira da base'
+            : 'Aço zincado c/ fuso regulável + contraporca e pino-guia cônico (alça 56×28 mm) — 4 travas sem folga p/ prender a prateleira ao fechar',
           qty: config.includeBottomShelf ? 8 : 4,
           unit: 'un',
-          unitWeightKg: 0.06,
-          defaultUnitPriceBRL: 12
+          unitWeightKg: 0.075,
+          defaultUnitPriceBRL: 16
         },
         {
           id: 'hw_shelf_handles',
@@ -807,7 +817,7 @@ export function computeWorkbenchModel(
       id: 'hw_screws_top',
       name: 'Parafuso Chipboard 4,5 × 45 mm',
       category: 'Parafusos & Fixação',
-      spec: 'Fixação do tampo no quadro, batentes de encaixe e dobradiças',
+      spec: 'Fixação oculta do tampo no quadro via rasgos Pocket Hole, batentes de encaixe e dobradiças',
       qty: config.doubleTop ? 90 : 60,
       unit: 'un',
       unitWeightKg: 0.006,

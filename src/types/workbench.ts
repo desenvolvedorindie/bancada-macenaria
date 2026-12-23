@@ -8,7 +8,7 @@ export type SheetMaterial =
 
 export type CasterSizeId = '2in' | '3in' | '4in' | '5in';
 
-export type ViewMode = '3d' | 'cutting' | 'materials' | 'weights' | 'execution';
+export type ViewMode = '3d' | 'cutting' | 'materials' | 'weights' | 'execution' | 'tools';
 
 export type CameraPreset = 'perspective' | 'front' | 'side' | 'top' | 'bottom' | 'wall';
 

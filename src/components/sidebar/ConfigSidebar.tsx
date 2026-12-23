@@ -647,7 +647,7 @@ export const ConfigSidebar: React.FC<{ visible: boolean }> = ({ visible }) => {
                 );
                 return (
                   <SliderField
-                    label="Posição das Presilhas GH-4001 (Centro → Pernas)"
+                    label="Posição das Travas Rápidas Sem Folga (Centro → Pernas)"
                     value={currentLatchMm}
                     min={minLatchXMm}
                     max={maxLatchXMm}

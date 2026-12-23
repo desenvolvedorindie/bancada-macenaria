@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -12,6 +12,7 @@ import {
 import { SidebarResizer } from '../layout/SidebarResizer';
 import { useWorkbench } from '../../context/WorkbenchContext';
 import { WorkbenchGroupKey } from '../../types/workbench';
+import { computeBenchMachiningSummary } from '../../utils/pieceMachining2D';
 
 export const InspectorPanel: React.FC<{ visible: boolean }> = ({ visible }) => {
   const {
@@ -31,6 +32,8 @@ export const InspectorPanel: React.FC<{ visible: boolean }> = ({ visible }) => {
     toggleGroupVisibility,
     resetGroupVisibility
   } = useWorkbench();
+
+  const machiningSummary = useMemo(() => computeBenchMachiningSummary(model), [model]);
 
   const [panelWidth, setPanelWidth] = useState<number>(() => {
     const saved = Number(localStorage.getItem('bancada_right_panel_width'));
@@ -238,6 +241,34 @@ export const InspectorPanel: React.FC<{ visible: boolean }> = ({ visible }) => {
                 />
               </label>
             ))}
+        </div>
+
+        {/* Resumo de Furos & Usinagens */}
+        <div className="card">
+          <div className="card-title">
+            <span>Furos & Usinagens</span>
+            <span className="badge badge-info">{machiningSummary.totalCircularHoles} furos</span>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '3px 8px', fontSize: 11.5 }}>
+            {machiningSummary.dogHoles > 0 && (
+              <>
+                <span style={{ color: 'var(--text-muted)' }}>Dog Holes (Ø {model.config.dogHoleDiameterMm ?? 20} mm)</span>
+                <strong className="mono">{machiningSummary.dogHoles}</strong>
+              </>
+            )}
+            <span style={{ color: 'var(--text-muted)' }}>Chumbadores Parede (Ø 12 mm)</span>
+            <strong className="mono">{machiningSummary.wallAnchorHoles}</strong>
+            <span style={{ color: 'var(--text-muted)' }}>Ferrolhos Longarina (Ø 15 mm)</span>
+            <strong className="mono">{machiningSummary.latchBoltHoles}</strong>
+            <span style={{ color: 'var(--text-muted)' }}>Rasgos Pocket Hole (36×9 mm)</span>
+            <strong className="mono">{machiningSummary.pocketHoles}</strong>
+            {machiningSummary.cutoutsAndTracks > 0 && (
+              <>
+                <span style={{ color: 'var(--text-muted)' }}>Recortes & Canais T-Track</span>
+                <strong className="mono">{machiningSummary.cutoutsAndTracks}</strong>
+              </>
+            )}
+          </div>
         </div>
 
         {/* Mini Lista de Peças */}

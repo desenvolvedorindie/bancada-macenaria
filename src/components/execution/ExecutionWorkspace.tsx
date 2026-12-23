@@ -277,17 +277,17 @@ export const ExecutionWorkspace: React.FC = () => {
         steps: [
           {
             id: 'f4-1',
-            title: 'Montar retângulo do quadro + travessa central',
-            detail: `Unir longarinas e cabeçeiras (${Math.round(dims.frameL)} × ${Math.round(dims.frameD)} mm) no esquadro e fixar travessa central (${Math.round(dims.bayClearL)} mm por baia).`,
+            title: 'Usinar rasgos Pocket Hole e montar caixa do quadro + travessa central',
+            detail: `Fazer os rasgos Pocket Hole na face interna das longarinas (cantos + topo) e cabeceiras (topo), unir no esquadro (${Math.round(dims.frameL)} × ${Math.round(dims.frameD)} mm) e fixar travessa central.`,
             estimatedHours: 1.5,
-            tools: ['Sargentos', 'Esquadro', 'Parafusadeira']
+            tools: ['Gabarito Pocket Hole', 'Sargentos', 'Esquadro', 'Parafusadeira']
           },
           {
             id: 'f4-2',
-            title: `Fixar quadro sob o tampo (beiral ${cfg.overhangMm} mm)`,
-            detail: 'Centralizar respeitando o beiral em todo o perímetro e parafusar por dentro sem varar a face superior.',
+            title: `Prender caixa sob o tampo pelos rasgos Pocket Hole (beiral ${cfg.overhangMm} mm)`,
+            detail: 'Centralizar o quadro respeitando o beiral em todo o perímetro e parafusar de dentro para cima pelos rasgos Pocket Hole com cola PVA.',
             estimatedHours: 1,
-            tools: ['Parafusadeira', 'Cola PVA']
+            tools: ['Parafusadeira (ponta longa PH2/SQ2)', 'Cola PVA']
           },
           ...(cfg.includeTableSaw || cfg.includeRouterTable
             ? [
@@ -350,8 +350,8 @@ export const ExecutionWorkspace: React.FC = () => {
       {
         id: 'fase-6',
         order: 6,
-        title: 'Prateleiras & Fechos GH-4001',
-        subtitle: 'Apoio em uso e travamento seguro quando fechada',
+        title: 'Prateleiras & Travas Rápidas Sem Folga',
+        subtitle: 'Apoio em uso e travamento zero-folga quando fechada',
         icon: '🔒',
         accentColor: '#8b5cf6',
         steps: cfg.includeLowerShelf
@@ -368,10 +368,10 @@ export const ExecutionWorkspace: React.FC = () => {
               },
               {
                 id: 'f6-2',
-                title: 'Instalar fechos rápidos GH-4001 na longarina frontal',
-                detail: 'Alinhar próximos às quinas na abertura das pernas e no veio do compensado, travando rente.',
+                title: 'Instalar travas rápidas sem folga (fuso + pino-guia)',
+                detail: 'Alinhar próximos às quinas na abertura das pernas, regular o fuso com contraporca e instalar os pinos-guia para travar sem jogo.',
                 estimatedHours: 1,
-                tools: ['Parafusadeira', 'Broca guia']
+                tools: ['Parafusadeira', 'Broca guia', 'Chave fixa']
               }
             ]
           : [
@@ -402,10 +402,10 @@ export const ExecutionWorkspace: React.FC = () => {
           },
           {
             id: 'f7-2',
-            title: `Fazer 2 furos de travamento superiores na parede (${Math.round(dims.wallTopHeightMm)} mm)`,
-            detail: 'Apoiar a bancada fechada no barrote, marcar os 2 pontos exatos e furar na parede/calço para encaixe dos pinos de trava.',
+            title: `Instalar 2 trincos ferrolho nos calços (${Math.round(dims.wallTopHeightMm)} mm) e furar a longarina`,
+            detail: 'Apoiar a bancada fechada no barrote, alinhar os 2 ferrolhos apontando para baixo e furar (Ø 12 mm) a longarina frontal do quadro.',
             estimatedHours: 0.5,
-            tools: ['Furadeira', 'Broca']
+            tools: ['Furadeira', 'Broca 12 mm', 'Parafusadeira']
           }
         ]
       },

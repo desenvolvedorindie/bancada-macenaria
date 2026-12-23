@@ -111,7 +111,7 @@ export function buildDimensionsGroup(
       effTopT: model.dims.effectiveTopT / 1000,
       apronT: model.dims.wallLedgerT / 1000,
       apronH: model.dims.wallLedgerH / 1000,
-      lipT: model.dims.backPanelThicknessMm / 1000,
+      lipT: (model.dims.backPanelThicknessMm * 2) / 1000,
       backT: model.dims.backPanelThicknessMm / 1000,
       ov: model.config.overhangMm / 1000,
       legFrameD: model.dims.legFrameDepth / 1000,

@@ -5,6 +5,7 @@ import { Header } from './components/layout/Header';
 import { StatusBar } from './components/layout/StatusBar';
 import { WorkspaceSwitcher } from './components/layout/WorkspaceSwitcher';
 import { MaterialsWorkspace } from './components/materials/MaterialsWorkspace';
+import { ToolsWorkspace } from './components/tools/ToolsWorkspace';
 import { InspectorPanel } from './components/rightpanel/InspectorPanel';
 import { ConfigSidebar } from './components/sidebar/ConfigSidebar';
 import { CanvasViewport } from './components/viewport/CanvasViewport';
@@ -67,6 +68,7 @@ export const App: React.FC = () => {
         {viewMode === 'materials' && <MaterialsWorkspace />}
         {viewMode === 'weights' && <WeightsWorkspace />}
         {viewMode === 'execution' && <ExecutionWorkspace />}
+        {viewMode === 'tools' && <ToolsWorkspace />}
       </div>
 
       <StatusBar />
