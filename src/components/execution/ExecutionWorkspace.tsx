@@ -402,10 +402,10 @@ export const ExecutionWorkspace: React.FC = () => {
           },
           {
             id: 'f7-2',
-            title: `Fixar trincos ferrolho superiores (${Math.round(dims.wallTopHeightMm)} mm)`,
-            detail: 'Apoiar a bancada fechada no barrote, marcar os pontos exatos e fixar os trincos na parede.',
-            estimatedHours: 1,
-            tools: ['Furadeira', 'Parafusadeira']
+            title: `Fazer 2 furos de travamento superiores na parede (${Math.round(dims.wallTopHeightMm)} mm)`,
+            detail: 'Apoiar a bancada fechada no barrote, marcar os 2 pontos exatos e furar na parede/calço para encaixe dos pinos de trava.',
+            estimatedHours: 0.5,
+            tools: ['Furadeira', 'Broca']
           }
         ]
       },

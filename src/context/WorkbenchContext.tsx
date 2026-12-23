@@ -117,12 +117,12 @@ function computeAutoApronHeightMm(cfg: WorkbenchConfig): number {
       const bShelfT = cfg.bottomShelfThicknessMm ?? shelfT;
       requiredMm = Math.max(
         legNeed + casterClearanceMm,
-        legStackDepth + 1 + bShelfT + 1 + shelfT + 5
+        legStackDepth + 4 + bShelfT + 4 + shelfT + 2
       );
     } else if ((cfg.lowerShelfCleatDirection ?? 'transversal') === 'transversal') {
-      requiredMm = Math.max(legNeed + casterClearanceMm, shelfT + strH + 5);
+      requiredMm = Math.max(legNeed + casterClearanceMm, shelfT + strH + 4);
     } else {
-      requiredMm = Math.max(legNeed + casterClearanceMm, legStackDepth + shelfT + 5);
+      requiredMm = Math.max(legNeed + casterClearanceMm, legStackDepth + shelfT + 4);
     }
   }
   return Math.max(60, Math.ceil(requiredMm / 5) * 5);

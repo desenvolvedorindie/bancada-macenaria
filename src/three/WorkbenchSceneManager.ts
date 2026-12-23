@@ -1359,12 +1359,11 @@ export class WorkbenchSceneManager {
         pivotGroup.add(notchBottom);
       }
 
-      // 2. Sarrafo Interno de Travamento (mesma bitola railT × railH das travessas): encaixado por dentro entre as 2 pernas
+      // 2. Sarrafo Inferior Interno de Travamento (sempre embaixo, acompanhando a 2ª prateleira quando ativa)
       const topSarrafoT = railT;
       const topSarrafoH = railH;
-      const isBottomRail = config.topRailPosition === 'bottom';
       let bottomSarrafoCenterY = -woodLegL + topSarrafoH / 2 + 0.005;
-      if (isBottomRail && config.includeLowerShelf && config.includeBottomShelf) {
+      if (config.includeLowerShelf && config.includeBottomShelf) {
         const baseCasterOffsetMm = config.flipCasters ? 0 : dims.casterHeightMm;
         const bShelfTMm = config.bottomShelfThicknessMm ?? config.shelfThicknessMm;
         const minBottomHMm = Math.ceil((baseCasterOffsetMm + dims.railH + 5) / 5) * 5;
@@ -1381,12 +1380,7 @@ export class WorkbenchSceneManager {
         const offsetAboveLegBottomM = (effectiveBottomHMm - baseCasterOffsetMm) / 1000;
         bottomSarrafoCenterY = -woodLegL + offsetAboveLegBottomM - topSarrafoH / 2;
       }
-      const topSarrafoY = isBottomRail
-        ? bottomSarrafoCenterY
-        : -Math.max(
-            apronH + topSarrafoH / 2 + 0.005,
-            Math.min(woodLegL * 0.24, 0.135)
-          );
+      const topSarrafoY = bottomSarrafoCenterY;
       const topRail = new THREE.Mesh(
         new THREE.BoxGeometry(topSarrafoT, topSarrafoH, legCrossL),
         makeWoodMat(woodTexH)
@@ -1395,7 +1389,7 @@ export class WorkbenchSceneManager {
       this.tagPart(
         topRail,
         topRailKey,
-        `Sarrafo ${isBottomRail ? 'Inferior' : 'Superior'} Interno (${side === 'left' ? 'Esq.' : 'Dir.'})`,
+        `Sarrafo Inferior Interno (${side === 'left' ? 'Esq.' : 'Dir.'})`,
         modName,
         `${Math.round(dims.legCrossRailLength)} × ${dims.railH} × ${dims.railT} mm`,
         config.woodSpecies
@@ -1490,7 +1484,7 @@ export class WorkbenchSceneManager {
 
       type ShelfHole = { x0: number; x1: number; z0: number; z1: number };
       const handleHoles: ShelfHole[] = hasBottomShelf
-        ? topHandles.map((hx) => ({
+        ? [-bottomHandleX, bottomHandleX].map((hx) => ({
             x0: hx - cutHalfW,
             x1: hx + cutHalfW,
             z0: handleZ - cutHalfD,
@@ -1571,7 +1565,7 @@ export class WorkbenchSceneManager {
           -centerSpanD / 2,
           centerSpanD / 2,
           shelfT,
-          [],
+          handleHoles,
           'lower_shelf',
           shelfLabel,
           shelfDimLabel
@@ -1588,7 +1582,7 @@ export class WorkbenchSceneManager {
             tz0,
             tz1,
             shelfT,
-            [],
+            handleHoles,
             'lower_shelf',
             shelfLabel,
             shelfDimLabel
@@ -1602,7 +1596,7 @@ export class WorkbenchSceneManager {
           -shelfD / 2,
           shelfD / 2,
           shelfT,
-          [],
+          handleHoles,
           'lower_shelf',
           'Prateleira Inferior Encaixável',
           `${dims.lowerShelfLength} × ${dims.lowerShelfDepth} × ${config.shelfThicknessMm} mm`
@@ -1729,12 +1723,11 @@ export class WorkbenchSceneManager {
         addChromeShelfHandle(this.lowerShelfGroup, hx, shelfT);
       }
 
-      // 5b. 2ª PRATELEIRA NA BASE (Completa c/ Recorte nos Pés + Furos p/ tacos e puxadores da superior + 2 Puxadores)
+      // 5b. 2ª PRATELEIRA NA BASE (Completa c/ Recorte nos Pés + Furos p/ tacos da superior + 2 Puxadores)
       if (hasBottomShelf) {
         const bLabel = 'Prateleira da Base Completa (c/ Recorte nos Pés)';
         const bDim = `${Math.round(bShelfL * 1000)} × ${Math.round(bShelfD * 1000)} × ${Math.round(bShelfT * 1000)} mm`;
         const bCenterSpanD = Math.max(0.05, legCrossL - 0.004);
-        const bottomAllHoles = [...upperCleatHoles, ...handleHoles];
         addShelfRectWithHoles(
           this.bottomShelfGroup,
           -bShelfL / 2,
@@ -1742,7 +1735,7 @@ export class WorkbenchSceneManager {
           -bCenterSpanD / 2,
           bCenterSpanD / 2,
           bShelfT,
-          bottomAllHoles,
+          upperCleatHoles,
           'bottom_shelf',
           bLabel,
           bDim
@@ -1759,7 +1752,7 @@ export class WorkbenchSceneManager {
             tz0,
             tz1,
             bShelfT,
-            bottomAllHoles,
+            upperCleatHoles,
             'bottom_shelf',
             bLabel,
             bDim
@@ -2054,79 +2047,27 @@ export class WorkbenchSceneManager {
       );
       this.wallMountGroup.add(block);
 
-      // 2 parafusos sextavados fixando o calço do trinco na parede (nas laterais da placa do trinco)
-      const sideBoltOffset = Math.min(railH / 2 - 0.012, 0.025);
-      addWallHexBolt(lx - sideBoltOffset, foldedTopEdgeY + 0.057, latchBaseZ, 0.0065);
-      addWallHexBolt(lx + sideBoltOffset, foldedTopEdgeY + 0.057, latchBaseZ, 0.0065);
-
-      // Placa base do trinco (34 × 100 × 3 mm)
-      const basePlate = new THREE.Mesh(
-        new THREE.BoxGeometry(0.034, 0.1, 0.003),
-        hingeSteelMat
+      // 2 furos de travamento na parede (Ø 16 mm) substituindo a ferragem do trinco ferrolho
+      const holeMat = new THREE.MeshStandardMaterial({
+        color: 0x0f172a,
+        roughness: 0.9,
+        metalness: 0.1
+      });
+      const wallHole = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.008, 0.008, railT + 0.004, 16),
+        holeMat
       );
-      basePlate.position.set(lx, foldedTopEdgeY + 0.057, latchBaseZ + 0.0015);
-      this.wallMountGroup.add(basePlate);
+      wallHole.rotation.x = Math.PI / 2;
+      wallHole.position.set(lx, foldedTopEdgeY + 0.057, backT + railT / 2);
+      this.wallMountGroup.add(wallHole);
 
-      // Guias cilíndricas do ferrolho (superior e inferior)
-      for (const [gy, gh] of [
-        [foldedTopEdgeY + 0.088, 0.028],
-        [foldedTopEdgeY + 0.032, 0.03]
-      ]) {
-        const guide = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.007, 0.007, gh, 14),
-          hingeSteelMat
-        );
-        guide.position.set(lx, gy, latchBaseZ + 0.007);
-        this.wallMountGroup.add(guide);
-      }
-
-      // Ferrolho deslizante (pino Ø 10 mm + puxador lateral)
-      const boltGroup = new THREE.Group();
-      const boltBaseY = foldedTopEdgeY + 0.045;
-      boltGroup.position.set(lx, boltBaseY, latchBaseZ + 0.007);
-      boltGroup.userData.baseY = boltBaseY;
-
-      const boltRod = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.005, 0.005, 0.105, 14),
-        hingeSteelMat
+      // Furo correspondente na borda frontal/superior do tampo dobrado
+      const topHole = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.008, 0.008, 0.006, 16),
+        holeMat
       );
-      boltRod.position.set(0, 0.004, 0);
-      boltGroup.add(boltRod);
-
-      const handleStem = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.003, 0.003, 0.014, 10),
-        hingeSteelMat
-      );
-      handleStem.rotation.z = Math.PI / 2;
-      handleStem.position.set(-0.009, 0.022, 0.002);
-      boltGroup.add(handleStem);
-
-      const handleKnob = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.0055, 0.0055, 0.014, 8),
-        hingeSteelMat
-      );
-      handleKnob.rotation.z = Math.PI / 2;
-      handleKnob.position.set(-0.018, 0.022, 0.002);
-      boltGroup.add(handleKnob);
-
-      this.wallMountGroup.add(boltGroup);
-      this.latchLevers.push(boltGroup);
-
-      // Chapa batente (34 × 18 mm) fixada na face frontal/superior do tampo dobrado
-      const strikePlate = new THREE.Mesh(
-        new THREE.BoxGeometry(0.034, 0.003, 0.018),
-        hingeSteelMat
-      );
-      strikePlate.position.set(lx, -0.0015, D / 2 - 0.011);
-      this.topGroup.add(strikePlate);
-
-      const strikeLoop = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.007, 0.007, 0.014, 14),
-        hingeSteelMat
-      );
-      strikeLoop.rotation.x = Math.PI / 2;
-      strikeLoop.position.set(lx, -0.007, D / 2 - 0.011);
-      this.topGroup.add(strikeLoop);
+      topHole.position.set(lx, 0.001, D / 2 - 0.015);
+      this.topGroup.add(topHole);
     }
 
     // Reposiciona silhueta humana proporcional ao comprimento
@@ -2263,18 +2204,13 @@ export class WorkbenchSceneManager {
     // 5. Prateleira inferior opcional: guardada na parte inferior quando fechada (t = 0) e encaixada sobre a travessa (t = 1)
     if (config.includeLowerShelf) {
       const hasBottomShelf = Boolean(config.includeBottomShelf);
-      // Fechos rápidos GH-4001: abrem antes da retirada de cada prateleira (2ª prateleira sai 1º por fora; superior sai 2º por dentro)
-      const firstPulseEnd = hasBottomShelf ? 0.035 : 0.045;
+      // Fechos rápidos GH-4001: abrem antes da retirada de cada prateleira e ficam fechados no restante do tempo
+      const upperPulseEnd = hasBottomShelf ? 0.035 : 0.045;
+      const upperLatchPulse =
+        t <= upperPulseEnd ? Math.sin(smoothstep(t / upperPulseEnd) * Math.PI) : 0;
       const bottomLatchPulse =
-        hasBottomShelf && t <= firstPulseEnd
-          ? Math.sin(smoothstep(t / firstPulseEnd) * Math.PI)
-          : 0;
-      const upperLatchPulse = hasBottomShelf
-        ? t >= 0.10 && t <= 0.135
+        hasBottomShelf && t >= 0.10 && t <= 0.135
           ? Math.sin(smoothstep((t - 0.10) / 0.035) * Math.PI)
-          : 0
-        : t <= firstPulseEnd
-          ? Math.sin(smoothstep(t / firstPulseEnd) * Math.PI)
           : 0;
 
       for (const bar of this.shelfLatchBars) {
@@ -2293,60 +2229,45 @@ export class WorkbenchSceneManager {
       const legW = dims.legW / 1000;
       const flipExtraY = config.flipCasters ? legW + 0.004 : 0;
       const bShelfT = (config.bottomShelfThicknessMm ?? config.shelfThicknessMm) / 1000;
-      const bottomOffset = hasBottomShelf ? bShelfT + 0.001 : 0;
+      const stowGap = 0.004; // 4 mm de folga entre os itens guardados
+      const bottomOffset = hasBottomShelf ? bShelfT + stowGap : 0;
 
-      // Ordem invertida: Prateleira superior fica por dentro (1ª a entrar ao fechar) e 2ª prateleira fica por fora (última a entrar ao fechar)
+      // Quando há 2ª prateleira, ela fica encostada nas pernas/barrote dobrado (1ª a entrar ao fechar) e a superior logo por fora (última a entrar ao fechar)
       const minClearOuterY = hasBottomShelf
-        ? 0.004 + legW + flipExtraY + bottomOffset + shelfT + 0.001
+        ? 0.004 + legW + flipExtraY + bottomOffset + shelfT + stowGap
         : shelfDir === 'transversal'
-          ? shelfT + strH + 0.001
-          : 0.004 + legW + flipExtraY + shelfT + 0.001;
+          ? shelfT + strH + stowGap
+          : 0.004 + legW + flipExtraY + shelfT + stowGap;
       const stowedOuterY = Math.max(apronH, minClearOuterY);
-      const stowedUpperOuterY = hasBottomShelf ? stowedOuterY - bShelfT - 0.001 : stowedOuterY;
-      const stowedShelfY = -(stowedUpperOuterY - shelfT / 2);
+      const stowedShelfY = -(stowedOuterY - shelfT / 2);
       const clearLegsY = stowedShelfY - 0.32;
       const frameL = dims.frameL / 1000;
       const targetShelfY = deployedStrY + strH / 2 + shelfT / 2;
 
       const hasEquip = Boolean(config.includeTableSaw || config.includeRouterTable);
       const hasFlip = Boolean(config.flipCasters);
-      const shelfStart = 0.84;
-      const shelfEnd = hasBottomShelf
-        ? hasFlip
-          ? 0.88
-          : 0.90
-        : hasEquip
-          ? hasFlip
-            ? 0.915
-            : 0.95
-          : hasFlip
-            ? 0.95
-            : 1.0;
+      const bottomEnterStart = 0.84;
+      const bottomEnterEnd = hasFlip ? 0.88 : 0.90;
+      const shelfStart = hasBottomShelf ? bottomEnterEnd : 0.84;
+      const shelfEnd = hasEquip ? (hasFlip ? 0.915 : 0.95) : hasFlip ? 0.95 : 1.0;
       const shelfSpan = Math.max(0.02, shelfEnd - shelfStart);
-      const topRemoveStart = hasBottomShelf ? 0.135 : 0.045;
-      const topRemoveEnd = hasBottomShelf ? 0.21 : 0.14;
+      const topRemoveStart = hasBottomShelf ? 0.035 : 0.045;
+      const topRemoveEnd = hasBottomShelf ? 0.105 : 0.14;
 
       if (t <= topRemoveEnd) {
-        if (hasBottomShelf && t < topRemoveStart) {
-          // Aguarda a 2ª prateleira (externa) sair primeiro
-          this.lowerShelfGroup.visible = this.groupVisibility.lowerShelf;
-          this.lowerShelfGroup.rotation.set(0, 0, 0);
-          this.lowerShelfGroup.position.set(0, stowedShelfY, 0);
-        } else {
-          // Sai em 2º lugar (ou 1º se não houver 2ª prateleira)
-          this.lowerShelfGroup.visible = this.groupVisibility.lowerShelf;
-          const u = smoothstep((t - topRemoveStart) / (topRemoveEnd - topRemoveStart));
-          this.lowerShelfGroup.rotation.set(0, 0, 0);
-          this.lowerShelfGroup.position.set(
-            0,
-            lerp(stowedShelfY, clearLegsY, u),
-            Math.sin(u * Math.PI * 0.5) * 0.24
-          );
-        }
+        // 1ª a sair da parede: Prateleira superior (externa)
+        this.lowerShelfGroup.visible = this.groupVisibility.lowerShelf;
+        const u = smoothstep((t - topRemoveStart) / (topRemoveEnd - topRemoveStart));
+        this.lowerShelfGroup.rotation.set(0, 0, 0);
+        this.lowerShelfGroup.position.set(
+          0,
+          lerp(stowedShelfY, clearLegsY, u),
+          Math.sin(u * Math.PI * 0.5) * 0.24
+        );
       } else if (t < shelfStart) {
         this.lowerShelfGroup.visible = false;
       } else {
-        // Entra primeiro (t: 0.84 -> shelfStart/shelfEnd), indo para dentro ao fechar
+        // Entra 2º na bancada (t: shelfStart -> shelfEnd) e sai 1º ao fechar
         this.lowerShelfGroup.visible = this.groupVisibility.lowerShelf;
         this.lowerShelfGroup.rotation.set(Math.PI, 0, 0);
         const u = smoothstep((t - shelfStart) / shelfSpan);
@@ -2382,7 +2303,7 @@ export class WorkbenchSceneManager {
         }
       }
 
-      // 5a. 2ª Prateleira na Base (fica por fora ao fechar: sai 1º t: 0.035 -> 0.105; e entra 2º/por último t: shelfEnd -> final)
+      // 5a. 2ª Prateleira na Base (guardada por dentro: sai 2º da parede t: 0.135 -> 0.21; entra 1º na bancada t: 0.84 -> 0.88/0.90)
       if (hasBottomShelf) {
         const woodLegL = dims.woodLegLength / 1000;
         const baseCasterOffsetMm = config.flipCasters ? 0 : dims.casterHeightMm;
@@ -2399,15 +2320,14 @@ export class WorkbenchSceneManager {
           Math.max(minBottomHMm, config.bottomShelfHeightFromFloorMm ?? minBottomHMm)
         );
         const offsetAboveLegBottomM = (effectiveBottomHMm - baseCasterOffsetMm) / 1000;
-        const stowedBottomShelfY = -(stowedOuterY - bShelfT / 2);
+        const stowedBottomOuterY = stowedOuterY - shelfT - stowGap;
+        const stowedBottomShelfY = -(stowedBottomOuterY - bShelfT / 2);
         const clearBottomY = stowedBottomShelfY - 0.34;
         const targetBottomShelfY = -0.004 - woodLegL + offsetAboveLegBottomM + bShelfT / 2;
-        const bottomEnterStart = shelfEnd;
-        const bottomEnterEnd = hasEquip ? (hasFlip ? 0.915 : 0.95) : hasFlip ? 0.95 : 1.0;
 
-        if (t <= 0.105) {
+        if (t <= 0.21) {
           this.bottomShelfGroup.visible = this.groupVisibility.lowerShelf;
-          const u = smoothstep((t - 0.035) / 0.07);
+          const u = smoothstep((t - 0.135) / 0.075);
           this.bottomShelfGroup.rotation.set(0, 0, 0);
           this.bottomShelfGroup.position.set(
             0,

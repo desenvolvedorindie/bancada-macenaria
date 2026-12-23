@@ -451,8 +451,8 @@ export function computeWorkbenchModel(
     1,
     `Encaixado por dentro entre as 2 pernas a ${config.stretcherHeightFromFloorMm} mm do piso • ${railNotchDesc}`
   );
-  const railPosLabel = config.topRailPosition === 'bottom' ? 'Inferior' : 'Superior';
-  const railPosNote = config.topRailPosition === 'bottom' ? 'na base (próximo aos rodízios)' : 'no topo (logo abaixo do quadro)';
+  const railPosLabel = 'Inferior';
+  const railPosNote = 'na base (próximo aos rodízios / apoio da 2ª prateleira)';
   addLumberPart(
     'leg_left_top_rail',
     `Sarrafo ${railPosLabel} Interno (Quadro Esquerdo)`,
@@ -589,7 +589,7 @@ export function computeWorkbenchModel(
     railH,
     railT,
     2,
-    `Retalho do mesmo barrote das travessas (${railT}×${railH} mm), fixado na parede logo acima de ${wallLedgerHeightMm + config.tableDepthMm} mm para montar o trinco ferrolho 4"`
+    `Retalho do mesmo sarrafo do barrote de parede (${railT}×${railH} mm, ${config.woodSpecies}), fixado na parede logo acima de ${wallLedgerHeightMm + config.tableDepthMm} mm para montar o trinco ferrolho 4"`
   );
 
   // 6. Prateleira Inferior Opcional
@@ -693,16 +693,6 @@ export function computeWorkbenchModel(
       unit: 'un',
       unitWeightKg: 0.22,
       defaultUnitPriceBRL: 24
-    },
-    {
-      id: 'hw_latches',
-      name: 'Trinco Ferrolho 4" Aço Inox (100 × 34 mm)',
-      category: 'Dobradiças & Trincos',
-      spec: 'Trinco 100 × 34 mm + chapa batente 18 × 34 mm (furos Ø 4 mm) — trava a borda superior da bancada',
-      qty: 2,
-      unit: 'un',
-      unitWeightKg: 0.24,
-      defaultUnitPriceBRL: 32
     },
     ...(config.includeLowerShelf
       ? [
