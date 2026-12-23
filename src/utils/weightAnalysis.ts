@@ -115,24 +115,37 @@ export function computeWeightAnalysis(
     'hw_caster_bolts',
     'hw_ttrack'
   ]);
+  const removableHardwareIds = new Set([
+    'hw_table_saw',
+    'hw_router_rt0700',
+    'hw_vise',
+    'hw_bench_dogs'
+  ]);
   const wallHardwareIds = new Set(['hw_latches', 'hw_wall_anchors']);
 
   for (const hw of model.hardware) {
-    if (!benchHardwareIds.has(hw.id) && !wallHardwareIds.has(hw.id)) continue;
+    if (!benchHardwareIds.has(hw.id) && !removableHardwareIds.has(hw.id) && !wallHardwareIds.has(hw.id)) continue;
     const isWall = wallHardwareIds.has(hw.id);
+    const isRemovable = removableHardwareIds.has(hw.id);
     const totalW = round2(hw.qty * hw.unitWeightKg);
     rawEntries.push({
       id: `hw_${hw.id}`,
       name: hw.name,
-      module: isWall ? 'Fixação na Parede' : 'Rodízios & Ferragens',
+      module: isWall
+        ? 'Fixação na Parede'
+        : hw.id === 'hw_table_saw' || hw.id === 'hw_router_rt0700'
+          ? 'Equipamentos Embutidos'
+          : isRemovable
+            ? 'Acessórios do Tampo'
+            : 'Rodízios & Ferragens',
       material: hw.category,
-      densityLabel: 'Aço / PU',
+      densityLabel: isRemovable ? 'Equipamento / Aço' : 'Aço / PU',
       spec: hw.spec,
       qty: hw.qty,
       unit: hw.unit,
       unitWeightKg: round2(hw.unitWeightKg),
       totalWeightKg: totalW,
-      placement: isWall ? 'wall_fixed' : 'wall_folded'
+      placement: isWall ? 'wall_fixed' : isRemovable ? 'bench_removable' : 'wall_folded'
     });
   }
 
