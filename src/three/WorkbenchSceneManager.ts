@@ -1,0 +1,2752 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { SHEET_MATERIAL_CATALOG, WOOD_SPECIES_CATALOG } from '../data/catalogs';
+import { BenchGeometryModel, CameraPreset, WorkbenchGroupVisibility } from '../types/workbench';
+import { computeBenchTiltPose } from '../utils/tiltKinematics';
+import { buildDimensionsGroup } from './dimensions3D';
+import { buildHumanSilhouette } from './humanSilhouette';
+import { WorkbenchRuler } from './ruler/WorkbenchRuler';
+import { buildRouterTableRt0700 } from './routerTableRt0700';
+import { buildBoschGts254 } from './tableSawGts254';
+import { createConcreteFloorTexture, createWoodTexture } from './textures';
+import { RulerLiveState } from '../types/ruler';
+
+export interface HoveredPartInfo {
+  key: string;
+  label: string;
+  module: string;
+  dimensions: string;
+  material: string;
+  weightLabel?: string;
+  screenX: number;
+  screenY: number;
+}
+
+interface SceneCallbacks {
+  onHoverPart?: (info: HoveredPartInfo | null) => void;
+  onSelectPart?: (key: string | null) => void;
+  onRulerStateChange?: (state: RulerLiveState) => void;
+}
+
+function clamp01(v: number): number {
+  return Math.max(0, Math.min(1, v));
+}
+
+function smoothstep(t: number): number {
+  const c = clamp01(t);
+  return c * c * (3 - 2 * c);
+}
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+export class WorkbenchSceneManager {
+  private container: HTMLElement;
+  private callbacks: SceneCallbacks;
+  private scene: THREE.Scene;
+  private camera: THREE.PerspectiveCamera;
+  private renderer: THREE.WebGLRenderer;
+  private controls: OrbitControls;
+  private rafId: number | null = null;
+  private disposed = false;
+
+  // Iluminação e ambiente
+  private ambientLight: THREE.AmbientLight;
+  private hemiLight: THREE.HemisphereLight;
+  private keyLight: THREE.DirectionalLight;
+  private fillLight: THREE.DirectionalLight;
+  private envGroup: THREE.Group;
+  private floorMesh: THREE.Mesh | null = null;
+  private wallMesh: THREE.Mesh | null = null;
+  private humanGroup: THREE.Group;
+  private dimsGroup: THREE.Group | null = null;
+
+  // Hierarquia da bancada
+  private model: BenchGeometryModel | null = null;
+  private wallMountGroup: THREE.Group;
+  private latchLevers: THREE.Object3D[] = [];
+  private shelfLatchBars: THREE.Object3D[] = [];
+  private flipCasterPivots: Array<{ pivot: THREE.Group; inwardDir: number }> = [];
+  private benchRoot: THREE.Group;
+  private topGroup: THREE.Group;
+  private apronGroup: THREE.Group;
+  private leftLegPivot: THREE.Group;
+  private rightLegPivot: THREE.Group;
+  private centralStretcherMesh: THREE.Group;
+  private lowerShelfGroup: THREE.Group;
+  private bottomShelfGroup: THREE.Group;
+  private tableSawGroup: THREE.Group;
+  private routerGroup: THREE.Group;
+  public ruler: WorkbenchRuler;
+
+  // Materiais compartilhados
+  private topMaterials: THREE.MeshStandardMaterial[] = [];
+  private selectableMeshes: THREE.Mesh[] = [];
+  private originalEmissive = new Map<THREE.Mesh, THREE.Color>();
+
+  // Estado visual
+  private animationProgress = 1.0; // Começa aberta em uso (100%)
+  private currentFlipLiftY = 0;
+  private lastDimLiftY = 0;
+  private exploded = false;
+  private xrayTop = false;
+  private showWallAndFloor = true;
+  private showHuman = true;
+  private showDimensions = true;
+  private groupVisibility: WorkbenchGroupVisibility = {
+    top: true,
+    apron: true,
+    leftLeg: true,
+    rightLeg: true,
+    stretchers: true,
+    lowerShelf: true,
+    wallMount: true,
+    tableSaw: true,
+    router: true
+  };
+  private isLightTheme = false;
+  private selectedPartKey: string | null = null;
+  private hoveredPartKey: string | null = null;
+
+  // Raycaster
+  private raycaster = new THREE.Raycaster();
+  private pointer = new THREE.Vector2();
+  private pointerDownPos = { x: 0, y: 0 };
+
+  // Câmera suave
+  private camAnim: {
+    startPos: THREE.Vector3;
+    endPos: THREE.Vector3;
+    startTarget: THREE.Vector3;
+    endTarget: THREE.Vector3;
+    startTime: number;
+    durationMs: number;
+  } | null = null;
+
+  private resizeObserver: ResizeObserver;
+
+  constructor(container: HTMLElement, callbacks: SceneCallbacks = {}) {
+    this.container = container;
+    this.callbacks = callbacks;
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color('#0f141c');
+
+    const w = Math.max(1, container.clientWidth);
+    const h = Math.max(1, container.clientHeight);
+    this.camera = new THREE.PerspectiveCamera(42, w / h, 0.05, 40);
+    this.camera.position.set(2.35, 1.85, 2.75);
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setSize(w, h);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+    container.appendChild(this.renderer.domElement);
+
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.07;
+    this.controls.maxPolarAngle = Math.PI / 2 - 0.02;
+    this.controls.minDistance = 0.6;
+    this.controls.maxDistance = 12;
+    this.controls.target.set(0, 0.65, 0.65);
+
+    // Iluminação
+    this.ambientLight = new THREE.AmbientLight(0xffffff, 0.55);
+    this.scene.add(this.ambientLight);
+
+    this.hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x334155, 0.55);
+    this.scene.add(this.hemiLight);
+
+    this.keyLight = new THREE.DirectionalLight(0xfffbeb, 1.35);
+    this.keyLight.position.set(3.2, 4.8, 3.8);
+    this.keyLight.castShadow = true;
+    this.keyLight.shadow.mapSize.width = 2048;
+    this.keyLight.shadow.mapSize.height = 2048;
+    this.keyLight.shadow.camera.near = 0.5;
+    this.keyLight.shadow.camera.far = 15;
+    this.keyLight.shadow.camera.left = -3.2;
+    this.keyLight.shadow.camera.right = 3.2;
+    this.keyLight.shadow.camera.top = 3.2;
+    this.keyLight.shadow.camera.bottom = -2.0;
+    this.keyLight.shadow.bias = -0.0004;
+    this.scene.add(this.keyLight);
+
+    this.fillLight = new THREE.DirectionalLight(0x93c5fd, 0.45);
+    this.fillLight.position.set(-3.0, 2.2, 1.5);
+    this.scene.add(this.fillLight);
+
+    // Grupos raiz
+    this.envGroup = new THREE.Group();
+    this.scene.add(this.envGroup);
+    this.buildEnvironment();
+
+    this.humanGroup = buildHumanSilhouette();
+    this.humanGroup.position.set(1.55, 0, 0.85);
+    this.scene.add(this.humanGroup);
+
+    this.wallMountGroup = new THREE.Group();
+    this.scene.add(this.wallMountGroup);
+
+    this.benchRoot = new THREE.Group();
+    this.scene.add(this.benchRoot);
+
+    this.topGroup = new THREE.Group();
+    this.apronGroup = new THREE.Group();
+    this.leftLegPivot = new THREE.Group();
+    this.rightLegPivot = new THREE.Group();
+    this.centralStretcherMesh = new THREE.Group();
+    this.lowerShelfGroup = new THREE.Group();
+    this.bottomShelfGroup = new THREE.Group();
+    this.tableSawGroup = new THREE.Group();
+    this.routerGroup = new THREE.Group();
+
+    this.benchRoot.add(
+      this.topGroup,
+      this.apronGroup,
+      this.leftLegPivot,
+      this.rightLegPivot,
+      this.centralStretcherMesh,
+      this.lowerShelfGroup,
+      this.bottomShelfGroup,
+      this.tableSawGroup,
+      this.routerGroup
+    );
+
+    this.ruler = new WorkbenchRuler({
+      renderer: this.renderer,
+      camera: this.camera,
+      getTargetObjects: () => [this.benchRoot, this.wallMountGroup, this.envGroup],
+      onStateChange: (state) => this.callbacks.onRulerStateChange?.(state)
+    });
+    this.scene.add(this.ruler.group);
+
+    // Eventos
+    this.renderer.domElement.addEventListener('pointermove', this.handlePointerMove);
+    this.renderer.domElement.addEventListener('pointerdown', this.handlePointerDown);
+    this.renderer.domElement.addEventListener('pointerup', this.handlePointerUp);
+    this.renderer.domElement.addEventListener('pointerleave', this.handlePointerLeave);
+
+    this.resizeObserver = new ResizeObserver(() => this.resize());
+    this.resizeObserver.observe(container);
+
+    this.animate();
+  }
+
+  private buildEnvironment() {
+    this.clearGroup(this.envGroup);
+
+    // Piso da garagem
+    const floorTex = createConcreteFloorTexture(this.isLightTheme);
+    const floorGeo = new THREE.PlaneGeometry(14, 14);
+    const floorMat = new THREE.MeshStandardMaterial({
+      map: floorTex,
+      roughness: 0.85,
+      metalness: 0.05
+    });
+    this.floorMesh = new THREE.Mesh(floorGeo, floorMat);
+    this.floorMesh.rotation.x = -Math.PI / 2;
+    this.floorMesh.position.set(0, 0, 3.5);
+    this.floorMesh.receiveShadow = true;
+    this.envGroup.add(this.floorMesh);
+
+    // Parede principal em z = 0
+    const wallGeo = new THREE.BoxGeometry(7.2, 2.9, 0.14);
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: this.isLightTheme ? 0xe5e0d5 : 0x263142,
+      roughness: 0.92,
+      metalness: 0.02
+    });
+    this.wallMesh = new THREE.Mesh(wallGeo, wallMat);
+    this.wallMesh.position.set(0, 1.45, -0.07);
+    this.wallMesh.receiveShadow = true;
+    this.envGroup.add(this.wallMesh);
+
+    // Rodapé branco/cinza
+    const baseboardGeo = new THREE.BoxGeometry(7.2, 0.11, 0.018);
+    const baseboardMat = new THREE.MeshStandardMaterial({
+      color: this.isLightTheme ? 0xf8fafc : 0x475569,
+      roughness: 0.6
+    });
+    const baseboard = new THREE.Mesh(baseboardGeo, baseboardMat);
+    baseboard.position.set(0, 0.055, 0.009);
+    baseboard.receiveShadow = true;
+    this.envGroup.add(baseboard);
+  }
+
+  private clearGroup(group: THREE.Group) {
+    while (group.children.length > 0) {
+      const child = group.children[0];
+      group.remove(child);
+      child.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const m = obj as THREE.Mesh;
+          m.geometry?.dispose();
+          if (Array.isArray(m.material)) {
+            m.material.forEach((mat) => mat.dispose());
+          } else {
+            m.material?.dispose();
+          }
+        }
+      });
+    }
+  }
+
+  private tagPart(
+    mesh: THREE.Mesh,
+    key: string,
+    label: string,
+    module: string,
+    dimensions: string,
+    material: string
+  ) {
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    const part = this.model?.parts.find((p) => p.key === key);
+    const weightLabel = part
+      ? part.qty > 1
+        ? `${part.weightKgEach.toFixed(1)} kg/un (${part.totalWeightKg.toFixed(1)} kg total)`
+        : `${part.weightKgEach.toFixed(1)} kg`
+      : undefined;
+    mesh.userData = { partKey: key, label, module, dimensions, material, weightLabel };
+    this.selectableMeshes.push(mesh);
+    const mat = mesh.material as THREE.MeshStandardMaterial;
+    if (mat && mat.emissive) {
+      this.originalEmissive.set(mesh, mat.emissive.clone());
+    }
+  }
+
+  private createRoundedTopBoxGeometry(
+    w: number,
+    h: number,
+    d: number,
+    radii: { tl?: number; tr?: number; bl?: number; br?: number },
+    holes?: Array<{ x: number; z: number; r: number }>
+  ): THREE.BufferGeometry {
+    const rTL = Math.min(radii.tl ?? 0, w * 0.45, d * 0.45);
+    const rTR = Math.min(radii.tr ?? 0, w * 0.45, d * 0.45);
+    const rBL = Math.min(radii.bl ?? 0, w * 0.45, d * 0.45);
+    const rBR = Math.min(radii.br ?? 0, w * 0.45, d * 0.45);
+    const hasHoles = Boolean(holes && holes.length > 0);
+    if (!hasHoles && rTL <= 0.0005 && rTR <= 0.0005 && rBL <= 0.0005 && rBR <= 0.0005) {
+      return new THREE.BoxGeometry(w, h, d);
+    }
+
+    const shape = new THREE.Shape();
+    shape.moveTo(-w / 2 + rTL, -d / 2);
+    shape.lineTo(w / 2 - rTR, -d / 2);
+    if (rTR > 0) shape.absarc(w / 2 - rTR, -d / 2 + rTR, rTR, -Math.PI / 2, 0, false);
+    shape.lineTo(w / 2, d / 2 - rBR);
+    if (rBR > 0) shape.absarc(w / 2 - rBR, d / 2 - rBR, rBR, 0, Math.PI / 2, false);
+    shape.lineTo(-w / 2 + rBL, d / 2);
+    if (rBL > 0) shape.absarc(-w / 2 + rBL, d / 2 - rBL, rBL, Math.PI / 2, Math.PI, false);
+    shape.lineTo(-w / 2, -d / 2 + rTL);
+    if (rTL > 0) shape.absarc(-w / 2 + rTL, -d / 2 + rTL, rTL, Math.PI, Math.PI * 1.5, false);
+
+    if (holes && holes.length > 0) {
+      for (const hole of holes) {
+        const hp = new THREE.Path();
+        hp.absarc(hole.x, hole.z, hole.r, 0, Math.PI * 2, true);
+        shape.holes.push(hp);
+      }
+    }
+
+    const geom = new THREE.ExtrudeGeometry(shape, {
+      depth: h,
+      bevelEnabled: false,
+      curveSegments: 10
+    });
+    geom.rotateX(Math.PI / 2);
+    geom.center();
+    return geom;
+  }
+
+  private buildCasterAssembly(
+    wheelDiaM: number,
+    totalHeightM: number,
+    plateSizeM: number,
+    isColson2in = false
+  ): THREE.Group {
+    const caster = new THREE.Group();
+    const steelMat = new THREE.MeshStandardMaterial({
+      color: isColson2in ? 0x1e293b : 0xcbd5e1,
+      metalness: isColson2in ? 0.45 : 0.78,
+      roughness: isColson2in ? 0.45 : 0.28
+    });
+    const wheelMat = new THREE.MeshStandardMaterial({
+      color: isColson2in ? 0xf97316 : 0xdc2626, // Laranja PU Colson ou vermelho PU
+      roughness: 0.42,
+      metalness: 0.1
+    });
+    const hubMat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      metalness: 0.6,
+      roughness: 0.35
+    });
+
+    // Chapa superior de fixação (em y = 0 descendo)
+    const plateH = 0.005;
+    const plateW = plateSizeM;
+    const plateD = isColson2in ? 0.05 : plateSizeM;
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(plateW, plateH, plateD), steelMat);
+    plate.position.set(0, -plateH / 2, 0);
+    plate.castShadow = true;
+    caster.add(plate);
+
+    // Garfo giratório
+    const wheelR = wheelDiaM / 2;
+    const wheelCenterY = -(totalHeightM - wheelR);
+    const forkH = Math.max(0.02, Math.abs(wheelCenterY) - plateH);
+    const fork = new THREE.Mesh(
+      new THREE.BoxGeometry(wheelDiaM * 0.55, forkH, wheelDiaM * 0.65),
+      steelMat
+    );
+    fork.position.set(0, -plateH - forkH / 2, 0);
+    fork.castShadow = true;
+    caster.add(fork);
+
+    // Roda
+    const wheelW = isColson2in ? 0.028 : Math.max(0.026, wheelDiaM * 0.4);
+    const wheel = new THREE.Mesh(
+      new THREE.CylinderGeometry(wheelR, wheelR, wheelW, 24),
+      wheelMat
+    );
+    wheel.rotation.z = Math.PI / 2;
+    wheel.position.set(0, wheelCenterY, 0);
+    wheel.castShadow = true;
+    caster.add(wheel);
+
+    // Miolo/eixo
+    const hub = new THREE.Mesh(
+      new THREE.CylinderGeometry(wheelR * 0.45, wheelR * 0.45, wheelW + 0.004, 16),
+      hubMat
+    );
+    hub.rotation.z = Math.PI / 2;
+    hub.position.set(0, wheelCenterY, 0);
+    caster.add(hub);
+
+    // Pedal de trava
+    const brake = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.008, 0.042), steelMat);
+    brake.position.set(0, wheelCenterY + wheelR * 0.3, wheelR * 0.92);
+    brake.rotation.x = 0.35;
+    caster.add(brake);
+
+    return caster;
+  }
+
+  public updateModel(model: BenchGeometryModel) {
+    this.model = model;
+    this.selectableMeshes = [];
+    this.originalEmissive.clear();
+    this.topMaterials = [];
+    this.latchLevers = [];
+    this.shelfLatchBars = [];
+    this.flipCasterPivots = [];
+
+    this.clearGroup(this.wallMountGroup);
+    this.clearGroup(this.topGroup);
+    this.clearGroup(this.apronGroup);
+    this.clearGroup(this.leftLegPivot);
+    this.clearGroup(this.rightLegPivot);
+    this.clearGroup(this.centralStretcherMesh);
+    this.clearGroup(this.lowerShelfGroup);
+    this.clearGroup(this.bottomShelfGroup);
+    this.clearGroup(this.tableSawGroup);
+    this.clearGroup(this.routerGroup);
+
+    const { config, dims } = model;
+    const woodSpec = WOOD_SPECIES_CATALOG[config.woodSpecies];
+    const sheetSpec = SHEET_MATERIAL_CATALOG[config.topMaterial];
+
+    const woodTexH = createWoodTexture(woodSpec.colorHex, woodSpec.grainHex, true);
+    const woodTexV = createWoodTexture(woodSpec.colorHex, woodSpec.grainHex, false);
+    const legTex = createWoodTexture(
+      config.woodSpecies === 'Pinus Aparelhado' ? '#d4b282' : '#bc8b5c',
+      woodSpec.grainHex,
+      false
+    );
+    const topTex = createWoodTexture(sheetSpec.colorHex, sheetSpec.edgeHex, true);
+
+    const makeWoodMat = (tex: THREE.CanvasTexture) =>
+      new THREE.MeshStandardMaterial({ map: tex, roughness: 0.72, metalness: 0.04 });
+
+    const makeTopMat = () => {
+      const m = new THREE.MeshStandardMaterial({
+        map: topTex,
+        roughness: 0.55,
+        metalness: 0.05,
+        transparent: this.xrayTop,
+        opacity: this.xrayTop ? 0.32 : 1.0
+      });
+      this.topMaterials.push(m);
+      return m;
+    };
+
+    const metalDarkMat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      metalness: 0.78,
+      roughness: 0.32
+    });
+    const hingeSteelMat = new THREE.MeshStandardMaterial({
+      color: 0xdbeafe,
+      metalness: 0.82,
+      roughness: 0.25
+    });
+
+    // Dimensões em metros
+    const L = config.tableLengthMm / 1000;
+    const D = config.tableDepthMm / 1000;
+    const topSingleT = config.topThicknessMm / 1000;
+    const frameL = dims.frameL / 1000;
+    const frameD = dims.frameD / 1000;
+    const apronT = dims.apronT / 1000;
+    const apronH = dims.apronH / 1000;
+    const innerFrameD = dims.innerFrameD / 1000;
+    const legW = dims.legW / 1000;
+    const legD = dims.legD / 1000;
+    const woodLegL = dims.woodLegLength / 1000;
+    const legFrameD = dims.legFrameDepth / 1000;
+    const legCrossL = dims.legCrossRailLength / 1000;
+    const railT = dims.railT / 1000;
+    const railH = dims.railH / 1000;
+    const strT = dims.strT / 1000;
+    const strH = dims.strH / 1000;
+    const strL = dims.stretcherLength / 1000;
+    const casterH = dims.casterHeightMm / 1000;
+    const casterDia = dims.casterWheelDiaMm / 1000;
+    const casterPlate = dims.casterPlateMm / 1000;
+    const wallY = dims.wallLedgerHeightMm / 1000;
+    const wallTopY = dims.wallTopHeightMm / 1000;
+    const wallLedgerL = dims.wallLedgerLength / 1000;
+    const wallLedgerT = dims.wallLedgerT / 1000;
+    const wallLedgerH = dims.wallLedgerH / 1000;
+
+    // 1. TAMPO (y = 0 até effectiveTopT) — com recorte em U opcional para embutir Bosch GTS 254 apontada no comprido
+    const layers = config.doubleTop ? 2 : 1;
+    const sawCutAlongX = 0.69; // largura do recorte no eixo X (690 mm = 69 cm)
+    const sawCutAlongZ = 0.69; // profundidade do recorte a partir de D/2 (690 mm = 69 cm rente à borda frontal)
+    const hingeAbsXTop = frameL / 2 - apronT - legW;
+    // Aba fixa da dobradiça tem 42 mm para dentro a partir de hingeAbsX + 13 mm de folga estrutural = 55 mm
+    const maxInnerHalfX = Math.max(sawCutAlongX / 2, hingeAbsXTop - 0.055);
+    const totalSpanX = maxInnerHalfX * 2;
+    const hasSawCutout =
+      Boolean(config.includeTableSaw) &&
+      totalSpanX >= sawCutAlongX &&
+      innerFrameD >= sawCutAlongZ - (config.overhangMm / 1000 + apronT);
+
+    // Posição contínua da serra ao longo do tampo (0 = extrema esquerda até maxTravelM = extrema direita)
+    const maxSawTravelM = Math.max(0, totalSpanX - sawCutAlongX);
+    const sawTravelM =
+      config.tableSawOffsetMm !== undefined
+        ? Math.max(0, Math.min(maxSawTravelM, config.tableSawOffsetMm / 1000))
+        : maxSawTravelM;
+    const cutCenterX = -maxInnerHalfX + sawCutAlongX / 2 + sawTravelM;
+    const sawCenterX = cutCenterX + 0.016;
+    const sawCenterZ = D / 2 - 0.4125; // borda externa da extensão recolhida (+0.2775 + 0.135 = +0.4125) fica rente à borda frontal D/2
+    const cutMinX = cutCenterX - sawCutAlongX / 2;
+    const cutMaxX = cutCenterX + sawCutAlongX / 2;
+    const cutMinZ = D / 2 - sawCutAlongZ;
+    const cutMaxZ = D / 2;
+
+    // Rebaixo opcional para Tupia Makita RT0700CX3 (placa 205 × 164 × 5 mm + furo passante 136 × 136 mm)
+    const routerPlateW = 0.205;
+    const routerPlateD = 0.164;
+    const routerThroughW = 0.136;
+    const routerThroughD = 0.136;
+    const routerRecessDepth = 0.005;
+    const maxRouterX = Math.max(0, maxInnerHalfX * 2 - routerPlateW);
+    const routerTravelX =
+      config.routerOffsetXMm !== undefined
+        ? Math.max(0, Math.min(maxRouterX, config.routerOffsetXMm / 1000))
+        : maxRouterX * 0.15;
+    const routerCenterX = -maxInnerHalfX + routerPlateW / 2 + routerTravelX;
+
+    const maxRouterZ = Math.max(0, innerFrameD - routerPlateD - 0.02);
+    const routerTravelZ =
+      config.routerOffsetZMm !== undefined
+        ? Math.max(0, Math.min(maxRouterZ, config.routerOffsetZMm / 1000))
+        : maxRouterZ * 0.5;
+    const routerCenterZ = -(innerFrameD / 2 - 0.01) + routerPlateD / 2 + routerTravelZ;
+
+    const rMinX = routerCenterX - routerPlateW / 2;
+    const rMaxX = routerCenterX + routerPlateW / 2;
+    const rMinZ = routerCenterZ - routerPlateD / 2;
+    const rMaxZ = routerCenterZ + routerPlateD / 2;
+    const rHoleMinX = routerCenterX - routerThroughW / 2;
+    const rHoleMaxX = routerCenterX + routerThroughW / 2;
+    const rHoleMinZ = routerCenterZ - routerThroughD / 2;
+    const rHoleMaxZ = routerCenterZ + routerThroughD / 2;
+    const hasRouterCutout =
+      Boolean(config.includeRouterTable) &&
+      totalSpanX >= routerPlateW &&
+      innerFrameD >= routerPlateD + 0.02;
+
+    // Trilhos T-Track (19 × 9,5 mm) fresados rente ao tampo
+    const tTrackLayout = config.tTrackLayout ?? 'double_long';
+    const ovM = config.overhangMm / 1000;
+    const tTrackLenX = Math.max(0.4, L - 2 * (ovM + apronT + 0.04));
+    const tTrackBackZ = -D / 2 + ovM + apronT + 0.065;
+    const tTrackMidZ = hasSawCutout ? cutMinZ - 0.055 : D / 2 - ovM - apronT - 0.065;
+    const tTrackTransX =
+      hasSawCutout && cutCenterX < 0
+        ? L / 2 - ovM - apronT - 0.065
+        : -L / 2 + ovM - 0 + apronT + 0.065;
+    const tTrackTransLenZ = Math.max(0.4, D - 2 * (ovM + apronT + 0.09));
+
+    // Pontos dos furos passantes Dog Holes (malha uniforme 100 × 100 mm Ø 19/20 mm, sem pular linhas/colunas fora da serra e tupia)
+    const dogHoleR = ((config.dogHoleDiameterMm ?? 20) / 2) / 1000;
+    const dogHolePoints: Array<{ x: number; z: number; r: number }> = [];
+    if (config.includeDogHoles) {
+      const spacing = 0.1;
+      const usableHalfX = Math.max(0, frameL / 2 - apronT - dogHoleR - 0.015);
+      const usableHalfZ = Math.max(0, frameD / 2 - apronT - dogHoleR - 0.015);
+      const countX = Math.max(1, Math.floor((2 * usableHalfX) / spacing) + 1);
+      const countZ = Math.max(1, Math.floor((2 * usableHalfZ) / spacing) + 1);
+      const startX = -((countX - 1) * spacing) / 2;
+      const startZ = -((countZ - 1) * spacing) / 2;
+      for (let ix = 0; ix < countX; ix++) {
+        const hx = startX + ix * spacing;
+        for (let iz = 0; iz < countZ; iz++) {
+          const hz = startZ + iz * spacing;
+          if (
+            hasSawCutout &&
+            hx >= cutMinX - dogHoleR - 0.015 &&
+            hx <= cutMaxX + dogHoleR + 0.015 &&
+            hz >= cutMinZ - dogHoleR - 0.015
+          ) {
+            continue;
+          }
+          if (
+            hasRouterCutout &&
+            hx >= rMinX - dogHoleR - 0.015 &&
+            hx <= rMaxX + dogHoleR + 0.015 &&
+            hz >= rMinZ - dogHoleR - 0.015 &&
+            hz <= rMaxZ + dogHoleR + 0.015
+          ) {
+            continue;
+          }
+          if (config.includeTTrack) {
+            const ttMargin = dogHoleR + 0.02;
+            if (Math.abs(hz - tTrackBackZ) < ttMargin && Math.abs(hx) <= tTrackLenX / 2 + ttMargin) {
+              continue;
+            }
+            if (
+              tTrackLayout === 'double_long' &&
+              Math.abs(hz - tTrackMidZ) < ttMargin &&
+              Math.abs(hx) <= tTrackLenX / 2 + ttMargin
+            ) {
+              continue;
+            }
+            if (
+              tTrackLayout === 'l_shape' &&
+              Math.abs(hx - tTrackTransX) < ttMargin &&
+              Math.abs(hz) <= tTrackTransLenZ / 2 + ttMargin
+            ) {
+              continue;
+            }
+          }
+          dogHolePoints.push({ x: hx, z: hz, r: dogHoleR });
+        }
+      }
+    }
+
+    const secondTopMm = config.doubleTop ? (config.secondTopThicknessMm ?? config.topThicknessMm) : 0;
+    const layerThicknessesMm = config.doubleTop ? [secondTopMm, config.topThicknessMm] : [config.topThicknessMm];
+    const layerHeightsM = layerThicknessesMm.map((t) => t / 1000);
+    let cumTopY = 0;
+
+    const addRectHole = (shape: THREE.Shape, x0: number, x1: number, z0: number, z1: number) => {
+      const hp = new THREE.Path();
+      hp.moveTo(x0, z0);
+      hp.lineTo(x0, z1);
+      hp.lineTo(x1, z1);
+      hp.lineTo(x1, z0);
+      hp.closePath();
+      shape.holes.push(hp);
+    };
+
+    for (let i = 0; i < layers; i++) {
+      const layerH = layerHeightsM[i];
+      const layerY = cumTopY + layerH / 2;
+      const topKey =
+        config.doubleTop && i === 0 && secondTopMm !== config.topThicknessMm
+          ? 'top_panel_2'
+          : 'top_panel';
+      const topLabel = config.doubleTop
+        ? i === 0
+          ? 'Tampo Principal (Camada Inferior)'
+          : 'Tampo Principal (Camada Superior)'
+        : 'Tampo Principal';
+      const topDim = config.doubleTop
+        ? `${config.tableLengthMm} × ${config.tableDepthMm} × ${layerThicknessesMm[i]} mm (Total: ${config.topThicknessMm} + ${secondTopMm} = ${dims.effectiveTopT} mm)`
+        : `${config.tableLengthMm} × ${config.tableDepthMm} × ${layerThicknessesMm[i]} mm`;
+
+      const cornerR = Math.min(0.025, L * 0.45, D * 0.45);
+      const topShape = new THREE.Shape();
+      topShape.moveTo(-L / 2 + cornerR, -D / 2);
+      topShape.lineTo(L / 2 - cornerR, -D / 2);
+      topShape.absarc(L / 2 - cornerR, -D / 2 + cornerR, cornerR, -Math.PI / 2, 0, false);
+      topShape.lineTo(L / 2, D / 2 - cornerR);
+      topShape.absarc(L / 2 - cornerR, D / 2 - cornerR, cornerR, 0, Math.PI / 2, false);
+      if (hasSawCutout) {
+        topShape.lineTo(cutMaxX, D / 2);
+        topShape.lineTo(cutMaxX, cutMinZ);
+        topShape.lineTo(cutMinX, cutMinZ);
+        topShape.lineTo(cutMinX, D / 2);
+      }
+      topShape.lineTo(-L / 2 + cornerR, D / 2);
+      topShape.absarc(-L / 2 + cornerR, D / 2 - cornerR, cornerR, Math.PI / 2, Math.PI, false);
+      topShape.lineTo(-L / 2, -D / 2 + cornerR);
+      topShape.absarc(-L / 2 + cornerR, -D / 2 + cornerR, cornerR, Math.PI, Math.PI * 1.5, false);
+
+      if (hasRouterCutout) {
+        if (i === layers - 1) {
+          addRectHole(topShape, rMinX, rMaxX, rMinZ, rMaxZ);
+        } else {
+          addRectHole(topShape, rHoleMinX, rHoleMaxX, rHoleMinZ, rHoleMaxZ);
+        }
+      }
+
+      for (const hole of dogHolePoints) {
+        const hp = new THREE.Path();
+        hp.absarc(hole.x, hole.z, hole.r, 0, Math.PI * 2, true);
+        topShape.holes.push(hp);
+      }
+
+      const topGeom = new THREE.ExtrudeGeometry(topShape, {
+        depth: layerH,
+        bevelEnabled: false,
+        curveSegments: 10
+      });
+      topGeom.rotateX(Math.PI / 2);
+      topGeom.translate(0, layerH / 2, 0);
+
+      const topMesh = new THREE.Mesh(topGeom, makeTopMat());
+      topMesh.position.set(0, layerY, 0);
+      this.tagPart(topMesh, topKey, topLabel, 'Tampo', topDim, config.topMaterial);
+      this.topGroup.add(topMesh);
+
+      // Borda de apoio do rebaixo da tupia (5 mm abaixo do topo na camada superior)
+      if (hasRouterCutout && i === layers - 1) {
+        const rimH = Math.max(0.003, layerH - routerRecessDepth);
+        const rimShape = new THREE.Shape();
+        rimShape.moveTo(rMinX, rMinZ);
+        rimShape.lineTo(rMaxX, rMinZ);
+        rimShape.lineTo(rMaxX, rMaxZ);
+        rimShape.lineTo(rMinX, rMaxZ);
+        rimShape.closePath();
+        addRectHole(rimShape, rHoleMinX, rHoleMaxX, rHoleMinZ, rHoleMaxZ);
+
+        const rimGeom = new THREE.ExtrudeGeometry(rimShape, {
+          depth: rimH,
+          bevelEnabled: false
+        });
+        rimGeom.rotateX(Math.PI / 2);
+        rimGeom.translate(0, rimH / 2, 0);
+        const rimMesh = new THREE.Mesh(rimGeom, makeTopMat());
+        rimMesh.position.set(0, cumTopY + rimH / 2, 0);
+        this.tagPart(rimMesh, topKey, topLabel, 'Tampo', topDim, config.topMaterial);
+        this.topGroup.add(rimMesh);
+      }
+
+      cumTopY += layerH;
+    }
+
+    // 1a-bis. TRILHOS T-TRACK FRESADOS RENTE AO TAMPO (19 × 9,5 mm)
+    if (config.includeTTrack) {
+      const effTopTM = dims.effectiveTopT / 1000;
+      const aluMat = new THREE.MeshStandardMaterial({
+        color: 0xcbd5e1,
+        metalness: 0.78,
+        roughness: 0.28
+      });
+      const slotMat = new THREE.MeshStandardMaterial({
+        color: 0x1e293b,
+        metalness: 0.3,
+        roughness: 0.75
+      });
+
+      const addTTrackBar = (lenM: number, cx: number, cz: number, alongZ: boolean) => {
+        const w = alongZ ? 0.019 : lenM;
+        const d = alongZ ? lenM : 0.019;
+        const h = 0.0095;
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), aluMat);
+        rail.position.set(cx, effTopTM - h / 2 + 0.0005, cz);
+        this.tagPart(
+          rail,
+          'hw_ttrack',
+          'Trilho T-Track Alumínio Anodizado',
+          'Acessórios do Tampo',
+          `${Math.round(lenM * 1000)} × 19 × 9,5 mm`,
+          'Alumínio Anodizado'
+        );
+        this.topGroup.add(rail);
+
+        const slotW = alongZ ? 0.0085 : lenM;
+        const slotD = alongZ ? lenM : 0.0085;
+        const slot = new THREE.Mesh(new THREE.BoxGeometry(slotW, 0.002, slotD), slotMat);
+        slot.position.set(cx, effTopTM - 0.0002, cz);
+        this.topGroup.add(slot);
+      };
+
+      addTTrackBar(tTrackLenX, 0, tTrackBackZ, false);
+      if (tTrackLayout === 'double_long') {
+        addTTrackBar(tTrackLenX, 0, tTrackMidZ, false);
+      } else {
+        addTTrackBar(tTrackTransLenZ, tTrackTransX, 0, true);
+      }
+    }
+
+    // 1b. SERRA DE BANCADA BOSCH GTS 254 EMBUTIDA (SEM PÉS, APONTADA NO COMPRIDO, DENTRO DO QUADRO) + BERÇO
+    if (hasSawCutout) {
+      const effTopTM = dims.effectiveTopT / 1000;
+
+      const sawModel = buildBoschGts254(config.tableSawExtensionMm ?? 0);
+      sawModel.position.set(sawCenterX, effTopTM, sawCenterZ);
+      // Aponta o corte no comprido da bancada com a extensão telescópica sempre abrindo para a frente (+Z)
+      sawModel.rotation.y = -Math.PI / 2;
+      sawModel.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const m = obj as THREE.Mesh;
+          m.castShadow = true;
+          m.receiveShadow = true;
+          m.userData = {
+            partKey: 'hw_table_saw',
+            label: 'Serra de Bancada Bosch GTS 254 (sem pés)',
+            module: 'Equipamento Embutido',
+            dimensions: '690 × 690 × 340 mm (Recorte 690 × 690 mm)',
+            material: '1800W • Disco 254 mm',
+            weightLabel: '19.6 kg'
+          };
+          this.selectableMeshes.push(m);
+        }
+      });
+      this.tableSawGroup.add(sawModel);
+    }
+
+    // 1c. TUPIA MAKITA RT0700CX3 + PLACA ELEVATÓRIA (205 × 164 × 5 mm) EMBUTIDA NO REBAIXO
+    if (hasRouterCutout) {
+      const effTopTM = dims.effectiveTopT / 1000;
+      const routerModel = buildRouterTableRt0700();
+      routerModel.position.set(routerCenterX, effTopTM, routerCenterZ);
+      routerModel.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const m = obj as THREE.Mesh;
+          m.castShadow = true;
+          m.receiveShadow = true;
+          m.userData = {
+            partKey: 'hw_router_rt0700',
+            label: 'Tupia Makita RT0700CX3 + Placa Elevatória',
+            module: 'Equipamento Embutido',
+            dimensions: 'Placa 205 × 164 × 5 mm • Furo 136 × 136 mm',
+            material: '710W • Ø 65 mm • Elevador 101 mm',
+            weightLabel: '2.8 kg'
+          };
+          this.selectableMeshes.push(m);
+        }
+      });
+      this.routerGroup.add(routerModel);
+    }
+
+    // 1d. MORSA DE BANCADA REMOVÍVEL / ENGATE RÁPIDO (acompanha remoção ao dobrar)
+    if (config.includeVise) {
+      const effTopTM = dims.effectiveTopT / 1000;
+      const viseGroup = new THREE.Group();
+      const ironMat = new THREE.MeshStandardMaterial({
+        color: 0x334155,
+        metalness: 0.55,
+        roughness: 0.45
+      });
+
+      // Placa de engate rápido sob o tampo + 2 manípulos estrela
+      const quickPlate = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.012, 0.11), ironMat);
+      quickPlate.position.set(0, effTopTM - 0.04, -0.045);
+      viseGroup.add(quickPlate);
+
+      for (const kx of [-0.08, 0.08]) {
+        const knob = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.018, 0.018, 0.016, 12),
+          metalDarkMat
+        );
+        knob.position.set(kx, effTopTM - 0.054, -0.05);
+        viseGroup.add(knob);
+      }
+
+      // Mordente fixo (madeira + corpo metálico)
+      const jawWoodH = 0.065;
+      const fixedWoodJaw = new THREE.Mesh(
+        new THREE.BoxGeometry(0.3, jawWoodH, 0.024),
+        makeWoodMat(legTex)
+      );
+      fixedWoodJaw.position.set(0, effTopTM - jawWoodH / 2 - 0.002, 0.012);
+      viseGroup.add(fixedWoodJaw);
+
+      // Mordente móvel (aberto 45 mm para visualização)
+      const openGap = 0.045;
+      const movingWoodJaw = new THREE.Mesh(
+        new THREE.BoxGeometry(0.3, jawWoodH, 0.024),
+        makeWoodMat(legTex)
+      );
+      movingWoodJaw.position.set(0, effTopTM - jawWoodH / 2 - 0.002, 0.012 + 0.024 + openGap);
+      viseGroup.add(movingWoodJaw);
+
+      const frontCastPlate = new THREE.Mesh(
+        new THREE.BoxGeometry(0.23, 0.052, 0.022),
+        ironMat
+      );
+      frontCastPlate.position.set(0, effTopTM - 0.036, 0.012 + 0.036 + openGap + 0.01);
+      this.tagPart(
+        frontCastPlate,
+        'hw_vise',
+        'Morsa de Bancada Removível (Engate Rápido)',
+        'Acessórios do Tampo',
+        'Mordentes 300 × 65 mm • Abertura 150 mm',
+        'Ferro Fundido + Madeira'
+      );
+      viseGroup.add(frontCastPlate);
+
+      // 2 guias cromadas + fuso central + manípulo
+      for (const gx of [-0.075, 0.075]) {
+        const rod = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.008, 0.008, 0.16, 12),
+          hingeSteelMat
+        );
+        rod.rotation.x = Math.PI / 2;
+        rod.position.set(gx, effTopTM - 0.036, 0.03);
+        viseGroup.add(rod);
+      }
+
+      const screwHub = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.016, 0.016, 0.036, 14),
+        hingeSteelMat
+      );
+      screwHub.rotation.x = Math.PI / 2;
+      screwHub.position.set(0, effTopTM - 0.036, 0.012 + 0.036 + openGap + 0.026);
+      viseGroup.add(screwHub);
+
+      const tommyBar = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.007, 0.007, 0.22, 12),
+        hingeSteelMat
+      );
+      tommyBar.rotation.z = Math.PI / 4;
+      tommyBar.position.set(0, effTopTM - 0.036, 0.012 + 0.036 + openGap + 0.036);
+      viseGroup.add(tommyBar);
+
+      const vPos = config.visePosition ?? 'front_left';
+      if (vPos === 'side_right') {
+        viseGroup.rotation.y = Math.PI / 2;
+        viseGroup.position.set(L / 2, 0, 0);
+      } else if (vPos === 'front_right') {
+        viseGroup.position.set(L / 2 - ovM - apronT - 0.19, 0, D / 2);
+      } else {
+        viseGroup.position.set(-L / 2 + ovM + apronT + 0.19, 0, D / 2);
+      }
+      this.routerGroup.add(viseGroup);
+    }
+
+    // 2. QUADRO ESTRUTURAL (y = -apronH até 0) — em chapa (Compensado Naval)
+    const longZ = frameD / 2 - apronT / 2;
+    const sawNotchDepthM = hasSawCutout ? Math.max(0, 0.035 - dims.effectiveTopT / 1000) : 0;
+    for (const [sign, sideName] of [
+      [1, 'Frontal'],
+      [-1, 'Traseira']
+    ] as const) {
+      const longLabel = `Longarina do Quadro (${sideName})`;
+      const longDim = `${dims.frameL} × ${dims.apronH} × ${dims.apronT} mm`;
+      if (sign === 1 && hasSawCutout && sawNotchDepthM > 0.001) {
+        const notchMinX = Math.max(-frameL / 2, cutMinX);
+        const notchMaxX = Math.min(frameL / 2, cutMaxX);
+        const segs: Array<[number, number, number]> = [
+          [-frameL / 2, notchMinX, apronH],
+          [notchMinX, notchMaxX, Math.max(0.02, apronH - sawNotchDepthM)],
+          [notchMaxX, frameL / 2, apronH]
+        ];
+        for (const [sx0, sx1, sh] of segs) {
+          const sw = sx1 - sx0;
+          if (sw <= 0.004) continue;
+          const segMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(sw, sh, apronT),
+            makeWoodMat(topTex)
+          );
+          segMesh.position.set((sx0 + sx1) / 2, -apronH + sh / 2, sign * longZ);
+          this.tagPart(segMesh, 'apron_long', longLabel, 'Quadro Estrutural', longDim, config.topMaterial);
+          this.apronGroup.add(segMesh);
+        }
+      } else {
+        const longRail = new THREE.Mesh(
+          new THREE.BoxGeometry(frameL, apronH, apronT),
+          makeWoodMat(topTex)
+        );
+        longRail.position.set(0, -apronH / 2, sign * longZ);
+        this.tagPart(longRail, 'apron_long', longLabel, 'Quadro Estrutural', longDim, config.topMaterial);
+        this.apronGroup.add(longRail);
+      }
+    }
+
+    const sideX = frameL / 2 - apronT / 2;
+    for (const [sign, sideName] of [
+      [-1, 'Esquerda'],
+      [1, 'Direita']
+    ] as const) {
+      const sideRail = new THREE.Mesh(
+        new THREE.BoxGeometry(apronT, apronH, innerFrameD),
+        makeWoodMat(topTex)
+      );
+      sideRail.position.set(sign * sideX, -apronH / 2, 0);
+      this.tagPart(
+        sideRail,
+        'apron_side',
+        `Cabeceira Lateral (${sideName})`,
+        'Quadro Estrutural',
+        `${dims.innerFrameD} × ${dims.apronH} × ${dims.apronT} mm`,
+        config.topMaterial
+      );
+      this.apronGroup.add(sideRail);
+    }
+
+    // Travessa Divisória Central (mesma bitola dos pés)
+    const centerRib = new THREE.Mesh(
+      new THREE.BoxGeometry(legW, legD, innerFrameD),
+      makeWoodMat(woodTexH)
+    );
+    centerRib.position.set(0, -legD / 2, 0);
+    this.tagPart(
+      centerRib,
+      'apron_center',
+      'Travessa Divisória Central',
+      'Quadro Estrutural',
+      `${dims.innerFrameD} × ${dims.legD} × ${dims.legW} mm`,
+      config.woodSpecies
+    );
+    this.apronGroup.add(centerRib);
+
+    // 4 Chapas batentes de engate (aço zincado 28 × 18 mm) fixas a 90° na face externa superior/inferior das longarinas
+    if (config.includeLowerShelf) {
+      const zincMat = new THREE.MeshStandardMaterial({
+        color: 0xd4dbe4,
+        metalness: 0.82,
+        roughness: 0.25
+      });
+      const screwMat = new THREE.MeshStandardMaterial({
+        color: 0x475569,
+        metalness: 0.75,
+        roughness: 0.35
+      });
+
+      const minLatchXMm = Math.ceil((dims.legW / 2 + 40) / 5) * 5;
+      const hingeAbsXMm = dims.frameL / 2 - dims.apronT - dims.legW;
+      const maxLatchXMm = Math.max(minLatchXMm, Math.floor((hingeAbsXMm - 60) / 5) * 5);
+      const rawLatchMm = config.lowerShelfLatchOffsetMm ?? Math.round(config.tableLengthMm * 0.28);
+      const latchOffsetM = Math.max(minLatchXMm, Math.min(maxLatchXMm, rawLatchMm)) / 1000;
+
+      const addApronCatchPlate = (lx: number, zSign: number, catchY: number) => {
+        const outerFaceZ = zSign * (frameD / 2);
+        const catchPlate = new THREE.Mesh(
+          new THREE.BoxGeometry(0.028, 0.018, 0.003),
+          zincMat
+        );
+        catchPlate.position.set(lx, catchY + 0.009, outerFaceZ + zSign * 0.0015);
+        this.apronGroup.add(catchPlate);
+
+        for (const sx of [-0.0075, 0.0075]) {
+          const screw = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.0028, 0.0028, 0.002, 10),
+            screwMat
+          );
+          screw.rotation.x = Math.PI / 2;
+          screw.position.set(lx + sx, catchY + 0.011, outerFaceZ + zSign * 0.0035);
+          this.apronGroup.add(screw);
+        }
+
+        const cornerBend = new THREE.Mesh(
+          new THREE.BoxGeometry(0.02, 0.004, 0.008),
+          zincMat
+        );
+        cornerBend.position.set(lx, catchY - 0.002, outerFaceZ + zSign * 0.004);
+        this.apronGroup.add(cornerBend);
+
+        const hookCurl = new THREE.Mesh(
+          new THREE.BoxGeometry(0.02, 0.008, 0.004),
+          zincMat
+        );
+        hookCurl.position.set(lx, catchY + 0.002, outerFaceZ + zSign * 0.0075);
+        this.apronGroup.add(hookCurl);
+      };
+
+      const addVeioCatchPlate = (lx: number, zSign: number) => {
+        const veioHookZ = zSign * (frameD / 2 - apronT * 0.35);
+        const veioPlateZ = zSign * (frameD / 2 - apronT * 0.35 - 0.009);
+        const catchPlate = new THREE.Mesh(
+          new THREE.BoxGeometry(0.028, 0.003, 0.018),
+          zincMat
+        );
+        catchPlate.position.set(lx, -apronH - 0.0015, veioPlateZ);
+        this.apronGroup.add(catchPlate);
+
+        for (const sx of [-0.0075, 0.0075]) {
+          const screw = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.0028, 0.0028, 0.002, 10),
+            screwMat
+          );
+          screw.position.set(lx + sx, -apronH - 0.0035, veioPlateZ);
+          this.apronGroup.add(screw);
+        }
+
+        const cornerBend = new THREE.Mesh(
+          new THREE.BoxGeometry(0.02, 0.008, 0.004),
+          zincMat
+        );
+        cornerBend.position.set(lx, -apronH + 0.002, veioHookZ + zSign * 0.002);
+        this.apronGroup.add(cornerBend);
+
+        const hookCurl = new THREE.Mesh(
+          new THREE.BoxGeometry(0.02, 0.004, 0.008),
+          zincMat
+        );
+        hookCurl.position.set(lx, -apronH + 0.005, veioHookZ - zSign * 0.001);
+        this.apronGroup.add(hookCurl);
+      };
+
+      const bottomCornerLatchX = Math.max(
+        0.1,
+        (dims.innerFrameL / 1000 - 0.004) / 2 - legW / 2
+      );
+
+      for (const zSign of [-1, 1]) {
+        for (const lx of [-latchOffsetM, latchOffsetM]) {
+          addApronCatchPlate(lx, zSign, -apronH);
+        }
+        // Batentes nas quinas fixados na face do veio do compensado (-apronH) para prender a 2ª prateleira da base
+        if (config.includeBottomShelf) {
+          for (const blx of [-bottomCornerLatchX, bottomCornerLatchX]) {
+            addVeioCatchPlate(blx, zSign);
+          }
+        }
+      }
+    }
+
+    // 3. QUADROS DE PERNAS DOBRÁVEIS — Dobradiça pelo lado de dentro com 4 mm de folga sob o tampo (y = -0.004)
+    const hingeGap = 0.004;
+    const hingeAbsX = frameL / 2 - apronT - legW;
+    const legZPos = legFrameD / 2 - legD / 2;
+    this.leftLegPivot.position.set(-hingeAbsX, -hingeGap, 0);
+    this.rightLegPivot.position.set(+hingeAbsX, -hingeGap, 0);
+
+    // Aba fixa das 4 dobradiças (parafusada sob o tampo em y = 0, lado interno da perna) + pino cilíndrico
+    for (const xSign of [-1, 1]) {
+      const inwardDir = -xSign; // aponta para o centro da bancada
+      for (const zSign of [-1, 1]) {
+        // Aba fixa sob o tampo
+        const fixedLeaf = new THREE.Mesh(
+          new THREE.BoxGeometry(0.042, 0.004, Math.min(legD * 0.92, 0.075)),
+          metalDarkMat
+        );
+        fixedLeaf.position.set(xSign * hingeAbsX + inwardDir * 0.021, -0.002, zSign * legZPos);
+        this.apronGroup.add(fixedLeaf);
+
+        // Pino da dobradiça no eixo exato de rotação (y = -hingeGap)
+        const pin = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.005, 0.005, Math.min(legD * 0.95, 0.078), 12),
+          hingeSteelMat
+        );
+        pin.rotation.x = Math.PI / 2;
+        pin.position.set(xSign * hingeAbsX, -hingeGap, zSign * legZPos);
+        this.apronGroup.add(pin);
+      }
+    }
+
+    const stretcherOffsetFromPivotY =
+      -(dims.legTotalWithCaster - 4 - config.stretcherHeightFromFloorMm) / 1000;
+    const strCount = config.stretcherCount ?? 1;
+    const strPairZ = Math.min(legCrossL / 2 - strT - 0.04, legCrossL * 0.28);
+
+    const buildLegFrame = (
+      pivotGroup: THREE.Group,
+      side: 'left' | 'right'
+    ) => {
+      const inwardDir = side === 'left' ? 1 : -1; // direção para o centro da bancada
+      const modName = side === 'left' ? 'Pernas Esquerda' : 'Pernas Direita';
+      const legKey = side === 'left' ? 'leg_left' : 'leg_right';
+      const railKey = side === 'left' ? 'leg_left_rail' : 'leg_right_rail';
+      const topRailKey = side === 'left' ? 'leg_left_top_rail' : 'leg_right_top_rail';
+
+      // A perna fica do lado externo do pivô (encostada na cabeceira lateral e subindo até y = 0 sob o tampo)
+      const legCenterX = -inwardDir * (legW / 2);
+
+      for (const zSign of [-1, 1]) {
+        const legMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(legW, woodLegL, legD),
+          makeWoodMat(legTex)
+        );
+        legMesh.position.set(legCenterX, -woodLegL / 2, zSign * legZPos);
+        this.tagPart(
+          legMesh,
+          legKey,
+          `Perna Estrutural (${side === 'left' ? 'Esq.' : 'Dir.'})`,
+          modName,
+          `${Math.round(dims.woodLegLength)} × ${dims.legD} × ${dims.legW} mm`,
+          config.woodSpecies
+        );
+        pivotGroup.add(legMesh);
+
+        // Aba móvel da dobradiça (parafusada na face interna da perna, articulando junto com ela)
+        const movingLeaf = new THREE.Mesh(
+          new THREE.BoxGeometry(0.004, 0.052, Math.min(legD * 0.92, 0.075)),
+          metalDarkMat
+        );
+        movingLeaf.position.set(inwardDir * 0.002, -0.026, zSign * legZPos);
+        pivotGroup.add(movingLeaf);
+
+        // Rodízio fixo na base da perna (apenas quando rodízios retráteis não estão ativos)
+        if (!config.flipCasters) {
+          const casterObj = this.buildCasterAssembly(
+            casterDia,
+            casterH,
+            casterPlate,
+            config.casterSize === '2in'
+          );
+          casterObj.position.set(legCenterX, -woodLegL, zSign * legZPos);
+          pivotGroup.add(casterObj);
+        }
+      }
+
+      // 0b. Rodízios Retráteis (vai exatamente até o final dos pés = legFrameD, com folga de 4 mm da dobradiça)
+      if (config.flipCasters) {
+        const outwardDir = -inwardDir;
+        const flipPivot = new THREE.Group();
+        const flipBarLen = legFrameD;
+        const flipHingeGap = 0.004; // 4 mm de folga da dobradiça entre o pé e o barrote
+        // Pivô no eixo da dobradiça externa (folga de 2 mm p/ cada lado)
+        flipPivot.position.set(outwardDir * (legW + flipHingeGap / 2), -woodLegL + 0.002, 0);
+        // 0 = recolhido por fora c/ rodinhas p/ cima; inwardDir * Math.PI = girado 180° por baixo das pernas c/ rodinhas no chão
+        flipPivot.rotation.z = config.flipCastersDeployed ? inwardDir * Math.PI : 0;
+
+        // Barrote articulado (mesma bitola legW × legD das pernas, mantendo 4 mm de folga da dobradiça)
+        const flipBar = new THREE.Mesh(
+          new THREE.BoxGeometry(legW, legD, flipBarLen),
+          makeWoodMat(legTex)
+        );
+        flipBar.position.set(outwardDir * (legW / 2 + flipHingeGap / 2), legD / 2, 0);
+        this.tagPart(
+          flipBar,
+          'caster_flip_bar',
+          `Barrote dos Rodízios Retráteis (${side === 'left' ? 'Esq.' : 'Dir.'})`,
+          modName,
+          `${Math.round(flipBarLen * 1000)} × ${dims.legD} × ${dims.legW} mm`,
+          config.woodSpecies
+        );
+        flipPivot.add(flipBar);
+
+        // 2 dobradiças por fora alinhadas nos 2 pés (aba fixa na face externa do pé + aba móvel na face externa do barrote de baixo)
+        const hingeW = Math.min(legD * 0.88, 0.06);
+        const hingeLeafMat = new THREE.MeshStandardMaterial({
+          color: 0x94a3b8,
+          metalness: 0.82,
+          roughness: 0.28
+        });
+        for (const zSign of [-1, 1]) {
+          // Aba fixa parafusada pelo lado de fora na base do pé estrutural
+          const legHingeLeaf = new THREE.Mesh(
+            new THREE.BoxGeometry(0.004, 0.044, hingeW),
+            hingeLeafMat
+          );
+          legHingeLeaf.position.set(
+            outwardDir * (legW + 0.002),
+            -woodLegL + 0.024,
+            zSign * legZPos
+          );
+          pivotGroup.add(legHingeLeaf);
+
+          const hingePin = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.005, 0.005, hingeW + 0.008, 12),
+            hingeSteelMat
+          );
+          hingePin.rotation.x = Math.PI / 2;
+          hingePin.position.set(outwardDir * 0.002, 0, zSign * legZPos);
+          flipPivot.add(hingePin);
+
+          // Aba móvel parafusada pelo lado de fora no barrote de baixo
+          const barHingeLeaf = new THREE.Mesh(
+            new THREE.BoxGeometry(0.004, 0.044, hingeW),
+            hingeLeafMat
+          );
+          barHingeLeaf.position.set(0, 0.024, zSign * legZPos);
+          flipPivot.add(barHingeLeaf);
+
+          const casterObj = this.buildCasterAssembly(
+            casterDia,
+            casterH,
+            casterPlate,
+            config.casterSize === '2in'
+          );
+          casterObj.rotation.set(0, Math.PI / 2, Math.PI);
+          const casterInset = Math.max(casterPlate * 0.65, casterDia * 0.65);
+          casterObj.position.set(
+            outwardDir * (legW / 2 + flipHingeGap / 2),
+            legD,
+            zSign * Math.max(0.04, flipBarLen / 2 - casterInset)
+          );
+          flipPivot.add(casterObj);
+        }
+
+        pivotGroup.add(flipPivot);
+        this.flipCasterPivots.push({ pivot: flipPivot, inwardDir });
+      }
+
+      // 1. Sarrafo Inferior c/ Cava: encaixado por dentro entre as 2 pernas (legCrossL)
+      const railCenterX = legCenterX;
+      const railLabel = `Sarrafo Inferior c/ Cava (${side === 'left' ? 'Esq.' : 'Dir.'})`;
+      const railDimLabel = `${Math.round(dims.legCrossRailLength)} × ${dims.railH} × ${dims.railT} mm`;
+      const notchW = Math.min(legCrossL - 0.04, strT + 0.002);
+
+      if (strCount === 2) {
+        // Metade inferior contínua + 3 segmentos superiores formando as 2 cavas em ±strPairZ
+        const botHalf = new THREE.Mesh(
+          new THREE.BoxGeometry(railT, railH / 2, legCrossL),
+          makeWoodMat(woodTexH)
+        );
+        botHalf.position.set(railCenterX, stretcherOffsetFromPivotY - railH / 4, 0);
+        this.tagPart(botHalf, railKey, railLabel, modName, railDimLabel, config.woodSpecies);
+        pivotGroup.add(botHalf);
+
+        const outerSegLen = Math.max(0.01, legCrossL / 2 - (strPairZ + notchW / 2));
+        for (const zSign of [-1, 1]) {
+          const outerSeg = new THREE.Mesh(
+            new THREE.BoxGeometry(railT, railH / 2, outerSegLen),
+            makeWoodMat(woodTexH)
+          );
+          outerSeg.position.set(
+            railCenterX,
+            stretcherOffsetFromPivotY + railH / 4,
+            zSign * (strPairZ + notchW / 2 + outerSegLen / 2)
+          );
+          this.tagPart(outerSeg, railKey, railLabel, modName, railDimLabel, config.woodSpecies);
+          pivotGroup.add(outerSeg);
+        }
+
+        const midRailLen = Math.max(0.01, 2 * (strPairZ - notchW / 2));
+        const midSeg = new THREE.Mesh(
+          new THREE.BoxGeometry(railT, railH / 2, midRailLen),
+          makeWoodMat(woodTexH)
+        );
+        midSeg.position.set(railCenterX, stretcherOffsetFromPivotY + railH / 4, 0);
+        this.tagPart(midSeg, railKey, railLabel, modName, railDimLabel, config.woodSpecies);
+        pivotGroup.add(midSeg);
+      } else {
+        const sideSegLen = Math.max(0.01, (legCrossL - notchW) / 2);
+
+        for (const zSign of [-1, 1]) {
+          const seg = new THREE.Mesh(
+            new THREE.BoxGeometry(railT, railH, sideSegLen),
+            makeWoodMat(woodTexH)
+          );
+          seg.position.set(railCenterX, stretcherOffsetFromPivotY, zSign * (notchW / 2 + sideSegLen / 2));
+          this.tagPart(seg, railKey, railLabel, modName, railDimLabel, config.woodSpecies);
+          pivotGroup.add(seg);
+        }
+
+        // Fundo sob a cava central (metade inferior)
+        const notchBottom = new THREE.Mesh(
+          new THREE.BoxGeometry(railT, railH / 2, notchW),
+          makeWoodMat(woodTexH)
+        );
+        notchBottom.position.set(railCenterX, stretcherOffsetFromPivotY - railH / 4, 0);
+        this.tagPart(notchBottom, railKey, railLabel, modName, railDimLabel, config.woodSpecies);
+        pivotGroup.add(notchBottom);
+      }
+
+      // 2. Sarrafo Interno de Travamento (mesma bitola railT × railH das travessas): encaixado por dentro entre as 2 pernas
+      const topSarrafoT = railT;
+      const topSarrafoH = railH;
+      const isBottomRail = config.topRailPosition === 'bottom';
+      let bottomSarrafoCenterY = -woodLegL + topSarrafoH / 2 + 0.005;
+      if (isBottomRail && config.includeLowerShelf && config.includeBottomShelf) {
+        const baseCasterOffsetMm = config.flipCasters ? 0 : dims.casterHeightMm;
+        const bShelfTMm = config.bottomShelfThicknessMm ?? config.shelfThicknessMm;
+        const minBottomHMm = Math.ceil((baseCasterOffsetMm + dims.railH + 5) / 5) * 5;
+        const maxBottomHMm = Math.max(
+          minBottomHMm,
+          Math.floor(
+            (config.stretcherHeightFromFloorMm - dims.strH / 2 - bShelfTMm - 20) / 5
+          ) * 5
+        );
+        const effectiveBottomHMm = Math.min(
+          maxBottomHMm,
+          Math.max(minBottomHMm, config.bottomShelfHeightFromFloorMm ?? minBottomHMm)
+        );
+        const offsetAboveLegBottomM = (effectiveBottomHMm - baseCasterOffsetMm) / 1000;
+        bottomSarrafoCenterY = -woodLegL + offsetAboveLegBottomM - topSarrafoH / 2;
+      }
+      const topSarrafoY = isBottomRail
+        ? bottomSarrafoCenterY
+        : -Math.max(
+            apronH + topSarrafoH / 2 + 0.005,
+            Math.min(woodLegL * 0.24, 0.135)
+          );
+      const topRail = new THREE.Mesh(
+        new THREE.BoxGeometry(topSarrafoT, topSarrafoH, legCrossL),
+        makeWoodMat(woodTexH)
+      );
+      topRail.position.set(legCenterX, topSarrafoY, 0);
+      this.tagPart(
+        topRail,
+        topRailKey,
+        `Sarrafo ${isBottomRail ? 'Inferior' : 'Superior'} Interno (${side === 'left' ? 'Esq.' : 'Dir.'})`,
+        modName,
+        `${Math.round(dims.legCrossRailLength)} × ${dims.railH} × ${dims.railT} mm`,
+        config.woodSpecies
+      );
+      pivotGroup.add(topRail);
+    };
+
+    buildLegFrame(this.leftLegPivot, 'left');
+    buildLegFrame(this.rightLegPivot, 'right');
+
+    // 4. TRAVESSA(S) LONGITUDINAL(IS) COM 2 CAVAS MEIA-MADEIRA (1 central ou 2 paralelas)
+    const strLabel =
+      strCount === 2
+        ? 'Travessa Longitudinal Paralela (c/ Cavas)'
+        : 'Travessa Longitudinal Central (c/ Cavas)';
+    const strDimLabel = `${dims.stretcherLength} × ${dims.strH} × ${dims.strT} mm`;
+    const notchCenterX = Math.max(0.08, hingeAbsX + legW / 2);
+    const notchXWidth = railT + 0.002;
+    const midSpan = Math.max(0.02, 2 * (notchCenterX - notchXWidth / 2));
+    const outerLen = strL / 2 - (notchCenterX + notchXWidth / 2);
+
+    for (let si = 0; si < strCount; si++) {
+      const barGroup = new THREE.Group();
+      barGroup.userData.targetZ = strCount === 2 ? (si === 0 ? -strPairZ : strPairZ) : 0;
+      barGroup.userData.stowedExtraZ = si === 1 ? strT + 0.004 : 0;
+
+      // Metade superior contínua da barra
+      const strTopHalf = new THREE.Mesh(
+        new THREE.BoxGeometry(strL, strH / 2, strT),
+        makeWoodMat(woodTexH)
+      );
+      strTopHalf.position.set(0, strH / 4, 0);
+      this.tagPart(strTopHalf, 'stretcher_long', strLabel, 'Travessas de Travamento', strDimLabel, config.woodSpecies);
+      barGroup.add(strTopHalf);
+
+      // Metade inferior central (entre as duas cavas)
+      const strMidBot = new THREE.Mesh(
+        new THREE.BoxGeometry(midSpan, strH / 2, strT),
+        makeWoodMat(woodTexH)
+      );
+      strMidBot.position.set(0, -strH / 4, 0);
+      this.tagPart(strMidBot, 'stretcher_long', strLabel, 'Travessas de Travamento', strDimLabel, config.woodSpecies);
+      barGroup.add(strMidBot);
+
+      // Pontas inferiores externas (além das cavas, travando os quadros contra abertura)
+      if (outerLen > 0.004) {
+        for (const xSign of [-1, 1]) {
+          const tail = new THREE.Mesh(
+            new THREE.BoxGeometry(outerLen, strH / 2, strT),
+            makeWoodMat(woodTexH)
+          );
+          tail.position.set(xSign * (notchCenterX + notchXWidth / 2 + outerLen / 2), -strH / 4, 0);
+          this.tagPart(tail, 'stretcher_long', strLabel, 'Travessas de Travamento', strDimLabel, config.woodSpecies);
+          barGroup.add(tail);
+        }
+      }
+
+      this.centralStretcherMesh.add(barGroup);
+    }
+
+    // 5. PRATELEIRA INFERIOR OPCIONAL (+ 2ª Prateleira na Base com recorte de passagem dos puxadores)
+    if (config.includeLowerShelf) {
+      const shelfL = dims.lowerShelfLength / 1000;
+      const shelfD = dims.lowerShelfDepth / 1000;
+      const shelfT = config.shelfThicknessMm / 1000;
+      const cleatDir = config.lowerShelfCleatDirection ?? 'transversal';
+      const hasBottomShelf = Boolean(config.includeBottomShelf);
+      const bShelfL = Math.max(0.3, dims.innerFrameL / 1000 - 0.004);
+      const bShelfD = Math.max(0.2, legFrameD - 0.004);
+      const bShelfT = (config.bottomShelfThicknessMm ?? config.shelfThicknessMm) / 1000;
+
+      const handleZ = strT / 2 + 0.024;
+      const bottomHandleX = Math.min(shelfL * 0.28, bShelfL * 0.28);
+      const topHandleX = hasBottomShelf ? shelfL * 0.14 : shelfL * 0.28;
+      const topHandles = [-topHandleX, topHandleX].map((hx) => {
+        if (!hasSawCutout) return hx;
+        const sawMinX = sawCenterX - 0.32;
+        const sawMaxX = sawCenterX + 0.32;
+        if (hx < sawMinX || hx > sawMaxX) return hx;
+        const candLeft = sawMinX - 0.06;
+        const candRight = sawMaxX + 0.06;
+        const limitX = shelfL * 0.42;
+        const leftOk = candLeft >= -limitX;
+        const rightOk = candRight <= limitX;
+        if (leftOk && rightOk) {
+          return Math.abs(hx - candLeft) <= Math.abs(hx - candRight) ? candLeft : candRight;
+        }
+        return rightOk ? candRight : leftOk ? candLeft : hx;
+      });
+      const cutHalfW = 0.0625; // 125 mm de largura
+      const cutHalfD = 0.0225; // 45 mm de profundidade
+
+      type ShelfHole = { x0: number; x1: number; z0: number; z1: number };
+      const handleHoles: ShelfHole[] = hasBottomShelf
+        ? topHandles.map((hx) => ({
+            x0: hx - cutHalfW,
+            x1: hx + cutHalfW,
+            z0: handleZ - cutHalfD,
+            z1: handleZ + cutHalfD
+          }))
+        : [];
+      const upperCleatHoles: ShelfHole[] = [];
+
+      const addShelfRectWithHoles = (
+        targetGroup: THREE.Group,
+        rx0: number,
+        rx1: number,
+        rz0: number,
+        rz1: number,
+        thickM: number,
+        holes: ShelfHole[],
+        partKey: string,
+        label: string,
+        dimLabel: string
+      ) => {
+        if (holes.length === 0) {
+          const m = new THREE.Mesh(
+            new THREE.BoxGeometry(rx1 - rx0, thickM, rz1 - rz0),
+            makeWoodMat(topTex)
+          );
+          m.position.set((rx0 + rx1) / 2, 0, (rz0 + rz1) / 2);
+          this.tagPart(m, partKey, label, 'Prateleira Inferior', dimLabel, config.topMaterial);
+          targetGroup.add(m);
+          return;
+        }
+
+        const xsRaw = [rx0, rx1];
+        const zsRaw = [rz0, rz1];
+        for (const h of holes) {
+          if (h.x0 > rx0 && h.x0 < rx1) xsRaw.push(h.x0);
+          if (h.x1 > rx0 && h.x1 < rx1) xsRaw.push(h.x1);
+          if (h.z0 > rz0 && h.z0 < rz1) zsRaw.push(h.z0);
+          if (h.z1 > rz0 && h.z1 < rz1) zsRaw.push(h.z1);
+        }
+
+        const sortUniq = (arr: number[]) =>
+          Array.from(new Set(arr.map((v) => Math.round(v * 10000) / 10000))).sort((a, b) => a - b);
+        const xs = sortUniq(xsRaw);
+        const zs = sortUniq(zsRaw);
+
+        for (let xi = 0; xi < xs.length - 1; xi++) {
+          const x0 = xs[xi];
+          const x1 = xs[xi + 1];
+          if (x1 - x0 <= 0.002) continue;
+          const cx = (x0 + x1) / 2;
+          for (let zi = 0; zi < zs.length - 1; zi++) {
+            const z0 = zs[zi];
+            const z1 = zs[zi + 1];
+            if (z1 - z0 <= 0.002) continue;
+            const cz = (z0 + z1) / 2;
+            const inHole = holes.some((h) => cx > h.x0 && cx < h.x1 && cz > h.z0 && cz < h.z1);
+            if (inHole) continue;
+
+            const m = new THREE.Mesh(
+              new THREE.BoxGeometry(x1 - x0, thickM, z1 - z0),
+              makeWoodMat(topTex)
+            );
+            m.position.set(cx, 0, cz);
+            this.tagPart(m, partKey, label, 'Prateleira Inferior', dimLabel, config.topMaterial);
+            targetGroup.add(m);
+          }
+        }
+      };
+
+      if (cleatDir === 'full') {
+        const shelfLabel = 'Prateleira Inferior Completa (c/ Recorte nos Pés)';
+        const shelfDimLabel = `${dims.lowerShelfLength} × ${dims.lowerShelfDepth} × ${config.shelfThicknessMm} mm`;
+        const centerSpanD = Math.max(0.05, legCrossL - 0.004);
+        addShelfRectWithHoles(
+          this.lowerShelfGroup,
+          -shelfL / 2,
+          shelfL / 2,
+          -centerSpanD / 2,
+          centerSpanD / 2,
+          shelfT,
+          [],
+          'lower_shelf',
+          shelfLabel,
+          shelfDimLabel
+        );
+
+        const tabL = Math.max(0.1, dims.innerFrameL / 1000 - 2 * legW - 0.004);
+        for (const zSign of [-1, 1]) {
+          const tz0 = zSign > 0 ? centerSpanD / 2 : -shelfD / 2;
+          const tz1 = zSign > 0 ? shelfD / 2 : -centerSpanD / 2;
+          addShelfRectWithHoles(
+            this.lowerShelfGroup,
+            -tabL / 2,
+            tabL / 2,
+            tz0,
+            tz1,
+            shelfT,
+            [],
+            'lower_shelf',
+            shelfLabel,
+            shelfDimLabel
+          );
+        }
+      } else {
+        addShelfRectWithHoles(
+          this.lowerShelfGroup,
+          -shelfL / 2,
+          shelfL / 2,
+          -shelfD / 2,
+          shelfD / 2,
+          shelfT,
+          [],
+          'lower_shelf',
+          'Prateleira Inferior Encaixável',
+          `${dims.lowerShelfLength} × ${dims.lowerShelfDepth} × ${config.shelfThicknessMm} mm`
+        );
+
+        // 4 Tacos de encaixe na mesma bitola das travessas de travamento (strT × strH)
+        const cleatT = strT;
+        const cleatH = strH;
+        const cleatY = shelfT / 2 + cleatH / 2;
+        if (cleatDir === 'transversal') {
+          const cleatX = Math.max(0.05, shelfL / 2 - cleatT / 2);
+          let pieceLen: number;
+          let pieceZ: number;
+          if (strCount === 2) {
+            const outerAvail = legCrossL / 2 - (strPairZ + strT / 2) - 0.008;
+            if (outerAvail >= 0.06) {
+              pieceLen = Math.min(0.12, outerAvail);
+              pieceZ = strPairZ + strT / 2 + pieceLen / 2 + 0.004;
+            } else {
+              pieceLen = Math.max(0.06, Math.min(0.12, strPairZ - strT / 2 - 0.008));
+              pieceZ = Math.max(pieceLen / 2 + 0.004, strPairZ - strT / 2 - pieceLen / 2 - 0.004);
+            }
+          } else {
+            pieceLen = Math.max(0.06, Math.min(0.12, (legCrossL - strT) / 2 - 0.01));
+            pieceZ = strT / 2 + pieceLen / 2 + 0.004;
+          }
+          for (const xSign of [-1, 1]) {
+            for (const zSign of [-1, 1]) {
+              const cleat = new THREE.Mesh(
+                new THREE.BoxGeometry(cleatT, cleatH, pieceLen),
+                makeWoodMat(woodTexH)
+              );
+              cleat.position.set(xSign * cleatX, cleatY, zSign * pieceZ);
+              this.tagPart(
+                cleat,
+                'lower_shelf_cleat',
+                'Taco de Encaixe (Transversal)',
+                'Prateleira Inferior',
+                `${Math.round(pieceLen * 1000)} × ${dims.strH} × ${dims.strT} mm`,
+                config.woodSpecies
+              );
+              this.lowerShelfGroup.add(cleat);
+              upperCleatHoles.push({
+                x0: xSign * cleatX - cleatT / 2 - 0.003,
+                x1: xSign * cleatX + cleatT / 2 + 0.003,
+                z0: zSign * pieceZ - pieceLen / 2 - 0.003,
+                z1: zSign * pieceZ + pieceLen / 2 + 0.003
+              });
+            }
+          }
+        } else {
+          const cleatZ =
+            strCount === 2
+              ? strPairZ - strT / 2 - cleatT / 2 - 0.002
+              : strT / 2 + cleatT / 2 + 0.002;
+          const longCleatL = Math.max(0.1, 2 * (hingeAbsX + legW / 2 - railT / 2) - 0.004);
+          const pieceLen = Math.min(0.12, longCleatL * 0.35);
+          const pieceX = longCleatL / 2 - pieceLen / 2;
+          for (const xSign of [-1, 1]) {
+            for (const zSign of [-1, 1]) {
+              const cleat = new THREE.Mesh(
+                new THREE.BoxGeometry(pieceLen, cleatH, cleatT),
+                makeWoodMat(woodTexH)
+              );
+              cleat.position.set(xSign * pieceX, cleatY, zSign * cleatZ);
+              this.tagPart(
+                cleat,
+                'lower_shelf_cleat',
+                'Taco de Encaixe (Quina / Longitudinal)',
+                'Prateleira Inferior',
+                `${Math.round(pieceLen * 1000)} × ${dims.strH} × ${dims.strT} mm`,
+                config.woodSpecies
+              );
+              this.lowerShelfGroup.add(cleat);
+              upperCleatHoles.push({
+                x0: xSign * pieceX - pieceLen / 2 - 0.003,
+                x1: xSign * pieceX + pieceLen / 2 + 0.003,
+                z0: zSign * cleatZ - cleatT / 2 - 0.003,
+                z1: zSign * cleatZ + cleatT / 2 + 0.003
+              });
+            }
+          }
+        }
+      }
+      // 2 Puxadores Classic 10 cm Cromados na face inferior da prateleira (deslocados de z = 0 para não colidir com a travessa central)
+      const chromeMat = new THREE.MeshStandardMaterial({
+        color: 0xe2e8f0,
+        metalness: 0.92,
+        roughness: 0.16
+      });
+      // Puxadores na horizontal (—) para máxima ergonomia ao levantar
+      const addChromeShelfHandle = (targetGroup: THREE.Group, hx: number, thicknessM: number) => {
+        const handleGroup = new THREE.Group();
+        handleGroup.position.set(hx, -thicknessM / 2, handleZ);
+        handleGroup.rotation.y = Math.PI / 2;
+
+        for (const hz of [-0.038, 0.038]) {
+          const flange = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.014, 0.014, 0.004, 16),
+            chromeMat
+          );
+          flange.position.set(0, -0.002, hz);
+          handleGroup.add(flange);
+
+          const post = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.006, 0.008, 0.024, 12),
+            chromeMat
+          );
+          post.position.set(0, -0.014, hz);
+          handleGroup.add(post);
+        }
+
+        const grip = new THREE.Mesh(
+          new THREE.BoxGeometry(0.014, 0.009, 0.098),
+          chromeMat
+        );
+        grip.position.set(0, -0.029, 0);
+        handleGroup.add(grip);
+
+        targetGroup.add(handleGroup);
+      };
+
+      for (const hx of topHandles) {
+        addChromeShelfHandle(this.lowerShelfGroup, hx, shelfT);
+      }
+
+      // 5b. 2ª PRATELEIRA NA BASE (Completa c/ Recorte nos Pés + Furos p/ tacos e puxadores da superior + 2 Puxadores)
+      if (hasBottomShelf) {
+        const bLabel = 'Prateleira da Base Completa (c/ Recorte nos Pés)';
+        const bDim = `${Math.round(bShelfL * 1000)} × ${Math.round(bShelfD * 1000)} × ${Math.round(bShelfT * 1000)} mm`;
+        const bCenterSpanD = Math.max(0.05, legCrossL - 0.004);
+        const bottomAllHoles = [...upperCleatHoles, ...handleHoles];
+        addShelfRectWithHoles(
+          this.bottomShelfGroup,
+          -bShelfL / 2,
+          bShelfL / 2,
+          -bCenterSpanD / 2,
+          bCenterSpanD / 2,
+          bShelfT,
+          bottomAllHoles,
+          'bottom_shelf',
+          bLabel,
+          bDim
+        );
+
+        const bTabL = Math.max(0.1, dims.innerFrameL / 1000 - 2 * legW - 0.004);
+        for (const zSign of [-1, 1]) {
+          const tz0 = zSign > 0 ? bCenterSpanD / 2 : -bShelfD / 2;
+          const tz1 = zSign > 0 ? bShelfD / 2 : -bCenterSpanD / 2;
+          addShelfRectWithHoles(
+            this.bottomShelfGroup,
+            -bTabL / 2,
+            bTabL / 2,
+            tz0,
+            tz1,
+            bShelfT,
+            bottomAllHoles,
+            'bottom_shelf',
+            bLabel,
+            bDim
+          );
+        }
+
+        for (const hx of [-bottomHandleX, bottomHandleX]) {
+          addChromeShelfHandle(this.bottomShelfGroup, hx, bShelfT);
+        }
+      }
+
+      // 4 Fechos Rápidos Reguláveis GH-4001 (alça vermelha voltada para dentro da prateleira, sem colidir com o quadro/parede)
+      const zincMat = new THREE.MeshStandardMaterial({
+        color: 0xd4dbe4,
+        metalness: 0.82,
+        roughness: 0.25
+      });
+      const redGripMat = new THREE.MeshStandardMaterial({
+        color: 0xdc2626,
+        metalness: 0.08,
+        roughness: 0.42
+      });
+      const minLatchXMm = Math.ceil((dims.legW / 2 + 40) / 5) * 5;
+      const hingeAbsXMm = dims.frameL / 2 - dims.apronT - dims.legW;
+      const maxLatchXMm = Math.max(minLatchXMm, Math.floor((hingeAbsXMm - 60) / 5) * 5);
+      const rawLatchMm = config.lowerShelfLatchOffsetMm ?? Math.round(config.tableLengthMm * 0.28);
+      const latchOffsetM = Math.max(minLatchXMm, Math.min(maxLatchXMm, rawLatchMm)) / 1000;
+
+      const addShelfClasp = (
+        targetGroup: THREE.Group,
+        targetDepthM: number,
+        targetThickM: number,
+        lx: number,
+        zSign: number,
+        catchPlaneHalfZ = frameD / 2
+      ) => {
+        const bodyZ = zSign * (targetDepthM / 2 - 0.022);
+        const latchY = -targetThickM / 2 - 0.0015;
+        const hookReach = Math.max(0.036, catchPlaneHalfZ - (targetDepthM / 2 - 0.022) - 0.002);
+        const rodLen = Math.max(0.016, hookReach - 0.018);
+
+        const base = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.003, 0.032), zincMat);
+        base.position.set(lx, latchY, bodyZ);
+        targetGroup.add(base);
+
+        for (const ex of [-0.01, 0.01]) {
+          const ear = new THREE.Mesh(new THREE.BoxGeometry(0.003, 0.011, 0.014), zincMat);
+          ear.position.set(lx + ex, latchY - 0.006, bodyZ);
+          targetGroup.add(ear);
+        }
+
+        const barPivot = new THREE.Group();
+        barPivot.position.set(lx, latchY - 0.008, bodyZ);
+        barPivot.userData.zSign = zSign;
+        barPivot.userData.shelfLayer = targetGroup === this.bottomShelfGroup ? 'bottom' : 'upper';
+
+        const pivotPin = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.004, 0.004, 0.026, 12),
+          zincMat
+        );
+        pivotPin.rotation.z = Math.PI / 2;
+        barPivot.add(pivotPin);
+
+        for (const ax of [-0.011, 0.011]) {
+          const sideArm = new THREE.Mesh(new THREE.BoxGeometry(0.003, 0.005, 0.032), zincMat);
+          sideArm.position.set(ax, 0, -zSign * 0.016);
+          barPivot.add(sideArm);
+
+          const gripSide = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.007, 0.026), redGripMat);
+          gripSide.position.set(ax, 0, -zSign * 0.043);
+          barPivot.add(gripSide);
+        }
+
+        const gripEnd = new THREE.Mesh(new THREE.BoxGeometry(0.027, 0.007, 0.007), redGripMat);
+        gripEnd.position.set(0, 0, -zSign * 0.056);
+        barPivot.add(gripEnd);
+
+        const hookPivot = new THREE.Group();
+        hookPivot.position.set(0, 0, 0);
+        barPivot.add(hookPivot);
+        barPivot.userData.hookPivot = hookPivot;
+
+        const screwRod = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.0025, 0.0025, rodLen, 10),
+          zincMat
+        );
+        screwRod.rotation.x = Math.PI / 2;
+        screwRod.position.set(0, 0, zSign * (rodLen / 2));
+        hookPivot.add(screwRod);
+
+        for (const sx of [-1, 1]) {
+          const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.0022, 0.0022, 0.024, 8), zincMat);
+          leg.rotation.x = Math.PI / 2;
+          leg.rotation.z = -sx * zSign * 0.45;
+          leg.position.set(sx * 0.006, 0, zSign * (hookReach - 0.01));
+          hookPivot.add(leg);
+        }
+        const hookFront = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.0024, 0.0024, 0.022, 8),
+          zincMat
+        );
+        hookFront.rotation.z = Math.PI / 2;
+        hookFront.position.set(0, 0, zSign * hookReach);
+        hookPivot.add(hookFront);
+
+        targetGroup.add(barPivot);
+        this.shelfLatchBars.push(barPivot);
+      };
+
+      const bottomCornerLatchX = Math.max(
+        0.1,
+        (dims.innerFrameL / 1000 - 0.004) / 2 - legW / 2
+      );
+      const bCenterDepthM = Math.max(0.05, legCrossL - 0.004);
+
+      for (const zSign of [-1, 1]) {
+        for (const lx of [-latchOffsetM, latchOffsetM]) {
+          addShelfClasp(this.lowerShelfGroup, shelfD, shelfT, lx, zSign);
+        }
+        if (hasBottomShelf) {
+          for (const blx of [-bottomCornerLatchX, bottomCornerLatchX]) {
+            addShelfClasp(
+              this.bottomShelfGroup,
+              bCenterDepthM,
+              bShelfT,
+              blx,
+              zSign,
+              frameD / 2 - apronT * 0.35
+            );
+          }
+        }
+      }
+    }
+
+    // 6. FIXAÇÃO NA PAREDE (Painel ou Faixas Traseiras + Barrote Inferior + Sarrafo Batente Frontal + 2 Calços + 2 Trincos)
+    const lipAboveWallY = config.overhangMm / 1000;
+    const backT = dims.backPanelThicknessMm / 1000;
+    const lipT = backT;
+    const backL = dims.backPanelLengthMm / 1000;
+    const backH = dims.backPanelHeightMm / 1000;
+    const makeRoundedWallBottom = (w: number, h: number, d: number, radius = 0.025) => {
+      const r = Math.min(radius, w * 0.45, h * 0.45);
+      const g = this.createRoundedTopBoxGeometry(w, d, h, { bl: r, br: r });
+      g.rotateX(Math.PI / 2);
+      return g;
+    };
+
+    if ((config.wallBackMode ?? 'full') === 'strips') {
+      const bottomStripH = wallLedgerH + 0.12;
+      const bottomStrip = new THREE.Mesh(
+        makeRoundedWallBottom(backL, bottomStripH, backT),
+        makeWoodMat(topTex)
+      );
+      bottomStrip.position.set(0, wallY - wallLedgerH + bottomStripH / 2, backT / 2);
+      this.tagPart(
+        bottomStrip,
+        'wall_ledger_back_bottom',
+        'Faixa Protetora de Parede (Inferior)',
+        'Fixação na Parede',
+        `${dims.backPanelLengthMm} × ${dims.wallLedgerH + 120} × ${dims.backPanelThicknessMm} mm`,
+        config.topMaterial
+      );
+      this.wallMountGroup.add(bottomStrip);
+
+      const topStripH = 0.22;
+      const topStrip = new THREE.Mesh(
+        new THREE.BoxGeometry(backL, topStripH, backT),
+        makeWoodMat(topTex)
+      );
+      topStrip.position.set(0, wallY + D + 0.112 - topStripH / 2, backT / 2);
+      this.tagPart(
+        topStrip,
+        'wall_ledger_back_top',
+        'Faixa Protetora de Parede (Superior)',
+        'Fixação na Parede',
+        `${dims.backPanelLengthMm} × 220 × ${dims.backPanelThicknessMm} mm`,
+        config.topMaterial
+      );
+      this.wallMountGroup.add(topStrip);
+    } else {
+      const backPanel = new THREE.Mesh(
+        makeRoundedWallBottom(backL, backH, backT),
+        makeWoodMat(topTex)
+      );
+      backPanel.position.set(0, wallY - wallLedgerH + backH / 2, backT / 2);
+      this.tagPart(
+        backPanel,
+        'wall_ledger_back',
+        'Painel Protetor de Parede (Traseiro)',
+        'Fixação na Parede',
+        `${dims.backPanelLengthMm} × ${dims.backPanelHeightMm} × ${dims.backPanelThicknessMm} mm`,
+        config.topMaterial
+      );
+      this.wallMountGroup.add(backPanel);
+    }
+
+    const ledgerMesh = new THREE.Mesh(
+      makeRoundedWallBottom(wallLedgerL, wallLedgerH, wallLedgerT),
+      makeWoodMat(woodTexH)
+    );
+    ledgerMesh.position.set(0, wallY - wallLedgerH / 2, backT + wallLedgerT / 2);
+    this.tagPart(
+      ledgerMesh,
+      'wall_ledger',
+      'Barrote de Apoio Inferior de Parede',
+      'Fixação na Parede',
+      `${dims.wallLedgerLength} × ${dims.wallLedgerH} × ${dims.wallLedgerT} mm`,
+      config.woodSpecies
+    );
+    this.wallMountGroup.add(ledgerMesh);
+
+    const lipH = wallLedgerH + lipAboveWallY;
+    const lipLedger = new THREE.Mesh(
+      makeRoundedWallBottom(wallLedgerL, lipH, lipT),
+      makeWoodMat(topTex)
+    );
+    lipLedger.position.set(0, wallY - wallLedgerH / 2 + lipAboveWallY / 2, backT + wallLedgerT + lipT / 2);
+    this.tagPart(
+      lipLedger,
+      'wall_ledger_lip',
+      'Sarrafo Batente Frontal (Parede)',
+      'Fixação na Parede',
+      `${dims.wallLedgerLength} × ${dims.wallLedgerH + config.overhangMm} × ${dims.backPanelThicknessMm} mm`,
+      config.topMaterial
+    );
+    this.wallMountGroup.add(lipLedger);
+
+    // Parafusos sextavados 10×100 mm + arruela na fixação na parede (barrote + painel/faixas + calços)
+    const addWallHexBolt = (bx: number, by: number, bzFront: number, radius = 0.0085) => {
+      const washer = new THREE.Mesh(
+        new THREE.CylinderGeometry(radius * 1.45, radius * 1.45, 0.0025, 16),
+        hingeSteelMat
+      );
+      washer.rotation.x = Math.PI / 2;
+      washer.position.set(bx, by, bzFront + 0.00125);
+      washer.castShadow = true;
+      this.wallMountGroup.add(washer);
+
+      const hexHead = new THREE.Mesh(
+        new THREE.CylinderGeometry(radius, radius, 0.007, 6),
+        metalDarkMat
+      );
+      hexHead.rotation.x = Math.PI / 2;
+      hexHead.position.set(bx, by, bzFront + 0.006);
+      hexHead.castShadow = true;
+      this.wallMountGroup.add(hexHead);
+    };
+
+    // 6 chumbadores/parafusos ao longo do barrote de apoio inferior (atravessando o batente frontal)
+    const lipFrontZ = backT + wallLedgerT + lipT;
+    const ledgerBoltY = wallY - wallLedgerH / 2;
+    for (const frac of [-0.42, -0.25, -0.08, 0.08, 0.25, 0.42]) {
+      addWallHexBolt(frac * wallLedgerL, ledgerBoltY, lipFrontZ, 0.0085);
+    }
+
+    // Parafusos de fixação do painel traseiro / faixa superior na alvenaria
+    const topPanelBoltY = wallY + D + 0.112 - 0.045;
+    for (const frac of [-0.44, -0.15, 0.15, 0.44]) {
+      addWallHexBolt(frac * backL, topPanelBoltY, backT, 0.0065);
+    }
+    if ((config.wallBackMode ?? 'full') === 'full') {
+      const midPanelBoltY = wallY + D * 0.45;
+      for (const frac of [-0.44, 0, 0.44]) {
+        addWallHexBolt(frac * backL, midPanelBoltY, backT, 0.0065);
+      }
+    }
+
+    // 2 Trincos Ferrolho 4" (100 × 34 mm + chapa batente 18 × 34 mm) na parede
+    const foldedTopEdgeY = wallY + D;
+    const latchBaseZ = backT + railT;
+    const minWallLatchMm = Math.ceil((dims.railH / 2 + 25) / 5) * 5;
+    const maxWallLatchSpanMm = Math.min(dims.backPanelLengthMm, config.tableLengthMm);
+    const maxWallLatchMm = Math.max(
+      minWallLatchMm,
+      Math.floor((maxWallLatchSpanMm / 2 - dims.railH / 2 - 15) / 5) * 5
+    );
+    const rawWallLatchMm = config.wallLatchOffsetMm ?? Math.round(config.tableLengthMm * 0.36);
+    const wallLatchOffsetM = Math.max(minWallLatchMm, Math.min(maxWallLatchMm, rawWallLatchMm)) / 1000;
+    for (const lx of [-wallLatchOffsetM, wallLatchOffsetM]) {
+      const block = new THREE.Mesh(
+        new THREE.BoxGeometry(railH, 0.11, railT),
+        makeWoodMat(woodTexH)
+      );
+      block.position.set(lx, foldedTopEdgeY + 0.057, backT + railT / 2);
+      this.tagPart(
+        block,
+        'wall_latch_block',
+        'Calço de Madeira do Trinco',
+        'Fixação na Parede',
+        `110 × ${dims.railH} × ${dims.railT} mm`,
+        config.woodSpecies
+      );
+      this.wallMountGroup.add(block);
+
+      // 2 parafusos sextavados fixando o calço do trinco na parede (nas laterais da placa do trinco)
+      const sideBoltOffset = Math.min(railH / 2 - 0.012, 0.025);
+      addWallHexBolt(lx - sideBoltOffset, foldedTopEdgeY + 0.057, latchBaseZ, 0.0065);
+      addWallHexBolt(lx + sideBoltOffset, foldedTopEdgeY + 0.057, latchBaseZ, 0.0065);
+
+      // Placa base do trinco (34 × 100 × 3 mm)
+      const basePlate = new THREE.Mesh(
+        new THREE.BoxGeometry(0.034, 0.1, 0.003),
+        hingeSteelMat
+      );
+      basePlate.position.set(lx, foldedTopEdgeY + 0.057, latchBaseZ + 0.0015);
+      this.wallMountGroup.add(basePlate);
+
+      // Guias cilíndricas do ferrolho (superior e inferior)
+      for (const [gy, gh] of [
+        [foldedTopEdgeY + 0.088, 0.028],
+        [foldedTopEdgeY + 0.032, 0.03]
+      ]) {
+        const guide = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.007, 0.007, gh, 14),
+          hingeSteelMat
+        );
+        guide.position.set(lx, gy, latchBaseZ + 0.007);
+        this.wallMountGroup.add(guide);
+      }
+
+      // Ferrolho deslizante (pino Ø 10 mm + puxador lateral)
+      const boltGroup = new THREE.Group();
+      const boltBaseY = foldedTopEdgeY + 0.045;
+      boltGroup.position.set(lx, boltBaseY, latchBaseZ + 0.007);
+      boltGroup.userData.baseY = boltBaseY;
+
+      const boltRod = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.005, 0.005, 0.105, 14),
+        hingeSteelMat
+      );
+      boltRod.position.set(0, 0.004, 0);
+      boltGroup.add(boltRod);
+
+      const handleStem = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.003, 0.003, 0.014, 10),
+        hingeSteelMat
+      );
+      handleStem.rotation.z = Math.PI / 2;
+      handleStem.position.set(-0.009, 0.022, 0.002);
+      boltGroup.add(handleStem);
+
+      const handleKnob = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.0055, 0.0055, 0.014, 8),
+        hingeSteelMat
+      );
+      handleKnob.rotation.z = Math.PI / 2;
+      handleKnob.position.set(-0.018, 0.022, 0.002);
+      boltGroup.add(handleKnob);
+
+      this.wallMountGroup.add(boltGroup);
+      this.latchLevers.push(boltGroup);
+
+      // Chapa batente (34 × 18 mm) fixada na face frontal/superior do tampo dobrado
+      const strikePlate = new THREE.Mesh(
+        new THREE.BoxGeometry(0.034, 0.003, 0.018),
+        hingeSteelMat
+      );
+      strikePlate.position.set(lx, -0.0015, D / 2 - 0.011);
+      this.topGroup.add(strikePlate);
+
+      const strikeLoop = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.007, 0.007, 0.014, 14),
+        hingeSteelMat
+      );
+      strikeLoop.rotation.x = Math.PI / 2;
+      strikeLoop.position.set(lx, -0.007, D / 2 - 0.011);
+      this.topGroup.add(strikeLoop);
+    }
+
+    // Reposiciona silhueta humana proporcional ao comprimento
+    this.humanGroup.position.set(L / 2 + 0.52, 0, D * 0.55 + 0.35);
+
+    this.applyAnimationAndTransforms();
+    this.rebuildDimensions();
+    this.applyHighlights();
+  }
+
+  private rebuildDimensions() {
+    if (this.dimsGroup) {
+      this.scene.remove(this.dimsGroup);
+      this.clearGroup(this.dimsGroup);
+      this.dimsGroup = null;
+    }
+    if (!this.model || !this.showDimensions) return;
+    this.lastDimLiftY = this.currentFlipLiftY;
+    this.dimsGroup = buildDimensionsGroup(
+      this.model,
+      this.animationProgress < 0.5,
+      this.currentFlipLiftY
+    );
+    this.scene.add(this.dimsGroup);
+  }
+
+  private applyAnimationAndTransforms() {
+    if (!this.model) return;
+    const { config, dims } = this.model;
+    const t = clamp01(this.animationProgress);
+
+    const D = config.tableDepthMm / 1000;
+    const H = config.workingHeightMm / 1000;
+    const effTopT = dims.effectiveTopT / 1000;
+    const apronT = dims.apronT / 1000;
+    const apronH = dims.apronH / 1000;
+    const legFrameD = dims.legFrameDepth / 1000;
+    const legD = dims.legD / 1000;
+    const strT = dims.strT / 1000;
+    const strH = dims.strH / 1000;
+    const wallY = dims.wallLedgerHeightMm / 1000;
+
+    // 1. Abertura dos quadros de pernas (aguarda abertura das travas + retirada sequencial da(s) prateleira(s))
+    const legOpenStart = config.includeLowerShelf
+      ? config.includeBottomShelf
+        ? 0.21
+        : 0.14
+      : 0;
+    const legOpenSpan = config.includeLowerShelf ? (config.includeBottomShelf ? 0.15 : 0.22) : 0.3;
+    const legOpen = smoothstep((t - legOpenStart) / legOpenSpan);
+    const foldAngle = (1 - legOpen) * (Math.PI / 2);
+    this.leftLegPivot.rotation.z = foldAngle;
+    this.rightLegPivot.rotation.z = -foldAngle;
+
+    // 2. Travessa longitudinal central: guardada em cima do quadro -> encaixada nas cavas centrais (t: 0.30 -> 0.55)
+    const strProg = smoothstep((t - 0.3) / 0.25);
+    const frameD = dims.frameD / 1000;
+    const deployedStrY = -(H - effTopT) + config.stretcherHeightFromFloorMm / 1000;
+
+    // Posição guardada: centralizada sobre a longarina superior do quadro estrutural, sem encostar no tampo/trinco
+    const stowedY = -Math.max(apronH / 2, strH / 2 + 0.015);
+    const stowedZ = frameD / 2 + strT / 2 + 0.002;
+    const hoverAboveNotchY = deployedStrY + strH * 0.85;
+
+    if (strProg <= 0.72) {
+      // Fase A: sai de cima do quadro em arco para fora (-localY) até alinhar sobre as cavas
+      const u = smoothstep(strProg / 0.72);
+      const arcOutY = -Math.sin(u * Math.PI) * 0.16;
+      this.centralStretcherMesh.position.set(
+        0,
+        lerp(stowedY, hoverAboveNotchY, u) + arcOutY,
+        lerp(stowedZ, 0, u)
+      );
+      for (const bar of this.centralStretcherMesh.children) {
+        const targetZ = typeof bar.userData.targetZ === 'number' ? bar.userData.targetZ : 0;
+        const stowedExtraZ =
+          typeof bar.userData.stowedExtraZ === 'number' ? bar.userData.stowedExtraZ : 0;
+        bar.position.z = lerp(stowedExtraZ, targetZ, u);
+      }
+    } else {
+      // Fase B: desce reto no eixo Y encaixando nas cavas meia-madeira
+      const u = smoothstep((strProg - 0.72) / 0.28);
+      this.centralStretcherMesh.position.set(
+        0,
+        lerp(hoverAboveNotchY, deployedStrY, u),
+        0
+      );
+      for (const bar of this.centralStretcherMesh.children) {
+        const targetZ = typeof bar.userData.targetZ === 'number' ? bar.userData.targetZ : 0;
+        bar.position.z = targetZ;
+      }
+    }
+
+    // 3. Trincos ferrolho de parede abrem (sobem) antes de tombar (t: 0.50 -> 0.62)
+    const latchOpen = smoothstep((t - 0.5) / 0.12);
+    for (const lever of this.latchLevers) {
+      const baseY = typeof lever.userData.baseY === 'number' ? lever.userData.baseY : lever.position.y;
+      lever.position.y = baseY + latchOpen * 0.032;
+    }
+
+    // 4. Tombamento em curva apoiado sobre o topo do barrote (t: 0.55 -> 0.78) + rolagem para frente (t: 0.78 -> 0.84)
+    const tiltProg = smoothstep((t - 0.55) / 0.23);
+    const rollProg = smoothstep((t - 0.78) / 0.06);
+    // Com rodízios retráteis: ficam dobrados na parede (0°), descem durante o tombamento (55% -> 72%) para tocar o chão sobre os rodízios alinhados ao barrote, e recolhem no final (95% -> 100%)
+    const flipDeployU = config.flipCasters
+      ? smoothstep((t - 0.55) / 0.17) * (1 - smoothstep((t - 0.95) / 0.05))
+      : 0;
+    const flipLiftMax = config.flipCasters ? dims.casterHeightMm / 1000 + dims.legD / 1000 - 0.002 : 0;
+
+    const pose = computeBenchTiltPose({
+      D,
+      H: H + flipLiftMax * (1 - smoothstep((t - 0.95) / 0.05)),
+      effTopT,
+      apronT: dims.wallLedgerT / 1000,
+      apronH: dims.wallLedgerH / 1000,
+      lipT: dims.backPanelThicknessMm / 1000,
+      backT: dims.backPanelThicknessMm / 1000,
+      ov: config.overhangMm / 1000,
+      legFrameD,
+      legD,
+      wallY,
+      tiltProg,
+      rollProg
+    });
+
+    this.benchRoot.rotation.x = pose.theta;
+    for (const fc of this.flipCasterPivots) {
+      fc.pivot.rotation.z = fc.inwardDir * Math.PI * flipDeployU;
+    }
+    this.currentFlipLiftY = flipLiftMax * flipDeployU;
+    const flipDropY = config.flipCasters ? flipLiftMax * (1 - flipDeployU) * rollProg : 0;
+    this.benchRoot.position.set(0, pose.benchY - flipDropY, pose.benchZ);
+
+    // 5. Prateleira inferior opcional: guardada na parte inferior quando fechada (t = 0) e encaixada sobre a travessa (t = 1)
+    if (config.includeLowerShelf) {
+      const hasBottomShelf = Boolean(config.includeBottomShelf);
+      // Fechos rápidos GH-4001: abrem antes da retirada de cada prateleira (2ª prateleira sai 1º por fora; superior sai 2º por dentro)
+      const firstPulseEnd = hasBottomShelf ? 0.035 : 0.045;
+      const bottomLatchPulse =
+        hasBottomShelf && t <= firstPulseEnd
+          ? Math.sin(smoothstep(t / firstPulseEnd) * Math.PI)
+          : 0;
+      const upperLatchPulse = hasBottomShelf
+        ? t >= 0.10 && t <= 0.135
+          ? Math.sin(smoothstep((t - 0.10) / 0.035) * Math.PI)
+          : 0
+        : t <= firstPulseEnd
+          ? Math.sin(smoothstep(t / firstPulseEnd) * Math.PI)
+          : 0;
+
+      for (const bar of this.shelfLatchBars) {
+        const zSign = typeof bar.userData.zSign === 'number' ? bar.userData.zSign : 1;
+        const pulse = bar.userData.shelfLayer === 'bottom' ? bottomLatchPulse : upperLatchPulse;
+        const handleAngle = -zSign * pulse * (Math.PI * 0.32);
+        bar.rotation.x = handleAngle;
+        const hookPivot = bar.userData.hookPivot as THREE.Object3D | undefined;
+        if (hookPivot) {
+          hookPivot.rotation.x = -handleAngle + zSign * pulse * 0.25;
+        }
+      }
+
+      const shelfT = config.shelfThicknessMm / 1000;
+      const shelfDir = config.lowerShelfCleatDirection ?? 'transversal';
+      const legW = dims.legW / 1000;
+      const flipExtraY = config.flipCasters ? legW + 0.004 : 0;
+      const bShelfT = (config.bottomShelfThicknessMm ?? config.shelfThicknessMm) / 1000;
+      const bottomOffset = hasBottomShelf ? bShelfT + 0.001 : 0;
+
+      // Ordem invertida: Prateleira superior fica por dentro (1ª a entrar ao fechar) e 2ª prateleira fica por fora (última a entrar ao fechar)
+      const minClearOuterY = hasBottomShelf
+        ? 0.004 + legW + flipExtraY + bottomOffset + shelfT + 0.001
+        : shelfDir === 'transversal'
+          ? shelfT + strH + 0.001
+          : 0.004 + legW + flipExtraY + shelfT + 0.001;
+      const stowedOuterY = Math.max(apronH, minClearOuterY);
+      const stowedUpperOuterY = hasBottomShelf ? stowedOuterY - bShelfT - 0.001 : stowedOuterY;
+      const stowedShelfY = -(stowedUpperOuterY - shelfT / 2);
+      const clearLegsY = stowedShelfY - 0.32;
+      const frameL = dims.frameL / 1000;
+      const targetShelfY = deployedStrY + strH / 2 + shelfT / 2;
+
+      const hasEquip = Boolean(config.includeTableSaw || config.includeRouterTable);
+      const hasFlip = Boolean(config.flipCasters);
+      const shelfStart = 0.84;
+      const shelfEnd = hasBottomShelf
+        ? hasFlip
+          ? 0.88
+          : 0.90
+        : hasEquip
+          ? hasFlip
+            ? 0.915
+            : 0.95
+          : hasFlip
+            ? 0.95
+            : 1.0;
+      const shelfSpan = Math.max(0.02, shelfEnd - shelfStart);
+      const topRemoveStart = hasBottomShelf ? 0.135 : 0.045;
+      const topRemoveEnd = hasBottomShelf ? 0.21 : 0.14;
+
+      if (t <= topRemoveEnd) {
+        if (hasBottomShelf && t < topRemoveStart) {
+          // Aguarda a 2ª prateleira (externa) sair primeiro
+          this.lowerShelfGroup.visible = this.groupVisibility.lowerShelf;
+          this.lowerShelfGroup.rotation.set(0, 0, 0);
+          this.lowerShelfGroup.position.set(0, stowedShelfY, 0);
+        } else {
+          // Sai em 2º lugar (ou 1º se não houver 2ª prateleira)
+          this.lowerShelfGroup.visible = this.groupVisibility.lowerShelf;
+          const u = smoothstep((t - topRemoveStart) / (topRemoveEnd - topRemoveStart));
+          this.lowerShelfGroup.rotation.set(0, 0, 0);
+          this.lowerShelfGroup.position.set(
+            0,
+            lerp(stowedShelfY, clearLegsY, u),
+            Math.sin(u * Math.PI * 0.5) * 0.24
+          );
+        }
+      } else if (t < shelfStart) {
+        this.lowerShelfGroup.visible = false;
+      } else {
+        // Entra primeiro (t: 0.84 -> shelfStart/shelfEnd), indo para dentro ao fechar
+        this.lowerShelfGroup.visible = this.groupVisibility.lowerShelf;
+        this.lowerShelfGroup.rotation.set(Math.PI, 0, 0);
+        const u = smoothstep((t - shelfStart) / shelfSpan);
+        const slideU = smoothstep(u / 0.72);
+        const dropU = smoothstep((u - 0.62) / 0.38);
+        const dir = config.lowerShelfCleatDirection ?? 'transversal';
+
+        if (dir === 'longitudinal') {
+          this.lowerShelfGroup.position.set(
+            (1 - slideU) * (frameL * 0.45),
+            lerp(targetShelfY + 0.05, targetShelfY, dropU),
+            0
+          );
+        } else if (dir === 'full') {
+          const availV = Math.max(0.02, -apronH - 0.015 - (targetShelfY + 0.015));
+          const halfShelfL = Math.max(0.2, dims.lowerShelfLength / 2000);
+          const maxTiltSin = Math.min(0.42, availV / 2 / halfShelfL);
+          const tiltZ = (1 - smoothstep((u - 0.55) / 0.3)) * Math.asin(maxTiltSin);
+          const entryCenterY = targetShelfY + 0.015 + availV / 2;
+          const settleY = lerp(entryCenterY, targetShelfY, smoothstep((u - 0.58) / 0.42));
+          this.lowerShelfGroup.rotation.set(Math.PI, 0, tiltZ);
+          this.lowerShelfGroup.position.set(
+            0,
+            settleY,
+            (1 - slideU) * (frameD * 0.65)
+          );
+        } else {
+          this.lowerShelfGroup.position.set(
+            0,
+            lerp(targetShelfY + 0.05, targetShelfY, dropU),
+            (1 - slideU) * (frameD * 0.65)
+          );
+        }
+      }
+
+      // 5a. 2ª Prateleira na Base (fica por fora ao fechar: sai 1º t: 0.035 -> 0.105; e entra 2º/por último t: shelfEnd -> final)
+      if (hasBottomShelf) {
+        const woodLegL = dims.woodLegLength / 1000;
+        const baseCasterOffsetMm = config.flipCasters ? 0 : dims.casterHeightMm;
+        const bShelfTMm = config.bottomShelfThicknessMm ?? config.shelfThicknessMm;
+        const minBottomHMm = Math.ceil((baseCasterOffsetMm + dims.railH + 5) / 5) * 5;
+        const maxBottomHMm = Math.max(
+          minBottomHMm,
+          Math.floor(
+            (config.stretcherHeightFromFloorMm - dims.strH / 2 - bShelfTMm - 20) / 5
+          ) * 5
+        );
+        const effectiveBottomHMm = Math.min(
+          maxBottomHMm,
+          Math.max(minBottomHMm, config.bottomShelfHeightFromFloorMm ?? minBottomHMm)
+        );
+        const offsetAboveLegBottomM = (effectiveBottomHMm - baseCasterOffsetMm) / 1000;
+        const stowedBottomShelfY = -(stowedOuterY - bShelfT / 2);
+        const clearBottomY = stowedBottomShelfY - 0.34;
+        const targetBottomShelfY = -0.004 - woodLegL + offsetAboveLegBottomM + bShelfT / 2;
+        const bottomEnterStart = shelfEnd;
+        const bottomEnterEnd = hasEquip ? (hasFlip ? 0.915 : 0.95) : hasFlip ? 0.95 : 1.0;
+
+        if (t <= 0.105) {
+          this.bottomShelfGroup.visible = this.groupVisibility.lowerShelf;
+          const u = smoothstep((t - 0.035) / 0.07);
+          this.bottomShelfGroup.rotation.set(0, 0, 0);
+          this.bottomShelfGroup.position.set(
+            0,
+            lerp(stowedBottomShelfY, clearBottomY, u),
+            Math.sin(u * Math.PI * 0.5) * 0.24
+          );
+        } else if (t < bottomEnterStart) {
+          this.bottomShelfGroup.visible = false;
+        } else {
+          this.bottomShelfGroup.visible = this.groupVisibility.lowerShelf;
+          const bottomSpan = Math.max(0.02, bottomEnterEnd - bottomEnterStart);
+          const u = smoothstep((t - bottomEnterStart) / bottomSpan);
+          const slideU = smoothstep(u / 0.72);
+          const availV = Math.max(0.02, deployedStrY - strH / 2 - 0.015 - (targetBottomShelfY + 0.015));
+          const halfB = Math.max(0.2, dims.innerFrameL / 2000);
+          const maxTiltSin = Math.min(0.42, availV / 2 / halfB);
+          const tiltZ = (1 - smoothstep((u - 0.55) / 0.3)) * Math.asin(maxTiltSin);
+          const entryCenterY = targetBottomShelfY + 0.015 + availV / 2;
+          const settleY = lerp(entryCenterY, targetBottomShelfY, smoothstep((u - 0.58) / 0.42));
+          this.bottomShelfGroup.rotation.set(Math.PI, 0, tiltZ);
+          this.bottomShelfGroup.position.set(
+            0,
+            settleY,
+            (1 - slideU) * (frameD * 0.65)
+          );
+        }
+      }
+    }
+
+    // 5b. Serra de Bancada Bosch GTS 254 embutida (encaixa por cima somente após as prateleiras estarem no lugar)
+    if (config.includeTableSaw) {
+      const hasFlip = Boolean(config.flipCasters);
+      const sawStart = config.includeLowerShelf
+        ? hasFlip
+          ? config.includeBottomShelf
+            ? 0.915
+            : 0.90
+          : config.includeBottomShelf
+            ? 0.95
+            : 0.92
+        : 0.84;
+      const sawEnd = hasFlip ? 0.95 : 1.0;
+      const sawSpan = Math.max(0.02, sawEnd - sawStart);
+      if (t < sawStart) {
+        this.tableSawGroup.visible = false;
+      } else {
+        this.tableSawGroup.visible = this.groupVisibility.tableSaw;
+        const u = smoothstep((t - sawStart) / sawSpan);
+        this.tableSawGroup.position.set(0, (1 - u) * 0.22, 0);
+      }
+    }
+
+    // 5c. Tupia Makita RT0700CX3 com elevador (encaixa por cima no rebaixo quando em uso)
+    if (config.includeRouterTable) {
+      const hasFlip = Boolean(config.flipCasters);
+      const routerStart = config.includeLowerShelf
+        ? hasFlip
+          ? config.includeBottomShelf
+            ? 0.915
+            : 0.90
+          : config.includeBottomShelf
+            ? 0.95
+            : 0.92
+        : 0.84;
+      const routerEnd = hasFlip ? 0.95 : 1.0;
+      const routerSpan = Math.max(0.02, routerEnd - routerStart);
+      if (t < routerStart) {
+        this.routerGroup.visible = false;
+      } else {
+        this.routerGroup.visible = this.groupVisibility.router;
+        const u = smoothstep((t - routerStart) / routerSpan);
+        this.routerGroup.position.set(0, (1 - u) * 0.16, 0);
+      }
+    }
+
+    // Aplica visibilidade manual dos grupos estruturais
+    this.topGroup.visible = this.groupVisibility.top;
+    this.apronGroup.visible = this.groupVisibility.apron;
+    this.leftLegPivot.visible = this.groupVisibility.leftLeg;
+    this.rightLegPivot.visible = this.groupVisibility.rightLeg;
+    this.centralStretcherMesh.visible = this.groupVisibility.stretchers;
+    this.wallMountGroup.visible = this.groupVisibility.wallMount;
+
+    // 6. Vista Explodida (desloca módulos suavemente para inspeção de encaixes)
+    const exp = this.exploded ? 1 : 0;
+    const hingeAbsX = (dims.frameL / 2 - dims.apronT - dims.legW) / 1000;
+    this.topGroup.position.y = exp * 0.18;
+    this.leftLegPivot.position.x = -hingeAbsX - exp * 0.16;
+    this.rightLegPivot.position.x = +hingeAbsX + exp * 0.16;
+    if (exp > 0) {
+      this.centralStretcherMesh.position.y += 0.14;
+    }
+  }
+
+  public setAnimationProgress(progress: number) {
+    const prevFolded = this.animationProgress < 0.5;
+    this.animationProgress = clamp01(progress);
+    this.applyAnimationAndTransforms();
+    if (
+      prevFolded !== (this.animationProgress < 0.5) ||
+      Math.abs(this.currentFlipLiftY - this.lastDimLiftY) > 0.001
+    ) {
+      this.rebuildDimensions();
+    }
+  }
+
+  public setExploded(exploded: boolean) {
+    this.exploded = exploded;
+    this.applyAnimationAndTransforms();
+  }
+
+  public setXrayTop(xray: boolean) {
+    this.xrayTop = xray;
+    for (const mat of this.topMaterials) {
+      mat.transparent = xray;
+      mat.opacity = xray ? 0.32 : 1.0;
+      mat.needsUpdate = true;
+    }
+  }
+
+  public setShowWallAndFloor(show: boolean) {
+    this.showWallAndFloor = show;
+    this.envGroup.visible = show;
+  }
+
+  public setShowHuman(show: boolean) {
+    this.showHuman = show;
+    this.humanGroup.visible = show;
+  }
+
+  public setShowDimensions(show: boolean) {
+    this.showDimensions = show;
+    this.rebuildDimensions();
+  }
+
+  public setGroupVisibility(vis: WorkbenchGroupVisibility) {
+    this.groupVisibility = { ...vis };
+    this.applyAnimationAndTransforms();
+  }
+
+  public setTheme(isLight: boolean) {
+    if (this.isLightTheme === isLight) return;
+    this.isLightTheme = isLight;
+    this.scene.background = new THREE.Color(isLight ? '#e8eef5' : '#0f141c');
+    this.ambientLight.intensity = isLight ? 0.72 : 0.55;
+    this.keyLight.intensity = isLight ? 1.45 : 1.35;
+    this.buildEnvironment();
+    this.envGroup.visible = this.showWallAndFloor;
+  }
+
+  public setSelectedPart(key: string | null) {
+    this.selectedPartKey = key;
+    this.applyHighlights();
+  }
+
+  private applyHighlights() {
+    for (const mesh of this.selectableMeshes) {
+      const mat = mesh.material as THREE.MeshStandardMaterial;
+      if (!mat?.emissive) continue;
+      const pk = mesh.userData.partKey as string;
+      if (this.selectedPartKey && pk === this.selectedPartKey) {
+        mat.emissive.setHex(0x0284c7);
+        mat.emissiveIntensity = 0.55;
+      } else if (this.hoveredPartKey && pk === this.hoveredPartKey) {
+        mat.emissive.setHex(0xf59e0b);
+        mat.emissiveIntensity = 0.32;
+      } else {
+        const orig = this.originalEmissive.get(mesh);
+        mat.emissive.copy(orig ?? new THREE.Color(0x000000));
+        mat.emissiveIntensity = 0;
+      }
+    }
+  }
+
+  public setCameraPreset(preset: CameraPreset) {
+    const center = new THREE.Vector3(0, 0.72, this.animationProgress < 0.5 ? 0.25 : 0.72);
+    let endPos = new THREE.Vector3(2.35, 1.85, 2.75);
+
+    switch (preset) {
+      case 'front':
+        endPos = new THREE.Vector3(0, 0.95, 3.3);
+        break;
+      case 'side':
+        endPos = new THREE.Vector3(3.2, 1.0, 0.85);
+        break;
+      case 'top':
+        endPos = new THREE.Vector3(0, 3.6, 0.85);
+        break;
+      case 'bottom':
+        endPos = new THREE.Vector3(1.6, 0.28, 2.3);
+        center.set(0, 0.52, 0.65);
+        break;
+      case 'wall':
+        endPos = new THREE.Vector3(1.2, 1.25, 2.65);
+        center.set(0, 1.05, 0.15);
+        break;
+      case 'perspective':
+      default:
+        endPos = new THREE.Vector3(2.35, 1.85, 2.75);
+        break;
+    }
+
+    this.camAnim = {
+      startPos: this.camera.position.clone(),
+      endPos,
+      startTarget: this.controls.target.clone(),
+      endTarget: center,
+      startTime: performance.now(),
+      durationMs: 420
+    };
+  }
+
+  private isObjectVisible(obj: THREE.Object3D): boolean {
+    let cur: THREE.Object3D | null = obj;
+    while (cur) {
+      if (!cur.visible) return false;
+      cur = cur.parent;
+    }
+    return true;
+  }
+
+  private raycastPointer(e: PointerEvent): THREE.Mesh | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return null;
+    this.pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    const hits = this.raycaster.intersectObjects(this.selectableMeshes, false);
+    const visibleHit = hits.find((h) => this.isObjectVisible(h.object));
+    return visibleHit ? (visibleHit.object as THREE.Mesh) : null;
+  }
+
+  private handlePointerMove = (e: PointerEvent) => {
+    if (this.ruler.isActive) {
+      if (this.hoveredPartKey !== null) {
+        this.hoveredPartKey = null;
+        this.applyHighlights();
+      }
+      this.callbacks.onHoverPart?.(null);
+      this.ruler.handleMouseMove(e.clientX, e.clientY, e.shiftKey);
+      return;
+    }
+
+    const hit = this.raycastPointer(e);
+    if (hit && hit.userData.partKey) {
+      const key = hit.userData.partKey as string;
+      if (this.hoveredPartKey !== key) {
+        this.hoveredPartKey = key;
+        this.applyHighlights();
+      }
+      this.renderer.domElement.style.cursor = 'pointer';
+      this.callbacks.onHoverPart?.({
+        key,
+        label: hit.userData.label,
+        module: hit.userData.module,
+        dimensions: hit.userData.dimensions,
+        material: hit.userData.material,
+        weightLabel: hit.userData.weightLabel,
+        screenX: e.clientX,
+        screenY: e.clientY
+      });
+    } else {
+      if (this.hoveredPartKey !== null) {
+        this.hoveredPartKey = null;
+        this.applyHighlights();
+      }
+      this.renderer.domElement.style.cursor = 'grab';
+      this.callbacks.onHoverPart?.(null);
+    }
+  };
+
+  private handlePointerDown = (e: PointerEvent) => {
+    this.pointerDownPos = { x: e.clientX, y: e.clientY };
+  };
+
+  private handlePointerUp = (e: PointerEvent) => {
+    const dist = Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y);
+    if (dist > 5) return; // foi arrasto de órbita
+    if (this.ruler.isActive) {
+      this.ruler.handleClick(e.clientX, e.clientY, e.shiftKey);
+      return;
+    }
+    const hit = this.raycastPointer(e);
+    const key = hit?.userData.partKey ?? null;
+    this.callbacks.onSelectPart?.(key);
+  };
+
+  private handlePointerLeave = () => {
+    if (this.ruler.isActive) {
+      this.ruler.handleMouseLeave();
+    }
+    if (this.hoveredPartKey !== null) {
+      this.hoveredPartKey = null;
+      this.applyHighlights();
+    }
+    this.callbacks.onHoverPart?.(null);
+  };
+
+  public resize() {
+    if (this.disposed) return;
+    const w = this.container.clientWidth;
+    const h = this.container.clientHeight;
+    if (w <= 0 || h <= 0) return;
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+  }
+
+  private animate = () => {
+    if (this.disposed) return;
+    this.rafId = requestAnimationFrame(this.animate);
+
+    if (this.camAnim) {
+      const elapsed = performance.now() - this.camAnim.startTime;
+      const u = smoothstep(elapsed / this.camAnim.durationMs);
+      this.camera.position.lerpVectors(this.camAnim.startPos, this.camAnim.endPos, u);
+      this.controls.target.lerpVectors(this.camAnim.startTarget, this.camAnim.endTarget, u);
+      if (elapsed >= this.camAnim.durationMs) {
+        this.camAnim = null;
+      }
+    }
+
+    this.controls.update();
+    this.renderer.render(this.scene, this.camera);
+  };
+
+  public dispose() {
+    this.disposed = true;
+    this.ruler.dispose();
+    if (this.rafId !== null) cancelAnimationFrame(this.rafId);
+    this.resizeObserver.disconnect();
+    this.renderer.domElement.removeEventListener('pointermove', this.handlePointerMove);
+    this.renderer.domElement.removeEventListener('pointerdown', this.handlePointerDown);
+    this.renderer.domElement.removeEventListener('pointerup', this.handlePointerUp);
+    this.renderer.domElement.removeEventListener('pointerleave', this.handlePointerLeave);
+    this.controls.dispose();
+    this.renderer.dispose();
+    if (this.renderer.domElement.parentNode === this.container) {
+      this.container.removeChild(this.renderer.domElement);
+    }
+  }
+}
