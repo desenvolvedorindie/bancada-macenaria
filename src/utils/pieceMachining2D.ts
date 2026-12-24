@@ -1,8 +1,20 @@
 import { BenchGeometryModel, DerivedDimensions, WorkbenchConfig } from '../types/workbench';
 
+export type MachiningCategory =
+  | 'box'
+  | 'dogHoles'
+  | 'tTrack'
+  | 'tableSaw'
+  | 'router'
+  | 'pocketHoles'
+  | 'wallHoles'
+  | 'shelfCuts'
+  | 'rounding';
+
 export type MachiningShape2D =
   | {
       kind: 'circle';
+      category: MachiningCategory;
       cx: number;
       cy: number;
       r: number;
@@ -13,6 +25,7 @@ export type MachiningShape2D =
     }
   | {
       kind: 'rect';
+      category: MachiningCategory;
       x: number;
       y: number;
       w: number;
@@ -20,6 +33,17 @@ export type MachiningShape2D =
       color: string;
       fill?: string;
       dashed?: boolean;
+      label?: string;
+      sizeLabel?: string;
+    }
+  | {
+      kind: 'cornerArc';
+      category: MachiningCategory;
+      corner: 'tl' | 'tr' | 'bl' | 'br';
+      r: number;
+      origL: number;
+      origW: number;
+      color: string;
       label?: string;
       sizeLabel?: string;
     };
@@ -48,6 +72,20 @@ export function getPieceMachining2D(
   ) {
     const L = origL;
     const D = origW;
+    const cornerR = Math.min(25, L * 0.45, D * 0.45);
+    for (const corner of ['tl', 'tr', 'bl', 'br'] as const) {
+      shapes.push({
+        kind: 'cornerArc',
+        category: 'rounding',
+        corner,
+        r: cornerR,
+        origL: L,
+        origW: D,
+        color: '#f97316',
+        label: 'Arredondamento de Quina (Tampo)',
+        sizeLabel: `Raio R ${Math.round(cornerR)} mm (4 cantos)`
+      });
+    }
     const frameL = dims.frameL;
     const frameD = dims.frameD;
     const innerFrameD = dims.innerFrameD;
@@ -56,6 +94,7 @@ export function getPieceMachining2D(
     // Demarcação onde passa a caixa estrutural sob o tampo (beiral + parede das longarinas/cabeceiras + travessa central)
     shapes.push({
       kind: 'rect',
+      category: 'box',
       x: ov,
       y: ov,
       w: frameL,
@@ -68,6 +107,7 @@ export function getPieceMachining2D(
     });
     shapes.push({
       kind: 'rect',
+      category: 'box',
       x: ov + dims.apronT,
       y: ov + dims.apronT,
       w: dims.innerFrameL,
@@ -80,15 +120,16 @@ export function getPieceMachining2D(
     });
     shapes.push({
       kind: 'rect',
-      x: L / 2 - dims.legW / 2,
+      category: 'box',
+      x: L / 2 - dims.strT / 2,
       y: ov + dims.apronT,
-      w: dims.legW,
+      w: dims.strT,
       h: dims.innerFrameD,
       color: '#10b981',
       fill: 'rgba(16, 185, 129, 0.08)',
       dashed: true,
       label: 'Travessa Divisória Central (Caixa)',
-      sizeLabel: `${dims.legW} × ${Math.round(dims.innerFrameD)} mm`
+      sizeLabel: `${dims.strT} × ${Math.round(dims.innerFrameD)} mm`
     });
     const sawCutAlongX = 690;
     const sawCutAlongZ = 690;
@@ -112,6 +153,7 @@ export function getPieceMachining2D(
     if (hasSaw) {
       shapes.push({
         kind: 'rect',
+        category: 'tableSaw',
         x: Math.max(0, cutX0),
         y: Math.max(0, cutY0),
         w: Math.min(L, cutX1) - Math.max(0, cutX0),
@@ -149,6 +191,7 @@ export function getPieceMachining2D(
     if (hasRouter) {
       shapes.push({
         kind: 'rect',
+        category: 'router',
         x: routerCX - routerPlateW / 2,
         y: routerCY - routerPlateD / 2,
         w: routerPlateW,
@@ -161,6 +204,7 @@ export function getPieceMachining2D(
       });
       shapes.push({
         kind: 'rect',
+        category: 'router',
         x: routerCX - routerThroughW / 2,
         y: routerCY - routerThroughD / 2,
         w: routerThroughW,
@@ -172,19 +216,49 @@ export function getPieceMachining2D(
       });
     }
 
+    const r = (config.dogHoleDiameterMm ?? 20) / 2;
+    const spacing = 100;
+    const usableHalfX = Math.max(0, frameL / 2 - dims.apronT - r - 15);
+    const usableHalfY = Math.max(0, frameD / 2 - dims.apronT - r - 15);
+    const countX = Math.max(1, Math.floor((2 * usableHalfX) / spacing) + 1);
+    const countY = Math.max(1, Math.floor((2 * usableHalfY) / spacing) + 1);
+    const startX = L / 2 - ((countX - 1) * spacing) / 2;
+    const startY = D / 2 - ((countY - 1) * spacing) / 2;
+
     const tTrackLayout = config.tTrackLayout ?? 'double_long';
-    const tTrackLenX = Math.max(400, L - 2 * (ov + dims.apronT + 40));
-    const tTrackBackY = ov + dims.apronT + 65;
-    const tTrackMidY = hasSaw ? cutY0 - 55 : D - ov - dims.apronT - 65;
+    const tTrackBackY = countY >= 2 ? startY + spacing * 0.5 : ov + dims.apronT + 65;
+    let tTrackMidY = countY >= 2 ? D - startY - spacing * 0.5 : D - ov - dims.apronT - 65;
+    if (hasSaw && countY >= 2) {
+      let bestMidY = tTrackBackY + spacing;
+      for (let iy = 0; iy < countY - 1; iy++) {
+        const candMidY = startY + (iy + 0.5) * spacing;
+        if (candMidY < cutY0 - 25) {
+          bestMidY = candMidY;
+        }
+      }
+      tTrackMidY = bestMidY;
+    }
     const tTrackTransX =
-      hasSaw && cutCenterX < L / 2
-        ? L - ov - dims.apronT - 65
-        : ov + dims.apronT + 65;
-    const tTrackTransLenZ = Math.max(400, D - 2 * (ov + dims.apronT + 90));
+      countX >= 2
+        ? hasSaw && cutCenterX < L / 2
+          ? L - startX - spacing * 0.5
+          : startX + spacing * 0.5
+        : hasSaw && cutCenterX < L / 2
+          ? L - ov - dims.apronT - 65
+          : ov + dims.apronT + 65;
+    const tTrackLenX =
+      tTrackLayout === 'l_shape' && countX >= 2
+        ? Math.max(400, 2 * (Math.abs(tTrackTransX - L / 2) - 45))
+        : Math.max(400, L - 2 * (ov + dims.apronT + 60));
+    const tTrackTransY0 = tTrackBackY + 45;
+    const tTrackTransY1 = Math.max(tTrackTransY0 + 300, countY >= 2 ? D - startY - 20 : D - ov - dims.apronT - 60);
+    const tTrackTransCenterY = tTrackLayout === 'l_shape' ? (tTrackTransY0 + tTrackTransY1) / 2 : D / 2;
+    const tTrackTransLenZ = Math.max(300, tTrackTransY1 - tTrackTransY0);
 
     if (config.includeTTrack) {
       shapes.push({
         kind: 'rect',
+        category: 'tTrack',
         x: (L - tTrackLenX) / 2,
         y: tTrackBackY - 9.5,
         w: tTrackLenX,
@@ -197,6 +271,7 @@ export function getPieceMachining2D(
       if (tTrackLayout === 'double_long') {
         shapes.push({
           kind: 'rect',
+          category: 'tTrack',
           x: (L - tTrackLenX) / 2,
           y: tTrackMidY - 9.5,
           w: tTrackLenX,
@@ -209,8 +284,9 @@ export function getPieceMachining2D(
       } else {
         shapes.push({
           kind: 'rect',
+          category: 'tTrack',
           x: tTrackTransX - 9.5,
-          y: (D - tTrackTransLenZ) / 2,
+          y: tTrackTransY0,
           w: 19,
           h: tTrackTransLenZ,
           color: '#38bdf8',
@@ -222,18 +298,13 @@ export function getPieceMachining2D(
     }
 
     if (config.includeDogHoles) {
-      const r = (config.dogHoleDiameterMm ?? 20) / 2;
-      const spacing = 100;
-      const usableHalfX = Math.max(0, frameL / 2 - dims.apronT - r - 15);
-      const usableHalfY = Math.max(0, frameD / 2 - dims.apronT - r - 15);
-      const countX = Math.max(1, Math.floor((2 * usableHalfX) / spacing) + 1);
-      const countY = Math.max(1, Math.floor((2 * usableHalfY) / spacing) + 1);
-      const startX = L / 2 - ((countX - 1) * spacing) / 2;
-      const startY = D / 2 - ((countY - 1) * spacing) / 2;
       const ttMargin = r + 20;
 
       for (let ix = 0; ix < countX; ix++) {
         const hx = startX + ix * spacing;
+        if (Math.abs(hx - L / 2) <= dims.strT / 2 + r + 15) {
+          continue; // evita furar sobre o barrote central sob o tampo
+        }
         for (let iz = 0; iz < countY; iz++) {
           const hy = startY + iz * spacing;
           if (hasSaw && hx >= cutX0 - r - 15 && hx <= cutX1 + r + 15 && hy >= cutY0 - r - 15) {
@@ -251,10 +322,11 @@ export function getPieceMachining2D(
           if (config.includeTTrack) {
             if (Math.abs(hy - tTrackBackY) < ttMargin && Math.abs(hx - L / 2) <= tTrackLenX / 2 + ttMargin) continue;
             if (tTrackLayout === 'double_long' && Math.abs(hy - tTrackMidY) < ttMargin && Math.abs(hx - L / 2) <= tTrackLenX / 2 + ttMargin) continue;
-            if (tTrackLayout === 'l_shape' && Math.abs(hx - tTrackTransX) < ttMargin && Math.abs(hy - D / 2) <= tTrackTransLenZ / 2 + ttMargin) continue;
+            if (tTrackLayout === 'l_shape' && Math.abs(hx - tTrackTransX) < ttMargin && Math.abs(hy - tTrackTransCenterY) <= tTrackTransLenZ / 2 + ttMargin) continue;
           }
           shapes.push({
             kind: 'circle',
+            category: 'dogHoles',
             cx: hx,
             cy: hy,
             r,
@@ -278,6 +350,7 @@ export function getPieceMachining2D(
       for (const yFrac of [0.28, 0.72]) {
         shapes.push({
           kind: 'rect',
+          category: 'pocketHoles',
           x: cx - slotLen / 2,
           y: origW * yFrac - slotW / 2,
           w: slotLen,
@@ -304,6 +377,7 @@ export function getPieceMachining2D(
         ]) {
           shapes.push({
             kind: 'rect',
+            category: 'pocketHoles',
             x: px - slotW / 2,
             y: 1,
             w: slotW,
@@ -330,6 +404,7 @@ export function getPieceMachining2D(
       for (const sx of [-1, 1]) {
         shapes.push({
           kind: 'circle',
+          category: 'wallHoles',
           cx: origL / 2 + sx * latchOff,
           cy: holeY,
           r: 7.5,
@@ -350,6 +425,7 @@ export function getPieceMachining2D(
     for (const dz of [-halfSpan, -halfSpan + 50, -25, 25, halfSpan - 50, halfSpan]) {
       shapes.push({
         kind: 'rect',
+        category: 'pocketHoles',
         x: origL / 2 + dz - slotW / 2,
         y: 1,
         w: slotW,
@@ -363,22 +439,118 @@ export function getPieceMachining2D(
   }
 
   // 4. PRATELEIRA INFERIOR (lower_shelf)
-  if (pieceKey === 'lower_shelf' && config.includeBottomShelf) {
-    const handleZ = origW / 2 + dims.strT / 2 + 24;
-    const bottomHandleX = Math.min(origL * 0.28, (dims.innerFrameL - 4) * 0.28);
+  if (pieceKey === 'lower_shelf') {
+    if ((config.lowerShelfCleatDirection ?? 'transversal') === 'full') {
+      const notchX = Math.round(dims.legW / 2 + dims.railT / 2 + 2);
+      const notchY = Math.round(dims.legD + 2);
+      for (const [cx, cy] of [
+        [0, 0],
+        [origL - notchX, 0],
+        [0, origW - notchY],
+        [origL - notchX, origW - notchY]
+      ]) {
+        shapes.push({
+          kind: 'rect',
+          category: 'shelfCuts',
+          x: cx,
+          y: cy,
+          w: notchX,
+          h: notchY,
+          color: '#f43f5e',
+          fill: 'rgba(244, 63, 94, 0.22)',
+          dashed: true,
+          label: 'Recorte de Canto (Pé)',
+          sizeLabel: `${notchX} × ${notchY} mm (passante)`
+        });
+      }
+    }
+    if (config.includeBottomShelf) {
+      const handleZ = origW / 2 + dims.strT / 2 + 24;
+      const bottomHandleX = Math.min(origL * 0.28, (dims.innerFrameL - 4) * 0.28);
+      for (const sx of [-1, 1]) {
+        shapes.push({
+          kind: 'rect',
+          category: 'shelfCuts',
+          x: origL / 2 + sx * bottomHandleX - 62.5,
+          y: handleZ - 35,
+          w: 125,
+          h: 70,
+          color: '#f43f5e',
+          fill: 'rgba(244, 63, 94, 0.22)',
+          dashed: true,
+          label: 'Recorte Passagem Puxador',
+          sizeLabel: '125 × 70 mm (passante)'
+        });
+      }
+    }
+    const strCount = config.stretcherCount ?? 1;
+    const strPairZ = Math.min(dims.legCrossRailLength / 2 - dims.strT - 40, dims.legCrossRailLength * 0.28);
+    const wingBoltX = origL * 0.28;
+    const wingBoltZs = strCount === 2 ? [-strPairZ, strPairZ] : [0];
     for (const sx of [-1, 1]) {
-      shapes.push({
-        kind: 'rect',
-        x: origL / 2 + sx * bottomHandleX - 62.5,
-        y: handleZ - 35,
-        w: 125,
-        h: 70,
-        color: '#f43f5e',
-        fill: 'rgba(244, 63, 94, 0.22)',
-        dashed: true,
-        label: 'Recorte Passagem Puxador',
-        sizeLabel: '125 × 70 mm (passante)'
-      });
+      for (const bz of wingBoltZs) {
+        shapes.push({
+          kind: 'circle',
+          category: 'shelfCuts',
+          cx: origL / 2 + sx * wingBoltX,
+          cy: origW / 2 + bz,
+          r: 4,
+          color: '#f43f5e',
+          fill: 'rgba(244, 63, 94, 0.45)',
+          label: 'Furo Parafuso + Borboleta (Barrote)',
+          sizeLabel: 'Ø 8 mm (passante)'
+        });
+      }
+    }
+    // Furos dos 2 puxadores na face inferior da prateleira
+    const topHandleX = config.includeBottomShelf ? origL * 0.14 : origL * 0.28;
+    const handleZ = dims.strT / 2 + 24;
+    for (const sx of [-1, 1]) {
+      for (const dz of [-38, 38]) {
+        shapes.push({
+          kind: 'circle',
+          category: 'shelfCuts',
+          cx: origL / 2 + sx * topHandleX + dz * Math.cos((15 * Math.PI) / 180),
+          cy: origW / 2 + handleZ - sx * dz * Math.sin((15 * Math.PI) / 180),
+          r: 2.5,
+          color: '#38bdf8',
+          fill: 'rgba(56, 189, 248, 0.45)',
+          label: 'Furo Puxador (Ø 5 mm)',
+          sizeLabel: 'Ø 5 mm (passante)'
+        });
+      }
+    }
+
+    // 4 furos Ø 8 mm para fixar os 4 pés da Serra Bosch GTS 254 na prateleira
+    if (config.includeTableSaw) {
+      const hingeAbsXTop = dims.frameL / 2 - dims.apronT - dims.legW;
+      const maxInnerHalfX = Math.max(345, hingeAbsXTop - 55);
+      const maxSawTravel = Math.max(0, maxInnerHalfX * 2 - 690);
+      const sawTravel =
+        config.tableSawOffsetMm !== undefined
+          ? Math.max(0, Math.min(maxSawTravel, config.tableSawOffsetMm))
+          : maxSawTravel;
+      const sawCenterX = -maxInnerHalfX + 345 + sawTravel + 16;
+      const sawCenterWorldZ = config.tableDepthMm / 2 - 412.5;
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          const gx = origL / 2 + sawCenterX + sx * 225;
+          const gy = origW / 2 - (sawCenterWorldZ - 10 + sz * 215);
+          if (gx >= 10 && gx <= origL - 10 && gy >= 10 && gy <= origW - 10) {
+            shapes.push({
+              kind: 'circle',
+              category: 'shelfCuts',
+              cx: gx,
+              cy: gy,
+              r: 4,
+              color: '#f43f5e',
+              fill: 'rgba(244, 63, 94, 0.45)',
+              label: 'Furo Fixação Serra GTS 254',
+              sizeLabel: 'Ø 8 mm (passante)'
+            });
+          }
+        }
+      }
     }
   }
 
@@ -394,6 +566,7 @@ export function getPieceMachining2D(
     ]) {
       shapes.push({
         kind: 'rect',
+        category: 'shelfCuts',
         x: cx,
         y: cy,
         w: notchX,
@@ -405,14 +578,46 @@ export function getPieceMachining2D(
         sizeLabel: `${notchX} × ${notchY} mm (passante)`
       });
     }
+    const bWingX = dims.innerFrameL / 2 - dims.legW / 2;
+    const bWingZ = (dims.legCrossRailLength - 4) * 0.28;
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        shapes.push({
+          kind: 'circle',
+          category: 'shelfCuts',
+          cx: origL / 2 + sx * bWingX,
+          cy: origW / 2 + sz * bWingZ,
+          r: 4,
+          color: '#f43f5e',
+          fill: 'rgba(244, 63, 94, 0.45)',
+          label: 'Furo Parafuso + Borboleta (Base)',
+          sizeLabel: 'Ø 8 mm (passante)'
+        });
+      }
+    }
   }
 
   // 6. CHAPAS DE FIXAÇÃO NA PAREDE (Sarrafo Batente Frontal + Painel / Faixas Traseiras)
   if (pieceKey === 'wall_ledger_lip') {
+    const cornerR = Math.min(25, origL * 0.45, origW * 0.45);
+    for (const corner of ['bl', 'br'] as const) {
+      shapes.push({
+        kind: 'cornerArc',
+        category: 'rounding',
+        corner,
+        r: cornerR,
+        origL,
+        origW,
+        color: '#f97316',
+        label: 'Arredondamento Inferior (Parede)',
+        sizeLabel: `Raio R ${Math.round(cornerR)} mm (2 cantos inferiores)`
+      });
+    }
     const boltY = ov + dims.wallLedgerH / 2;
     for (const frac of [-0.42, -0.25, -0.08, 0.08, 0.25, 0.42]) {
       shapes.push({
         kind: 'circle',
+        category: 'wallHoles',
         cx: origL / 2 + frac * origL,
         cy: boltY,
         r: 6,
@@ -425,9 +630,24 @@ export function getPieceMachining2D(
   }
 
   if (pieceKey === 'wall_ledger_back') {
+    const cornerR = Math.min(25, origL * 0.45, origW * 0.45);
+    for (const corner of ['bl', 'br'] as const) {
+      shapes.push({
+        kind: 'cornerArc',
+        category: 'rounding',
+        corner,
+        r: cornerR,
+        origL,
+        origW,
+        color: '#f97316',
+        label: 'Arredondamento Inferior (Parede)',
+        sizeLabel: `Raio R ${Math.round(cornerR)} mm (2 cantos inferiores)`
+      });
+    }
     for (const frac of [-0.44, -0.15, 0.15, 0.44]) {
       shapes.push({
         kind: 'circle',
+        category: 'wallHoles',
         cx: origL / 2 + frac * origL,
         cy: 45,
         r: 6,
@@ -440,6 +660,7 @@ export function getPieceMachining2D(
     for (const frac of [-0.44, 0, 0.44]) {
       shapes.push({
         kind: 'circle',
+        category: 'wallHoles',
         cx: origL / 2 + frac * origL,
         cy: origW * 0.52,
         r: 6,
@@ -453,6 +674,7 @@ export function getPieceMachining2D(
     for (const frac of [-0.42, -0.25, -0.08, 0.08, 0.25, 0.42]) {
       shapes.push({
         kind: 'circle',
+        category: 'wallHoles',
         cx: origL / 2 + frac * dims.wallLedgerLength,
         cy: bottomBoltY,
         r: 6,
@@ -468,6 +690,7 @@ export function getPieceMachining2D(
     for (const frac of [-0.44, -0.15, 0.15, 0.44]) {
       shapes.push({
         kind: 'circle',
+        category: 'wallHoles',
         cx: origL / 2 + frac * origL,
         cy: 45,
         r: 6,
@@ -480,10 +703,25 @@ export function getPieceMachining2D(
   }
 
   if (pieceKey === 'wall_ledger_back_bottom') {
+    const cornerR = Math.min(25, origL * 0.45, origW * 0.45);
+    for (const corner of ['bl', 'br'] as const) {
+      shapes.push({
+        kind: 'cornerArc',
+        category: 'rounding',
+        corner,
+        r: cornerR,
+        origL,
+        origW,
+        color: '#f97316',
+        label: 'Arredondamento Inferior (Parede)',
+        sizeLabel: `Raio R ${Math.round(cornerR)} mm (2 cantos inferiores)`
+      });
+    }
     const bottomBoltY = origW - dims.wallLedgerH / 2;
     for (const frac of [-0.42, -0.25, -0.08, 0.08, 0.25, 0.42]) {
       shapes.push({
         kind: 'circle',
+        category: 'wallHoles',
         cx: origL / 2 + frac * dims.wallLedgerLength,
         cy: bottomBoltY,
         r: 6,

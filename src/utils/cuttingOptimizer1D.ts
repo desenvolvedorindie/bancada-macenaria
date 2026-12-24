@@ -34,7 +34,8 @@ export interface LinearCuttingGroupResult {
 }
 
 /**
- * Otimizador 1D First-Fit Decreasing (FFD) para barras/caibros/sarrafos lineares
+ * Otimizador 1D Best-Fit Decreasing (BFD) para barras/caibros/sarrafos lineares:
+ * aloca cada peça na barra que deixa a menor sobra possível.
  */
 export function optimizeLinearBarCuts(
   pieces: LinearCutSegment[],
@@ -56,19 +57,23 @@ export function optimizeLinearBarCuts(
       continue;
     }
 
-    let placed = false;
+    let bestBin: (typeof bins)[number] | null = null;
+    let bestRemaining = Infinity;
     for (const bin of bins) {
       const kerfNeeded = bin.segments.length > 0 ? kerfMm : 0;
-      if (bin.usedMm + bin.kerfTotalMm + kerfNeeded + seg.lengthMm <= barLengthMm) {
-        bin.segments.push(seg);
-        bin.usedMm += seg.lengthMm;
-        bin.kerfTotalMm += kerfNeeded;
-        placed = true;
-        break;
+      const remaining = barLengthMm - (bin.usedMm + bin.kerfTotalMm + kerfNeeded + seg.lengthMm);
+      if (remaining >= 0 && remaining < bestRemaining) {
+        bestRemaining = remaining;
+        bestBin = bin;
       }
     }
 
-    if (!placed) {
+    if (bestBin) {
+      const kerfNeeded = bestBin.segments.length > 0 ? kerfMm : 0;
+      bestBin.segments.push(seg);
+      bestBin.usedMm += seg.lengthMm;
+      bestBin.kerfTotalMm += kerfNeeded;
+    } else {
       bins.push({
         usedMm: seg.lengthMm,
         kerfTotalMm: 0,

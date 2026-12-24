@@ -252,6 +252,13 @@ export const ExecutionWorkspace: React.FC = () => {
         accentColor: '#a855f7',
         steps: [
           {
+            id: 'f3-0',
+            title: 'Passar tupia de arredondamento nas bordas e quinas (R3 / R6 mm)',
+            detail: 'Arredondar bordas do tampo, prateleiras, sarrafo batente frontal da parede e quinas expostas das pernas/travessas antes do lixamento final.',
+            estimatedHours: 1,
+            tools: ['Tupia laminadora', 'Fresa de arredondamento c/ rolamento (R3/R6 mm)']
+          },
+          {
             id: 'f3-1',
             title: 'Lixar todas as peças (120 → 180 → 220)',
             detail: 'Quebrar suavemente quinas vivas de compensado e madeira maciça.',
@@ -358,13 +365,13 @@ export const ExecutionWorkspace: React.FC = () => {
           ? [
               {
                 id: 'f6-1',
-                title: 'Instalar puxadores e sarrafos de apoio',
+                title: 'Instalar puxadores e furar prateleira/barrotes p/ parafuso e borboleta',
                 detail:
                   cfg.alignShelfToTableSaw && cfg.includeTableSaw
-                    ? 'Alinhar apoio superior a 340 mm abaixo do tampo para sustentar a Bosch GTS 254.'
-                    : 'Fixar sarrafos internos/batentes na posição definida.',
+                    ? 'Alinhar apoio superior a 340 mm abaixo do tampo para sustentar a Bosch GTS 254 e fazer os 4 furos Ø 8 mm da base da serra + furos dos barrotes para fixação com parafuso e porca borboleta.'
+                    : 'Fixar puxadores e fazer os furos Ø 8 mm na prateleira e nos barrotes para fixação com parafuso e porca borboleta.',
                 estimatedHours: 1,
-                tools: ['Parafusadeira', 'Trena']
+                tools: ['Parafusadeira', 'Furadeira / Broca 8 mm', 'Trena']
               },
               {
                 id: 'f6-2',

@@ -66,7 +66,7 @@ export function computeWorkbenchModel(
   const frameD = Math.max(400, config.tableDepthMm - 2 * config.overhangMm);
   const innerFrameL = frameL - 2 * apronT;
   const innerFrameD = frameD - 2 * apronT;
-  const bayClearL = (innerFrameL - legW) / 2;
+  const bayClearL = (innerFrameL - strT) / 2;
 
   // Pernas com dobradiça interna sob o tampo (se rodízios retráteis ativos, a perna apoia direto no chão descontando apenas 4 mm)
   const hingeClearanceMm = 4;
@@ -76,7 +76,11 @@ export function computeWorkbenchModel(
     : Math.max(100, legTotalWithCaster - caster.totalHeightMm - hingeClearanceMm);
   const legFrameDepth = Math.max(200, innerFrameD - 8); // 4 mm de folga de cada lado
   const legCrossRailLength = Math.max(100, legFrameDepth - 2 * legD);
-  const stretcherLength = Math.round(frameL - 2 * apronT - legW + railT);
+  const railJoint = config.railJointType ?? 'meia_madeira';
+  const railJointPerEndMm =
+    railJoint === 'mortise_tenon' || railJoint === 'dovetail' || railJoint === 'espiga' ? 24 : 20;
+  const legCrossRailCutLength = legCrossRailLength + 2 * railJointPerEndMm;
+  const stretcherLength = Math.round(frameL - 2 * apronT - legW + railT + 40);
 
   // Ao dobrar sobre a dobradiça interna (deslocada legW para dentro):
   // Com rodízios retráteis dobrados (0°), ocupa apenas woodLegLength + legW (ganhando altura livre do móvel na baia)
@@ -119,9 +123,9 @@ export function computeWorkbenchModel(
   const maxTopDepthMm = Math.min(sheetLimit.sheetWidthMm, sheetLimit.sheetHeightMm);
 
   const backPanelThicknessMm = config.wallBackThicknessMm ?? 10;
-  const backPanelLengthMm = Math.min(config.tableLengthMm + 100, maxTopLengthMm);
+  const backPanelLengthMm = config.tableLengthMm;
   const backPanelHeightMm = Math.min(wallLedgerH + config.tableDepthMm + 112, maxTopDepthMm);
-  const wallLedgerLength = Math.min(config.tableLengthMm + 100, backPanelLengthMm);
+  const wallLedgerLength = config.tableLengthMm;
 
   const dims: DerivedDimensions = {
     effectiveTopT,
@@ -419,10 +423,10 @@ export function computeWorkbenchModel(
     'Travessa Divisória Central do Quadro',
     'Quadro Estrutural',
     innerFrameD,
-    legD,
-    legW,
+    strH,
+    strT,
     1,
-    `Caibro ${legW}×${legD} mm (mesma bitola dos pés); divide o vão interno em 2 baias e evita empenamento`
+    `Barrote ${strT}×${strH} mm (mesma bitola das travessas); divide o vão interno em 2 baias e evita empenamento`
   );
 
   // 3. Pernas Esquerda e Direita
@@ -437,6 +441,7 @@ export function computeWorkbenchModel(
     `Comprimento já descontando ${caster.totalHeightMm} mm do rodízio ${config.casterSize} e ${hingeClearanceMm} mm de folga da dobradiça`
   );
   const stretcherCount = config.stretcherCount ?? 1;
+  const railJointNote = `vão ${Math.round(legCrossRailLength)} mm + 2×${railJointPerEndMm} mm de encaixe nas pontas`;
   const railNotchDesc =
     stretcherCount === 2
       ? `2 cavas meia-madeira (${strT} × ${Math.round(railH / 2)} mm)`
@@ -449,7 +454,7 @@ export function computeWorkbenchModel(
     railH,
     railT,
     1,
-    `Encaixado por dentro entre as 2 pernas a ${config.stretcherHeightFromFloorMm} mm do piso • ${railNotchDesc}`
+    `Fixado por parafusos embutidos por fora das 2 pernas a ${config.stretcherHeightFromFloorMm} mm do piso (sem encaixe fixo, p/ reajuste de serra) • ${railNotchDesc}`
   );
   const railPosLabel = 'Inferior';
   const railPosNote = 'na base (próximo aos rodízios / apoio da 2ª prateleira)';
@@ -457,11 +462,11 @@ export function computeWorkbenchModel(
     'leg_left_top_rail',
     `Sarrafo ${railPosLabel} Interno (Quadro Esquerdo)`,
     'Pernas Esquerda',
-    legCrossRailLength,
+    legCrossRailCutLength,
     railH,
     railT,
     1,
-    `Mesmo sarrafo das travessas (${railT}×${railH} mm), encaixado por dentro entre as 2 pernas ${railPosNote}`
+    `Mesmo sarrafo das travessas (${railT}×${railH} mm, ${railJointNote}), encaixado entre as 2 pernas ${railPosNote}`
   );
 
   addLumberPart(
@@ -482,17 +487,17 @@ export function computeWorkbenchModel(
     railH,
     railT,
     1,
-    `Encaixado por dentro entre as 2 pernas a ${config.stretcherHeightFromFloorMm} mm do piso • ${railNotchDesc}`
+    `Fixado por parafusos embutidos por fora das 2 pernas a ${config.stretcherHeightFromFloorMm} mm do piso (sem encaixe fixo, p/ reajuste de serra) • ${railNotchDesc}`
   );
   addLumberPart(
     'leg_right_top_rail',
     `Sarrafo ${railPosLabel} Interno (Quadro Direito)`,
     'Pernas Direita',
-    legCrossRailLength,
+    legCrossRailCutLength,
     railH,
     railT,
     1,
-    `Mesmo sarrafo das travessas (${railT}×${railH} mm), encaixado por dentro entre as 2 pernas ${railPosNote}`
+    `Mesmo sarrafo das travessas (${railT}×${railH} mm, ${railJointNote}), encaixado entre as 2 pernas ${railPosNote}`
   );
 
   if (config.flipCasters) {
@@ -508,20 +513,28 @@ export function computeWorkbenchModel(
     );
   }
 
-  // 4. Travessa(s) Longitudinal(is) de Travamento (1 central ou 2 paralelas com cavas meia-madeira)
+  // 4. Travessa(s) Longitudinal(is) de Travamento (1 central ou 2 paralelas)
+  const railJointLabelMap: Record<string, string> = {
+    meia_madeira: 'cavas meia-madeira',
+    mortise_tenon: 'encaixes Mortise e Tenon',
+    dovetail: 'encaixes Dovetail',
+    espiga: 'encaixes de Espiga',
+    macho_femea: 'encaixes Macho e Fêmea'
+  };
+  const jointLabel = railJointLabelMap[config.railJointType ?? 'meia_madeira'] ?? 'cavas meia-madeira';
   addLumberPart(
     'stretcher_long',
     stretcherCount === 2
-      ? 'Travessa Longitudinal Paralela (c/ Cavas)'
-      : 'Travessa Longitudinal Central (c/ Cavas)',
+      ? 'Travessa Longitudinal Paralela'
+      : 'Travessa Longitudinal Central',
     'Travessas de Travamento',
     stretcherLength,
     strH,
     strT,
     stretcherCount,
     stretcherCount === 2
-      ? `2 barras paralelas com 2 cavas meia-madeira (${railT} × ${Math.round(strH / 2)} mm) encaixadas nas travessas laterais; guardadas sobre o quadro estrutural`
-      : `Barra única centralizada com 2 cavas meia-madeira (${railT} × ${Math.round(strH / 2)} mm) encaixadas nas travessas laterais; guardada em cima do quadro estrutural`
+      ? `2 barras paralelas com 2 ${jointLabel} (${railT} × ${Math.round(strH / 2)} mm) encaixadas nas travessas laterais; guardadas sobre o quadro estrutural`
+      : `Barra única centralizada com 2 ${jointLabel} (${railT} × ${Math.round(strH / 2)} mm) encaixadas nas travessas laterais; guardada em cima do quadro estrutural`
   );
 
   // 5. Fixação na Parede
@@ -598,6 +611,7 @@ export function computeWorkbenchModel(
     const handleCutNote = config.includeBottomShelf
       ? ' • c/ 2 recortes retos (125×70 mm) p/ passagem dos puxadores inclinados da 2ª prateleira'
       : '';
+    const wingnutNote = ' • c/ 4 furos Ø 8 mm p/ fixação com parafuso e borboleta nos barrotes';
     if (cleatDir === 'full') {
       const notchX = Math.round(legW / 2 + railT / 2 + 2);
       const notchZ = Math.round(legD + 2);
@@ -609,7 +623,7 @@ export function computeWorkbenchModel(
         lowerShelfDepth,
         config.shelfThicknessMm,
         1,
-        `Chapa inteira com 4 recortes nos cantos (${notchX} × ${notchZ} mm) para encaixar rente aos 4 pés${handleCutNote}`
+        `Chapa inteira com 4 recortes nos cantos (${notchX} × ${notchZ} mm) para encaixar rente aos 4 pés${handleCutNote}${wingnutNote}`
       );
     } else {
       addSheetPart(
@@ -620,23 +634,7 @@ export function computeWorkbenchModel(
         lowerShelfDepth,
         config.shelfThicknessMm,
         1,
-        `Apoiado sobre os sarrafos inferiores e travessa central • Encaixe ${cleatDir}${handleCutNote}`
-      );
-      const cleatLen = 120;
-      const cleatQty = 4;
-      addLumberPart(
-        'lower_shelf_cleat',
-        cleatDir === 'transversal'
-          ? 'Taco de Encaixe (Transversal)'
-          : 'Taco de Encaixe (Quina / Longitudinal)',
-        'Prateleira Inferior',
-        cleatLen,
-        strH,
-        strT,
-        cleatQty,
-        cleatDir === 'transversal'
-          ? `4 tacos curtos (120 mm) na mesma bitola das travessas (${strT}×${strH} mm), parafusados próximos às travessas`
-          : `4 tacos curtos (120 mm) na mesma bitola das travessas (${strT}×${strH} mm), parafusados nas quinas próximos dos pés`
+        `Apoiado sobre os sarrafos inferiores e travessa central • Encaixe ${cleatDir}${handleCutNote}${wingnutNote}`
       );
     }
   }
@@ -648,10 +646,6 @@ export function computeWorkbenchModel(
     const bShelfT = config.bottomShelfThicknessMm ?? config.shelfThicknessMm;
     const notchX = Math.round(legW + 4);
     const notchZ = Math.round(legD + 4);
-    const cleatHoleNote =
-      config.lowerShelfCleatDirection !== 'full'
-        ? ` • c/ 4 furos (${strT + 6}×126 mm) p/ encaixe dos tacos da prateleira superior`
-        : '';
     addSheetPart(
       'bottom_shelf',
       'Prateleira da Base Completa (c/ Recorte nos Pés)',
@@ -660,7 +654,7 @@ export function computeWorkbenchModel(
       bShelfDep,
       bShelfT,
       1,
-      `Apoiada nos sarrafos inferiores da base com 4 recortes (${notchX} × ${notchZ} mm) para os pés; guardada dentro da estrutura${cleatHoleNote}`
+      `Apoiada nos sarrafos inferiores da base com 4 recortes (${notchX} × ${notchZ} mm) para os pés • c/ 4 furos Ø 8 mm p/ parafuso e borboleta`
     );
   }
 
@@ -727,7 +721,33 @@ export function computeWorkbenchModel(
           unit: 'un',
           unitWeightKg: 0.12,
           defaultUnitPriceBRL: 66
-        }
+        },
+        {
+          id: 'hw_shelf_wingnuts',
+          name: 'Parafuso M8 × 80 mm + Porca Borboleta + Arruela (Prateleiras)',
+          category: 'Parafusos & Fixação' as const,
+          spec: config.includeBottomShelf
+            ? 'Fixação removível das 2 prateleiras nos barrotes/sarrafos (4 na superior + 4 na base, furos Ø 8 mm)'
+            : 'Fixação removível da prateleira inferior nos barrotes (furos Ø 8 mm)',
+          qty: config.includeBottomShelf ? 8 : 4,
+          unit: 'conj',
+          unitWeightKg: 0.045,
+          defaultUnitPriceBRL: 5.5
+        },
+        ...(config.includeTableSaw
+          ? [
+              {
+                id: 'hw_saw_bolts',
+                name: 'Parafuso M8 × 70 mm + Porca Borboleta + Arruela (Serra GTS 254)',
+                category: 'Parafusos & Fixação' as const,
+                spec: 'Fixação removível dos 4 pés da Bosch GTS 254 na prateleira (cabeça hexagonal em baixo + borboleta em cima)',
+                qty: 4,
+                unit: 'conj',
+                unitWeightKg: 0.045,
+                defaultUnitPriceBRL: 5.5
+              }
+            ]
+          : [])
       ]
       : []),
     ...(config.includeDogHoles

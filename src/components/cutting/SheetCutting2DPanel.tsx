@@ -10,7 +10,11 @@ import {
   SheetPlan2D
 } from '../../utils/cuttingOptimizer2D';
 import { useWorkbench } from '../../context/WorkbenchContext';
-import { computeBenchMachiningSummary, getPieceMachining2D } from '../../utils/pieceMachining2D';
+import {
+  computeBenchMachiningSummary,
+  getPieceMachining2D,
+  MachiningCategory
+} from '../../utils/pieceMachining2D';
 import { printSheetCuttingPlan } from '../../utils/printPlans';
 
 interface SheetCutting2DPanelProps {
@@ -46,6 +50,19 @@ export const SheetCutting2DPanel: React.FC<SheetCutting2DPanelProps> = ({
   const [activeSheetIdx, setActiveSheetIdx] = useState(0);
   const [selectedPlacedId, setSelectedPlacedId] = useState<string | null>(null);
   const [showMachining, setShowMachining] = useState(true);
+  const [visibleCategories, setVisibleCategories] = useState<Record<MachiningCategory, boolean>>({
+    box: true,
+    dogHoles: true,
+    tTrack: true,
+    tableSaw: true,
+    router: true,
+    pocketHoles: true,
+    wallHoles: true,
+    shelfCuts: true,
+    rounding: true
+  });
+  const toggleCategory = (cat: MachiningCategory) =>
+    setVisibleCategories((prev) => ({ ...prev, [cat]: !prev[cat] }));
   const [hoveredMachining, setHoveredMachining] = useState<{
     label: string;
     sizeLabel: string;
@@ -353,6 +370,59 @@ export const SheetCutting2DPanel: React.FC<SheetCutting2DPanelProps> = ({
         </div>
       </div>
 
+      {/* Filtros individuais de elementos de usinagem */}
+      {showMachining && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            flexWrap: 'wrap',
+            fontSize: 11.5,
+            padding: '5px 10px',
+            background: 'var(--bg-elevated)',
+            border: '1px solid var(--border-color)',
+            borderRadius: 6
+          }}
+        >
+          <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Elementos:</span>
+          {(
+            [
+              { key: 'box', label: 'Caixa Estrutural', color: '#10b981' },
+              { key: 'dogHoles', label: 'Dog Holes', color: '#fbbf24' },
+              { key: 'tTrack', label: 'T-Track', color: '#38bdf8' },
+              { key: 'tableSaw', label: 'Serra GTS 254', color: '#f43f5e' },
+              { key: 'router', label: 'Tupia RT0700', color: '#a855f7' },
+              { key: 'pocketHoles', label: 'Pocket Holes', color: '#38bdf8' },
+              { key: 'wallHoles', label: 'Furos Parede/Ferrolhos', color: '#f43f5e' },
+              { key: 'shelfCuts', label: 'Recortes Prateleira', color: '#f43f5e' },
+              { key: 'rounding', label: 'Arredondamentos', color: '#f97316' }
+            ] as Array<{ key: MachiningCategory; label: string; color: string }>
+          ).map((item) => (
+            <label
+              key={item.key}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}
+            >
+              <input
+                type="checkbox"
+                checked={visibleCategories[item.key]}
+                onChange={() => toggleCategory(item.key)}
+              />
+              <span
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: '50%',
+                  background: item.color,
+                  display: 'inline-block'
+                }}
+              />
+              <span>{item.label}</span>
+            </label>
+          ))}
+        </div>
+      )}
+
       {/* Canvas SVG Interativo */}
       <div
         style={{
@@ -422,7 +492,7 @@ export const SheetCutting2DPanel: React.FC<SheetCutting2DPanelProps> = ({
                       piece.origWidthMm,
                       model.config,
                       model.dims
-                    )
+                    ).filter((m) => visibleCategories[m.category])
                   : [];
 
                 return (
@@ -443,11 +513,67 @@ export const SheetCutting2DPanel: React.FC<SheetCutting2DPanelProps> = ({
                     />
                     {/* Furos, rasgos e recortes de usinagem */}
                     {machiningShapes.map((m, mi) => {
+                      if (m.kind === 'cornerArc') {
+                        const rotMap: Record<'tl' | 'tr' | 'bl' | 'br', 'tl' | 'tr' | 'bl' | 'br'> = {
+                          tl: 'tr',
+                          tr: 'br',
+                          br: 'bl',
+                          bl: 'tl'
+                        };
+                        const effCorner = piece.rotated ? rotMap[m.corner] : m.corner;
+                        const w = piece.w;
+                        const h = piece.h;
+                        const r = m.r;
+                        let d = '';
+                        let posLabel = '';
+                        if (effCorner === 'tl') {
+                          d = `M 0,0 L ${r},0 A ${r},${r} 0 0,0 0,${r} Z`;
+                          posLabel = 'Canto Superior Esquerdo';
+                        } else if (effCorner === 'tr') {
+                          d = `M ${w},0 L ${w},${r} A ${r},${r} 0 0,0 ${w - r},0 Z`;
+                          posLabel = 'Canto Superior Direito';
+                        } else if (effCorner === 'br') {
+                          d = `M ${w},${h} L ${w - r},${h} A ${r},${r} 0 0,0 ${w},${h - r} Z`;
+                          posLabel = 'Canto Inferior Direito';
+                        } else {
+                          d = `M 0,${h} L 0,${h - r} A ${r},${r} 0 0,0 ${r},${h} Z`;
+                          posLabel = 'Canto Inferior Esquerdo';
+                        }
+                        return (
+                          <path
+                            key={mi}
+                            d={d}
+                            fill="rgba(249, 115, 22, 0.35)"
+                            stroke={m.color}
+                            strokeWidth={2.5}
+                            style={{ cursor: 'help' }}
+                            onPointerMove={(e) => {
+                              e.stopPropagation();
+                              setHoveredMachining({
+                                label: m.label ?? 'Arredondamento',
+                                sizeLabel: m.sizeLabel ?? `Raio R ${r} mm`,
+                                posLabel,
+                                pieceLabel: piece.label,
+                                color: m.color,
+                                screenX: e.clientX,
+                                screenY: e.clientY
+                              });
+                            }}
+                            onPointerLeave={() => setHoveredMachining(null)}
+                          >
+                            <title>{`${m.label ?? 'Arredondamento'} — ${m.sizeLabel ?? `Raio R ${r} mm`} (${posLabel})`}</title>
+                          </path>
+                        );
+                      }
                       if (m.kind === 'circle') {
                         const cx = piece.rotated ? piece.origWidthMm - m.cy : m.cx;
                         const cy = piece.rotated ? m.cx : m.cy;
                         const sizeLabel = m.sizeLabel ?? `Ø ${Math.round(m.r * 2)} mm`;
-                        const posLabel = `Centro: X=${Math.round(cx)} mm, Y=${Math.round(cy)} mm`;
+                        const dL = Math.round(cx);
+                        const dR = Math.round(piece.w - cx);
+                        const dT = Math.round(cy);
+                        const dB = Math.round(piece.h - cy);
+                        const posLabel = `Bordas (centro) — Esq: ${dL} mm • Dir: ${dR} mm | Sup: ${dT} mm • Inf: ${dB} mm`;
                         return (
                           <circle
                             key={mi}
@@ -471,7 +597,9 @@ export const SheetCutting2DPanel: React.FC<SheetCutting2DPanelProps> = ({
                               });
                             }}
                             onPointerLeave={() => setHoveredMachining(null)}
-                          />
+                          >
+                            <title>{`${m.label ?? 'Furo'} — ${sizeLabel} (${posLabel})`}</title>
+                          </circle>
                         );
                       }
                       const rx = piece.rotated ? piece.origWidthMm - m.y - m.h : m.x;
@@ -479,7 +607,11 @@ export const SheetCutting2DPanel: React.FC<SheetCutting2DPanelProps> = ({
                       const rw = piece.rotated ? m.h : m.w;
                       const rh = piece.rotated ? m.w : m.h;
                       const sizeLabel = m.sizeLabel ?? `${Math.round(rw)} × ${Math.round(rh)} mm`;
-                      const posLabel = `Posição: X=${Math.round(rx)} mm, Y=${Math.round(ry)} mm (centro X=${Math.round(rx + rw / 2)}, Y=${Math.round(ry + rh / 2)} mm)`;
+                      const dL = Math.round(rx);
+                      const dR = Math.round(piece.w - (rx + rw));
+                      const dT = Math.round(ry);
+                      const dB = Math.round(piece.h - (ry + rh));
+                      const posLabel = `Bordas — Esq: ${dL} mm • Dir: ${dR} mm | Sup: ${dT} mm • Inf: ${dB} mm`;
                       return (
                         <rect
                           key={mi}

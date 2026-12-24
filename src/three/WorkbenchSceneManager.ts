@@ -4,6 +4,7 @@ import { SHEET_MATERIAL_CATALOG, WOOD_SPECIES_CATALOG } from '../data/catalogs';
 import { BenchGeometryModel, CameraPreset, WorkbenchGroupVisibility } from '../types/workbench';
 import { computeBenchTiltPose } from '../utils/tiltKinematics';
 import { buildDimensionsGroup } from './dimensions3D';
+import { getPieceMachining2D } from '../utils/pieceMachining2D';
 import { buildHumanSilhouette } from './humanSilhouette';
 import { WorkbenchRuler } from './ruler/WorkbenchRuler';
 import { buildRouterTableRt0700 } from './routerTableRt0700';
@@ -18,6 +19,7 @@ export interface HoveredPartInfo {
   dimensions: string;
   material: string;
   weightLabel?: string;
+  machiningNote?: string;
   screenX: number;
   screenY: number;
 }
@@ -90,6 +92,11 @@ export class WorkbenchSceneManager {
   private currentFlipLiftY = 0;
   private lastDimLiftY = 0;
   private exploded = false;
+  private explodedItems: Array<{
+    obj: THREE.Object3D;
+    basePos: THREE.Vector3;
+    offset: THREE.Vector3;
+  }> = [];
   private xrayTop = false;
   private showWallAndFloor = true;
   private showHuman = true;
@@ -317,6 +324,57 @@ export class WorkbenchSceneManager {
           ? `${hw.unitWeightKg.toFixed(2)} kg/un (${(hw.unitWeightKg * hw.qty).toFixed(2)} kg total)`
           : `${hw.unitWeightKg.toFixed(2)} kg`
         : undefined;
+
+    let machiningNote: string | undefined;
+    if (part && this.model) {
+      const notes: string[] = [];
+      if (part.kind === 'sheet') {
+        const shapes = getPieceMachining2D(
+          key,
+          0,
+          part.lengthMm,
+          part.widthMm,
+          this.model.config,
+          this.model.dims
+        );
+        const rounds = shapes.filter((s) => s.category === 'rounding').length;
+        const dogs = shapes.filter((s) => s.label === 'Dog Hole').length;
+        const pockets = shapes.filter((s) => s.category === 'pocketHoles').length;
+        const wallH = shapes.filter((s) => s.label?.startsWith('Furo Chumbador')).length;
+        const latchH = shapes.filter((s) => s.label?.startsWith('Furo Ferrolho')).length;
+        const wingH = shapes.filter((s) => s.label?.startsWith('Furo Parafuso + Borboleta')).length;
+        const handleH = shapes.filter((s) => s.label?.startsWith('Furo Puxador')).length;
+        if (rounds > 0) notes.push(`Arredondamento R25 mm (${rounds} cantos)`);
+        if (dogs > 0) notes.push(`${dogs} Dog Holes Ø${this.model.config.dogHoleDiameterMm ?? 20} mm`);
+        if (pockets > 0) notes.push(`${pockets} Pocket Holes`);
+        if (wallH > 0) notes.push(`${wallH} furos Ø12 mm (parede)`);
+        if (latchH > 0) notes.push(`${latchH} furos Ø15 mm (ferrolho)`);
+        if (wingH > 0) notes.push(`${wingH} furos Ø8 mm (borboleta)`);
+        if (handleH > 0) notes.push(`${handleH} furos Ø5 mm (puxador)`);
+      } else {
+        if (key === 'wall_ledger') {
+          notes.push('Arredondamento R25 mm (2 cantos inf.)', '6 furos Ø12 mm');
+        } else if (key === 'stretcher_long' && this.model.config.includeLowerShelf) {
+          notes.push('2 furos Ø8 mm (borboleta)', '2 cavas meia-madeira');
+        } else if (key === 'leg_left' || key === 'leg_right') {
+          notes.push('2 furos escareados Ø13/5,6 mm');
+          if (!this.model.config.flipCasters) notes.push('4 furos rodízio na base');
+        } else if (key === 'leg_left_top_rail' || key === 'leg_right_top_rail') {
+          if (this.model.config.includeLowerShelf && this.model.config.includeBottomShelf) {
+            notes.push('2 furos Ø8 mm (borboleta)');
+          }
+          notes.push(
+            this.model.config.stretcherCount === 2 ? '2 cavas meia-madeira' : '1 cava meia-madeira'
+          );
+        } else if (key === 'caster_flip_bar') {
+          notes.push('8 furos Ø6 mm (rodízios)', 'furos dobradiças externas');
+        } else if (key === 'wall_latch_block') {
+          notes.push('4 furos Ø4 mm (trinco ferrolho 4")', '2 furos parede');
+        }
+      }
+      if (notes.length > 0) machiningNote = notes.join(' • ');
+    }
+
     mesh.userData = {
       ...mesh.userData,
       partKey: key,
@@ -324,13 +382,22 @@ export class WorkbenchSceneManager {
       module,
       dimensions,
       material,
-      weightLabel
+      weightLabel,
+      machiningNote
     };
     this.selectableMeshes.push(mesh);
     const mat = mesh.material as THREE.MeshStandardMaterial;
     if (mat && mat.emissive) {
       this.originalEmissive.set(mesh, mat.emissive.clone());
     }
+  }
+
+  private registerExplode(obj: THREE.Object3D, ox: number, oy: number, oz: number) {
+    this.explodedItems.push({
+      obj,
+      basePos: obj.position.clone(),
+      offset: new THREE.Vector3(ox, oy, oz)
+    });
   }
 
   private tagHardware(obj: THREE.Object3D, hwId: string) {
@@ -479,6 +546,7 @@ export class WorkbenchSceneManager {
     this.latchLevers = [];
     this.shelfLatchBars = [];
     this.flipCasterPivots = [];
+    this.explodedItems = [];
 
     this.clearGroup(this.wallMountGroup);
     this.clearGroup(this.topGroup);
@@ -619,31 +687,55 @@ export class WorkbenchSceneManager {
       totalSpanX >= routerPlateW &&
       innerFrameD >= routerPlateD + 0.02;
 
-    // Trilhos T-Track (19 × 9,5 mm) fresados rente ao tampo
+    // Pontos dos furos passantes Dog Holes (malha uniforme 100 × 100 mm Ø 19/20 mm)
+    const dogHoleR = ((config.dogHoleDiameterMm ?? 20) / 2) / 1000;
+    const spacing = 0.1;
+    const usableHalfX = Math.max(0, frameL / 2 - apronT - dogHoleR - 0.015);
+    const usableHalfZ = Math.max(0, frameD / 2 - apronT - dogHoleR - 0.015);
+    const countX = Math.max(1, Math.floor((2 * usableHalfX) / spacing) + 1);
+    const countZ = Math.max(1, Math.floor((2 * usableHalfZ) / spacing) + 1);
+    const startX = -((countX - 1) * spacing) / 2;
+    const startZ = -((countZ - 1) * spacing) / 2;
+
+    // Trilhos T-Track (19 × 9,5 mm) posicionados exatamente no ponto médio entre as linhas/colunas de Dog Holes
     const tTrackLayout = config.tTrackLayout ?? 'double_long';
     const ovM = config.overhangMm / 1000;
-    const tTrackLenX = Math.max(0.4, L - 2 * (ovM + apronT + 0.04));
-    const tTrackBackZ = -D / 2 + ovM + apronT + 0.065;
-    const tTrackMidZ = hasSawCutout ? cutMinZ - 0.055 : D / 2 - ovM - apronT - 0.065;
+    const tTrackBackZ = countZ >= 2 ? startZ + spacing * 0.5 : -D / 2 + ovM + apronT + 0.065;
+    let tTrackMidZ = countZ >= 2 ? -startZ - spacing * 0.5 : D / 2 - ovM - apronT - 0.065;
+    if (hasSawCutout && countZ >= 2) {
+      let bestMidZ = tTrackBackZ + spacing;
+      for (let iz = 0; iz < countZ - 1; iz++) {
+        const candMidZ = startZ + (iz + 0.5) * spacing;
+        if (candMidZ < cutMinZ - 0.025) {
+          bestMidZ = candMidZ;
+        }
+      }
+      tTrackMidZ = bestMidZ;
+    }
     const tTrackTransX =
-      hasSawCutout && cutCenterX < 0
-        ? L / 2 - ovM - apronT - 0.065
-        : -L / 2 + ovM - 0 + apronT + 0.065;
-    const tTrackTransLenZ = Math.max(0.4, D - 2 * (ovM + apronT + 0.09));
+      countX >= 2
+        ? hasSawCutout && cutCenterX < 0
+          ? -startX - spacing * 0.5
+          : startX + spacing * 0.5
+        : hasSawCutout && cutCenterX < 0
+          ? L / 2 - ovM - apronT - 0.065
+          : -L / 2 + ovM + apronT + 0.065;
+    const tTrackLenX =
+      tTrackLayout === 'l_shape' && countX >= 2
+        ? Math.max(0.4, 2 * (Math.abs(tTrackTransX) - 0.045))
+        : Math.max(0.4, L - 2 * (ovM + apronT + 0.06));
+    const tTrackTransZ0 = tTrackBackZ + 0.045;
+    const tTrackTransZ1 = Math.max(tTrackTransZ0 + 0.3, countZ >= 2 ? -startZ - 0.02 : D / 2 - ovM - apronT - 0.06);
+    const tTrackTransCenterZ = tTrackLayout === 'l_shape' ? (tTrackTransZ0 + tTrackTransZ1) / 2 : 0;
+    const tTrackTransLenZ = Math.max(0.3, tTrackTransZ1 - tTrackTransZ0);
 
-    // Pontos dos furos passantes Dog Holes (malha uniforme 100 × 100 mm Ø 19/20 mm, sem pular linhas/colunas fora da serra e tupia)
-    const dogHoleR = ((config.dogHoleDiameterMm ?? 20) / 2) / 1000;
     const dogHolePoints: Array<{ x: number; z: number; r: number }> = [];
     if (config.includeDogHoles) {
-      const spacing = 0.1;
-      const usableHalfX = Math.max(0, frameL / 2 - apronT - dogHoleR - 0.015);
-      const usableHalfZ = Math.max(0, frameD / 2 - apronT - dogHoleR - 0.015);
-      const countX = Math.max(1, Math.floor((2 * usableHalfX) / spacing) + 1);
-      const countZ = Math.max(1, Math.floor((2 * usableHalfZ) / spacing) + 1);
-      const startX = -((countX - 1) * spacing) / 2;
-      const startZ = -((countZ - 1) * spacing) / 2;
       for (let ix = 0; ix < countX; ix++) {
         const hx = startX + ix * spacing;
+        if (Math.abs(hx) <= strT / 2 + dogHoleR + 0.015) {
+          continue; // evita furar sobre o barrote central sob o tampo
+        }
         for (let iz = 0; iz < countZ; iz++) {
           const hz = startZ + iz * spacing;
           if (
@@ -678,7 +770,7 @@ export class WorkbenchSceneManager {
             if (
               tTrackLayout === 'l_shape' &&
               Math.abs(hx - tTrackTransX) < ttMargin &&
-              Math.abs(hz) <= tTrackTransLenZ / 2 + ttMargin
+              Math.abs(hz - tTrackTransCenterZ) <= tTrackTransLenZ / 2 + ttMargin
             ) {
               continue;
             }
@@ -762,6 +854,9 @@ export class WorkbenchSceneManager {
       const topMesh = new THREE.Mesh(topGeom, makeTopMat());
       topMesh.position.set(0, layerY, 0);
       this.tagPart(topMesh, topKey, topLabel, 'Tampo', topDim, config.topMaterial);
+      if (config.doubleTop && i === 1) {
+        this.registerExplode(topMesh, 0, 0.09, 0);
+      }
       this.topGroup.add(topMesh);
 
       // Borda de apoio do rebaixo da tupia (5 mm abaixo do topo na camada superior)
@@ -818,12 +913,14 @@ export class WorkbenchSceneManager {
           `${Math.round(lenM * 1000)} × 19 × 9,5 mm`,
           'Alumínio Anodizado'
         );
+        this.registerExplode(rail, 0, 0.07, 0);
         this.topGroup.add(rail);
 
         const slotW = alongZ ? 0.0085 : lenM;
         const slotD = alongZ ? lenM : 0.0085;
         const slot = new THREE.Mesh(new THREE.BoxGeometry(slotW, 0.002, slotD), slotMat);
         slot.position.set(cx, effTopTM - 0.0002, cz);
+        this.registerExplode(slot, 0, 0.07, 0);
         this.topGroup.add(slot);
       };
 
@@ -831,7 +928,7 @@ export class WorkbenchSceneManager {
       if (tTrackLayout === 'double_long') {
         addTTrackBar(tTrackLenX, 0, tTrackMidZ, false);
       } else {
-        addTTrackBar(tTrackTransLenZ, tTrackTransX, 0, true);
+        addTTrackBar(tTrackTransLenZ, tTrackTransX, tTrackTransCenterZ, true);
       }
     }
 
@@ -1173,6 +1270,10 @@ export class WorkbenchSceneManager {
 
       this.tagPart(outerMesh, partKey, label, 'Quadro Estrutural', dimLabel, config.topMaterial);
       this.tagPart(innerMesh, partKey, label, 'Quadro Estrutural', dimLabel, config.topMaterial);
+      const expX = axis === 'x' ? -inwardSign * 0.14 : 0;
+      const expZ = axis === 'z' ? -inwardSign * 0.14 : 0;
+      this.registerExplode(outerMesh, expX, 0, expZ);
+      this.registerExplode(innerMesh, expX, 0, expZ);
       this.apronGroup.add(outerMesh, innerMesh);
     };
 
@@ -1287,20 +1388,21 @@ export class WorkbenchSceneManager {
       });
     }
 
-    // Travessa Divisória Central (mesma bitola dos pés)
+    // Travessa Divisória Central (mesma bitola das travessas 45×90 mm)
     const centerRib = new THREE.Mesh(
-      new THREE.BoxGeometry(legW, legD, innerFrameD),
+      new THREE.BoxGeometry(strT, strH, innerFrameD),
       makeWoodMat(woodTexH)
     );
-    centerRib.position.set(0, -legD / 2, 0);
+    centerRib.position.set(0, -strH / 2, 0);
     this.tagPart(
       centerRib,
       'apron_center',
       'Travessa Divisória Central',
       'Quadro Estrutural',
-      `${dims.innerFrameD} × ${dims.legD} × ${dims.legW} mm`,
+      `${dims.innerFrameD} × ${dims.strH} × ${dims.strT} mm`,
       config.woodSpecies
     );
+    this.registerExplode(centerRib, 0, -0.1, 0);
     this.apronGroup.add(centerRib);
 
     // 4 Chapas batentes de engate (aço zincado 28 × 18 mm) fixas a 90° na face externa superior/inferior das longarinas
@@ -1462,21 +1564,50 @@ export class WorkbenchSceneManager {
       // A perna fica do lado externo do pivô (encostada na cabeceira lateral e subindo até y = 0 sob o tampo)
       const legCenterX = -inwardDir * (legW / 2);
 
+      const outerPocketD = Math.min(0.008, legD * 0.25);
+      const innerLegD = Math.max(0.01, legD - outerPocketD);
+      const makeLegLayerGeo = (depthZ: number, holeR: number) => {
+        const s = new THREE.Shape();
+        s.moveTo(-legW / 2, -woodLegL);
+        s.lineTo(legW / 2, -woodLegL);
+        s.lineTo(legW / 2, 0);
+        s.lineTo(-legW / 2, 0);
+        s.closePath();
+        for (const dy of [-railH * 0.24, railH * 0.24]) {
+          const hp = new THREE.Path();
+          hp.absarc(0, stretcherOffsetFromPivotY + dy, holeR, 0, Math.PI * 2, true);
+          s.holes.push(hp);
+        }
+        return new THREE.ExtrudeGeometry(s, { depth: depthZ, bevelEnabled: false, curveSegments: 14 });
+      };
+
       for (const zSign of [-1, 1]) {
-        const legMesh = new THREE.Mesh(
-          new THREE.BoxGeometry(legW, woodLegL, legD),
+        const legOuterLayer = new THREE.Mesh(
+          makeLegLayerGeo(outerPocketD, 0.0065),
           makeWoodMat(legTex)
         );
-        legMesh.position.set(legCenterX, -woodLegL / 2, zSign * legZPos);
-        this.tagPart(
-          legMesh,
-          legKey,
-          `Perna Estrutural (${side === 'left' ? 'Esq.' : 'Dir.'})`,
-          modName,
-          `${Math.round(dims.woodLegLength)} × ${dims.legD} × ${dims.legW} mm`,
-          config.woodSpecies
+        const legInnerLayer = new THREE.Mesh(
+          makeLegLayerGeo(innerLegD, 0.0028),
+          makeWoodMat(legTex)
         );
-        pivotGroup.add(legMesh);
+        const innerZStart =
+          zSign > 0
+            ? zSign * legZPos - legD / 2
+            : zSign * legZPos + legD / 2 - innerLegD;
+        const outerZStart =
+          zSign > 0
+            ? zSign * legZPos + legD / 2 - outerPocketD
+            : zSign * legZPos - legD / 2;
+        legInnerLayer.position.set(legCenterX, 0, innerZStart);
+        legOuterLayer.position.set(legCenterX, 0, outerZStart);
+
+        const legLabel = `Perna Estrutural (${side === 'left' ? 'Esq.' : 'Dir.'})`;
+        const legDim = `${Math.round(dims.woodLegLength)} × ${dims.legD} × ${dims.legW} mm`;
+        this.tagPart(legInnerLayer, legKey, legLabel, modName, legDim, config.woodSpecies);
+        this.tagPart(legOuterLayer, legKey, legLabel, modName, legDim, config.woodSpecies);
+        this.registerExplode(legInnerLayer, 0, 0, zSign * 0.12);
+        this.registerExplode(legOuterLayer, 0, 0, zSign * 0.12);
+        pivotGroup.add(legInnerLayer, legOuterLayer);
 
         // Aba móvel da dobradiça (parafusada na face interna da perna, articulando junto com ela)
         const movingLeaf = new THREE.Mesh(
@@ -1497,6 +1628,7 @@ export class WorkbenchSceneManager {
           );
           casterObj.position.set(legCenterX, -woodLegL, zSign * legZPos);
           this.tagHardware(casterObj, 'hw_casters');
+          this.registerExplode(casterObj, 0, -0.1, zSign * 0.12);
           pivotGroup.add(casterObj);
         }
       }
@@ -1584,14 +1716,19 @@ export class WorkbenchSceneManager {
           flipPivot.add(casterObj);
         }
 
+        this.registerExplode(flipPivot, outwardDir * 0.12, -0.06, 0);
         pivotGroup.add(flipPivot);
         this.flipCasterPivots.push({ pivot: flipPivot, inwardDir });
       }
 
-      // 1. Sarrafo Inferior c/ Cava: encaixado por dentro entre as 2 pernas (legCrossL)
+      // 1. Sarrafo Inferior c/ Cava: vão livre entre as 2 pernas (sem encaixe fixo nas pernas, apoiado em barrotes reguláveis)
+      const railJoint = config.railJointType ?? 'meia_madeira';
+      const railJointPerEndMm =
+        railJoint === 'mortise_tenon' || railJoint === 'dovetail' || railJoint === 'espiga' ? 24 : 20;
+      const topRailCutLengthMm = Math.round(dims.legCrossRailLength + 2 * railJointPerEndMm);
       const railCenterX = legCenterX;
       const railLabel = `Sarrafo Inferior c/ Cava (${side === 'left' ? 'Esq.' : 'Dir.'})`;
-      const railDimLabel = `${Math.round(dims.legCrossRailLength)} × ${dims.railH} × ${dims.railT} mm`;
+      const railDimLabel = `${Math.round(dims.legCrossRailLength)} × ${dims.railH} × ${dims.railT} mm (apoiado p/ reajuste)`;
       const notchW = Math.min(legCrossL - 0.04, strT + 0.002);
 
       if (strCount === 2) {
@@ -1682,10 +1819,191 @@ export class WorkbenchSceneManager {
         topRailKey,
         `Sarrafo Inferior Interno (${side === 'left' ? 'Esq.' : 'Dir.'})`,
         modName,
-        `${Math.round(dims.legCrossRailLength)} × ${dims.railH} × ${dims.railT} mm`,
+        `${topRailCutLengthMm} × ${dims.railH} × ${dims.railT} mm (vão ${Math.round(dims.legCrossRailLength)} + 2×${railJointPerEndMm})`,
         config.woodSpecies
       );
       pivotGroup.add(topRail);
+
+      // Parafusos escareados embutidos por fora das 4 pernas segurando o sarrafo da prateleira (removíveis p/ reajuste futuro da serra)
+      const chamferMat = new THREE.MeshStandardMaterial({
+        color: 0x3b2818,
+        roughness: 0.9,
+        metalness: 0.05,
+        side: THREE.DoubleSide
+      });
+      const outerScrewHeadMat = new THREE.MeshStandardMaterial({
+        color: 0xcbd5e1,
+        roughness: 0.25,
+        metalness: 0.88
+      });
+      const phillipsSlotMat = new THREE.MeshStandardMaterial({
+        color: 0x0f172a,
+        roughness: 0.85,
+        metalness: 0.1
+      });
+      const outerLegFaceZ = legFrameD / 2;
+      for (const zSign of [-1, 1]) {
+        for (const dy of [-railH * 0.24, railH * 0.24]) {
+          const sy = stretcherOffsetFromPivotY + dy;
+
+          // Escariado cônico na boca do furo externo
+          const chamfer = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.0065, 0.0032, 0.006, 14, 1, true),
+            chamferMat
+          );
+          chamfer.rotation.x = zSign > 0 ? Math.PI / 2 : -Math.PI / 2;
+          chamfer.position.set(railCenterX, sy, zSign * (outerLegFaceZ - 0.003));
+          this.registerExplode(chamfer, 0, 0, zSign * 0.12);
+          pivotGroup.add(chamfer);
+
+          // Haste roscada do parafuso atravessando a perna e entrando no sarrafo
+          const shaftLen = legD + 0.03;
+          const shaft = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.0024, 0.0024, shaftLen, 10),
+            outerScrewHeadMat
+          );
+          shaft.rotation.x = Math.PI / 2;
+          shaft.position.set(railCenterX, sy, zSign * (outerLegFaceZ - 0.006 - shaftLen / 2));
+          this.tagHardware(shaft, 'hw_screws_struct');
+          this.registerExplode(shaft, 0, 0, zSign * 0.12);
+          pivotGroup.add(shaft);
+
+          // Cabeça cônica escareada do parafuso dentro do furo
+          const screwHead = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.0052, 0.0024, 0.0035, 14),
+            outerScrewHeadMat
+          );
+          screwHead.rotation.x = zSign > 0 ? Math.PI / 2 : -Math.PI / 2;
+          screwHead.position.set(railCenterX, sy, zSign * (outerLegFaceZ - 0.0055));
+          this.tagHardware(screwHead, 'hw_screws_struct');
+          this.registerExplode(screwHead, 0, 0, zSign * 0.12);
+          pivotGroup.add(screwHead);
+
+          // Fenda Phillips (+) na cabeça do parafuso
+          const slot1 = new THREE.Mesh(new THREE.BoxGeometry(0.0055, 0.0012, 0.0012), phillipsSlotMat);
+          slot1.position.set(railCenterX, sy, zSign * (outerLegFaceZ - 0.0036));
+          this.registerExplode(slot1, 0, 0, zSign * 0.12);
+          pivotGroup.add(slot1);
+
+          const slot2 = new THREE.Mesh(new THREE.BoxGeometry(0.0012, 0.0055, 0.0012), phillipsSlotMat);
+          slot2.position.set(railCenterX, sy, zSign * (outerLegFaceZ - 0.0036));
+          this.registerExplode(slot2, 0, 0, zSign * 0.12);
+          pivotGroup.add(slot2);
+        }
+      }
+
+      // 3. Encaixes 3D reais nas pontas dos 2 sarrafos e nas faces internas das pernas (conforme railJointType)
+      const mortiseMat = new THREE.MeshStandardMaterial({
+        color: 0x2a1d12,
+        roughness: 0.92,
+        metalness: 0.04
+      });
+      const dowelMat = new THREE.MeshStandardMaterial({
+        color: 0x926239,
+        roughness: 0.75,
+        metalness: 0.05
+      });
+
+      const addJointAtRailEnd = (railY: number, key: string, label: string, dim: string) => {
+        const jLen = 0.024;
+        for (const zSign of [-1, 1]) {
+          const endZ = zSign * (legCrossL / 2 + jLen / 2);
+          const legFaceZ = zSign * (legCrossL / 2 + 0.001);
+
+          if (railJoint === 'mortise_tenon' || railJoint === 'espiga') {
+            const tenon = new THREE.Mesh(
+              new THREE.BoxGeometry(railT * 0.52, railH * 0.56, jLen),
+              makeWoodMat(woodTexH)
+            );
+            tenon.position.set(railCenterX, railY, endZ);
+            this.tagPart(tenon, key, label, modName, dim, config.woodSpecies);
+            pivotGroup.add(tenon);
+
+            if (railJoint === 'espiga') {
+              const pin = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.0045, 0.0045, railT * 0.7, 10),
+                dowelMat
+              );
+              pin.rotation.z = Math.PI / 2;
+              pin.position.set(railCenterX, railY, endZ);
+              pivotGroup.add(pin);
+            }
+
+            // Fura (mortise) na face da perna (move junto com a perna na vista explodida)
+            const mortise = new THREE.Mesh(
+              new THREE.BoxGeometry(railT * 0.56, railH * 0.6, 0.004),
+              mortiseMat
+            );
+            mortise.position.set(railCenterX, railY, legFaceZ);
+            this.registerExplode(mortise, 0, 0, zSign * 0.12);
+            pivotGroup.add(mortise);
+          } else if (railJoint === 'dovetail') {
+            const dtShape = new THREE.Shape();
+            const tw = railT * 0.34;
+            const bw = railT * 0.58;
+            const th = railH * 0.62;
+            dtShape.moveTo(-tw / 2, -th / 2);
+            dtShape.lineTo(tw / 2, -th / 2);
+            dtShape.lineTo(bw / 2, th / 2);
+            dtShape.lineTo(-bw / 2, th / 2);
+            dtShape.closePath();
+            const dtGeo = new THREE.ExtrudeGeometry(dtShape, { depth: jLen, bevelEnabled: false });
+            const dtMesh = new THREE.Mesh(dtGeo, makeWoodMat(woodTexH));
+            dtMesh.position.set(railCenterX, railY, zSign > 0 ? legCrossL / 2 : -legCrossL / 2 - jLen);
+            this.tagPart(dtMesh, key, label, modName, dim, config.woodSpecies);
+            pivotGroup.add(dtMesh);
+
+            const dtSocket = new THREE.Mesh(
+              new THREE.ExtrudeGeometry(dtShape, { depth: 0.004, bevelEnabled: false }),
+              mortiseMat
+            );
+            dtSocket.position.set(railCenterX, railY, zSign > 0 ? legCrossL / 2 : -legCrossL / 2 - 0.004);
+            this.registerExplode(dtSocket, 0, 0, zSign * 0.12);
+            pivotGroup.add(dtSocket);
+          } else if (railJoint === 'macho_femea') {
+            const tongue = new THREE.Mesh(
+              new THREE.BoxGeometry(railT * 0.42, railH * 0.92, jLen * 0.8),
+              makeWoodMat(woodTexH)
+            );
+            tongue.position.set(railCenterX, railY, zSign * (legCrossL / 2 + jLen * 0.4));
+            this.tagPart(tongue, key, label, modName, dim, config.woodSpecies);
+            pivotGroup.add(tongue);
+
+            const groove = new THREE.Mesh(
+              new THREE.BoxGeometry(railT * 0.46, railH * 0.96, 0.004),
+              mortiseMat
+            );
+            groove.position.set(railCenterX, railY, legFaceZ);
+            this.registerExplode(groove, 0, 0, zSign * 0.12);
+            pivotGroup.add(groove);
+          } else {
+            // meia_madeira: cava de topo nos sarrafos
+            const lap = new THREE.Mesh(
+              new THREE.BoxGeometry(railT, railH * 0.5, jLen * 0.8),
+              makeWoodMat(woodTexH)
+            );
+            lap.position.set(railCenterX, railY - railH * 0.25, zSign * (legCrossL / 2 + jLen * 0.4));
+            this.tagPart(lap, key, label, modName, dim, config.woodSpecies);
+            pivotGroup.add(lap);
+
+            const seat = new THREE.Mesh(
+              new THREE.BoxGeometry(railT + 0.002, railH * 0.52, 0.004),
+              mortiseMat
+            );
+            seat.position.set(railCenterX, railY - railH * 0.24, legFaceZ);
+            this.registerExplode(seat, 0, 0, zSign * 0.12);
+            pivotGroup.add(seat);
+          }
+        }
+      };
+
+      // Encaixe permanente apenas no sarrafo inferior da base (o sarrafo da prateleira usa barrotes reguláveis)
+      addJointAtRailEnd(
+        topSarrafoY,
+        topRailKey,
+        `Sarrafo Inferior Interno (${side === 'left' ? 'Esq.' : 'Dir.'})`,
+        `${topRailCutLengthMm} × ${dims.railH} × ${dims.railT} mm (vão ${Math.round(dims.legCrossRailLength)} + 2×${railJointPerEndMm})`
+      );
     };
 
     buildLegFrame(this.leftLegPivot, 'left');
@@ -1735,6 +2053,23 @@ export class WorkbenchSceneManager {
           tail.position.set(xSign * (notchCenterX + notchXWidth / 2 + outerLen / 2), -strH / 4, 0);
           this.tagPart(tail, 'stretcher_long', strLabel, 'Travessas de Travamento', strDimLabel, config.woodSpecies);
           barGroup.add(tail);
+        }
+      }
+
+      if (config.includeLowerShelf) {
+        const strHoleMat = new THREE.MeshStandardMaterial({
+          color: 0x0f172a,
+          roughness: 0.9,
+          metalness: 0.1
+        });
+        const wingBoltX = (dims.lowerShelfLength / 1000) * 0.28;
+        for (const bx of [-wingBoltX, wingBoltX]) {
+          const strHole = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.0045, 0.0045, strH + 0.002, 12),
+            strHoleMat
+          );
+          strHole.position.set(bx, 0, 0);
+          barGroup.add(strHole);
         }
       }
 
@@ -1892,86 +2227,216 @@ export class WorkbenchSceneManager {
           'Prateleira Inferior Encaixável',
           `${dims.lowerShelfLength} × ${dims.lowerShelfDepth} × ${config.shelfThicknessMm} mm`
         );
+      }
 
-        // 4 Tacos de encaixe na mesma bitola das travessas de travamento (strT × strH)
-        const cleatT = strT;
-        const cleatH = strH;
-        const cleatY = shelfT / 2 + cleatH / 2;
-        if (cleatDir === 'transversal') {
-          const cleatX = Math.max(0.05, shelfL / 2 - cleatT / 2);
-          let pieceLen: number;
-          let pieceZ: number;
-          if (strCount === 2) {
-            const outerAvail = legCrossL / 2 - (strPairZ + strT / 2) - 0.008;
-            if (outerAvail >= 0.06) {
-              pieceLen = Math.min(0.12, outerAvail);
-              pieceZ = strPairZ + strT / 2 + pieceLen / 2 + 0.004;
-            } else {
-              pieceLen = Math.max(0.06, Math.min(0.12, strPairZ - strT / 2 - 0.008));
-              pieceZ = Math.max(pieceLen / 2 + 0.004, strPairZ - strT / 2 - pieceLen / 2 - 0.004);
-            }
-          } else {
-            pieceLen = Math.max(0.06, Math.min(0.12, (legCrossL - strT) / 2 - 0.01));
-            pieceZ = strT / 2 + pieceLen / 2 + 0.004;
-          }
-          for (const xSign of [-1, 1]) {
-            for (const zSign of [-1, 1]) {
-              const cleat = new THREE.Mesh(
-                new THREE.BoxGeometry(cleatT, cleatH, pieceLen),
-                makeWoodMat(woodTexH)
-              );
-              cleat.position.set(xSign * cleatX, cleatY, zSign * pieceZ);
-              this.tagPart(
-                cleat,
-                'lower_shelf_cleat',
-                'Taco de Encaixe (Transversal)',
-                'Prateleira Inferior',
-                `${Math.round(pieceLen * 1000)} × ${dims.strH} × ${dims.strT} mm`,
-                config.woodSpecies
-              );
-              this.lowerShelfGroup.add(cleat);
-              upperCleatHoles.push({
-                x0: xSign * cleatX - cleatT / 2 - 0.003,
-                x1: xSign * cleatX + cleatT / 2 + 0.003,
-                z0: zSign * pieceZ - pieceLen / 2 - 0.003,
-                z1: zSign * pieceZ + pieceLen / 2 + 0.003
-              });
-            }
-          }
-        } else {
-          const cleatZ =
-            strCount === 2
-              ? strPairZ - strT / 2 - cleatT / 2 - 0.002
-              : strT / 2 + cleatT / 2 + 0.002;
-          const longCleatL = Math.max(0.1, 2 * (hingeAbsX + legW / 2 - railT / 2) - 0.004);
-          const pieceLen = Math.min(0.12, longCleatL * 0.35);
-          const pieceX = longCleatL / 2 - pieceLen / 2;
-          for (const xSign of [-1, 1]) {
-            for (const zSign of [-1, 1]) {
-              const cleat = new THREE.Mesh(
-                new THREE.BoxGeometry(pieceLen, cleatH, cleatT),
-                makeWoodMat(woodTexH)
-              );
-              cleat.position.set(xSign * pieceX, cleatY, zSign * cleatZ);
-              this.tagPart(
-                cleat,
-                'lower_shelf_cleat',
-                'Taco de Encaixe (Quina / Longitudinal)',
-                'Prateleira Inferior',
-                `${Math.round(pieceLen * 1000)} × ${dims.strH} × ${dims.strT} mm`,
-                config.woodSpecies
-              );
-              this.lowerShelfGroup.add(cleat);
-              upperCleatHoles.push({
-                x0: xSign * pieceX - pieceLen / 2 - 0.003,
-                x1: xSign * pieceX + pieceLen / 2 + 0.003,
-                z0: zSign * cleatZ - cleatT / 2 - 0.003,
-                z1: zSign * cleatZ + cleatT / 2 + 0.003
-              });
-            }
+      // 4 Furos Ø 8 mm + Parafusos com Porca Borboleta para prender a prateleira nos 2 barrotes (ou barra central)
+      const wingnutMat = new THREE.MeshStandardMaterial({
+        color: 0xd4dbe4,
+        metalness: 0.85,
+        roughness: 0.25
+      });
+      const boltHoleMat = new THREE.MeshStandardMaterial({
+        color: 0x0f172a,
+        roughness: 0.9,
+        metalness: 0.1
+      });
+      const wingBoltX = shelfL * 0.28;
+      const wingBoltZs = strCount === 2 ? [-strPairZ, strPairZ] : [0];
+      for (const bx of [-wingBoltX, wingBoltX]) {
+        for (const bz of wingBoltZs) {
+          const hole = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.0045, 0.0045, shelfT + 0.001, 12),
+            boltHoleMat
+          );
+          hole.position.set(bx, 0, bz);
+          this.lowerShelfGroup.add(hole);
+
+          // Parafuso atravessa a prateleira e o barrote (cabeça hexagonal em baixo + porca borboleta em cima)
+          const studLen = shelfT + strH + 0.014;
+          const stud = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.004, 0.004, studLen, 10),
+            wingnutMat
+          );
+          stud.position.set(bx, strH / 2 - 0.001, bz);
+          this.tagHardware(stud, 'hw_shelf_wingnuts');
+          this.lowerShelfGroup.add(stud);
+
+          // Arruela + cabeça hexagonal em baixo (sob o barrote, local +Y)
+          const botWasher = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.009, 0.009, 0.002, 14),
+            wingnutMat
+          );
+          botWasher.position.set(bx, shelfT / 2 + strH + 0.001, bz);
+          this.tagHardware(botWasher, 'hw_shelf_wingnuts');
+          this.lowerShelfGroup.add(botWasher);
+
+          const hexHead = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.007, 0.007, 0.006, 6),
+            wingnutMat
+          );
+          hexHead.position.set(bx, shelfT / 2 + strH + 0.005, bz);
+          this.tagHardware(hexHead, 'hw_shelf_wingnuts');
+          this.lowerShelfGroup.add(hexHead);
+
+          // Arruela + porca borboleta em cima (sobre a prateleira aberta, local -Y)
+          const topWasher = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.009, 0.009, 0.002, 14),
+            wingnutMat
+          );
+          topWasher.position.set(bx, -shelfT / 2 - 0.001, bz);
+          this.tagHardware(topWasher, 'hw_shelf_wingnuts');
+          this.lowerShelfGroup.add(topWasher);
+
+          const nutBody = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.007, 0.007, 0.008, 12),
+            wingnutMat
+          );
+          nutBody.position.set(bx, -shelfT / 2 - 0.006, bz);
+          this.tagHardware(nutBody, 'hw_shelf_wingnuts');
+          this.lowerShelfGroup.add(nutBody);
+
+          const wingBar = new THREE.Mesh(
+            new THREE.BoxGeometry(0.028, 0.009, 0.004),
+            wingnutMat
+          );
+          wingBar.position.set(bx, -shelfT / 2 - 0.01, bz);
+          this.tagHardware(wingBar, 'hw_shelf_wingnuts');
+          this.lowerShelfGroup.add(wingBar);
+        }
+      }
+      // 4 Furos Ø 8 mm + Parafusos c/ Cabeça Hexagonal em baixo e Porca Borboleta em cima p/ fixar a Serra Bosch GTS 254
+      if (hasSawCutout) {
+        for (const sx of [-1, 1]) {
+          for (const sz of [-1, 1]) {
+            const gx = sawCenterX + sx * 0.225;
+            const gzWorld = sawCenterZ - 0.01 + sz * 0.215;
+            // lowerShelfGroup gira 180° em X quando aberto: local Z = -world Z, local -Y = cima
+            const gz = -gzWorld;
+
+            const sHole = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.0045, 0.0045, shelfT + 0.001, 12),
+              boltHoleMat
+            );
+            sHole.position.set(gx, 0, gz);
+            this.lowerShelfGroup.add(sHole);
+
+            const sStudLen = shelfT + 0.036;
+            const sStud = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.004, 0.004, sStudLen, 10),
+              wingnutMat
+            );
+            sStud.position.set(gx, -0.012, gz);
+            this.tagHardware(sStud, 'hw_saw_bolts');
+            this.lowerShelfGroup.add(sStud);
+
+            const sBotWasher = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.009, 0.009, 0.002, 14),
+              wingnutMat
+            );
+            sBotWasher.position.set(gx, shelfT / 2 + 0.001, gz);
+            this.tagHardware(sBotWasher, 'hw_saw_bolts');
+            this.lowerShelfGroup.add(sBotWasher);
+
+            const sHexHead = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.007, 0.007, 0.006, 6),
+              wingnutMat
+            );
+            sHexHead.position.set(gx, shelfT / 2 + 0.005, gz);
+            this.tagHardware(sHexHead, 'hw_saw_bolts');
+            this.lowerShelfGroup.add(sHexHead);
+
+            const sTopWasher = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.009, 0.009, 0.002, 14),
+              wingnutMat
+            );
+            sTopWasher.position.set(gx, -shelfT / 2 - 0.024, gz);
+            this.tagHardware(sTopWasher, 'hw_saw_bolts');
+            this.lowerShelfGroup.add(sTopWasher);
+
+            const sNutBody = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.007, 0.007, 0.008, 12),
+              wingnutMat
+            );
+            sNutBody.position.set(gx, -shelfT / 2 - 0.029, gz);
+            this.tagHardware(sNutBody, 'hw_saw_bolts');
+            this.lowerShelfGroup.add(sNutBody);
+
+            const sWingBar = new THREE.Mesh(
+              new THREE.BoxGeometry(0.028, 0.009, 0.004),
+              wingnutMat
+            );
+            sWingBar.position.set(gx, -shelfT / 2 - 0.033, gz);
+            this.tagHardware(sWingBar, 'hw_saw_bolts');
+            this.lowerShelfGroup.add(sWingBar);
           }
         }
       }
+
+      // 4 Furos Ø 8 mm + Parafusos com Porca Borboleta para prender a 2ª prateleira da base nos 2 sarrafos inferiores
+      if (hasBottomShelf) {
+        const bWingX = dims.innerFrameL / 2000 - legW / 2;
+        const bWingZ = Math.max(0.05, legCrossL - 0.004) * 0.28;
+        for (const bx of [-bWingX, bWingX]) {
+          for (const bz of [-bWingZ, bWingZ]) {
+            const bHole = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.0045, 0.0045, bShelfT + 0.001, 12),
+              boltHoleMat
+            );
+            bHole.position.set(bx, 0, bz);
+            this.bottomShelfGroup.add(bHole);
+
+            const bStudLen = bShelfT + railH + 0.014;
+            const bStud = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.004, 0.004, bStudLen, 10),
+              wingnutMat
+            );
+            bStud.position.set(bx, railH / 2 - 0.001, bz);
+            this.tagHardware(bStud, 'hw_shelf_wingnuts');
+            this.bottomShelfGroup.add(bStud);
+
+            const bBotWasher = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.009, 0.009, 0.002, 14),
+              wingnutMat
+            );
+            bBotWasher.position.set(bx, bShelfT / 2 + railH + 0.001, bz);
+            this.tagHardware(bBotWasher, 'hw_shelf_wingnuts');
+            this.bottomShelfGroup.add(bBotWasher);
+
+            const bHexHead = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.007, 0.007, 0.006, 6),
+              wingnutMat
+            );
+            bHexHead.position.set(bx, bShelfT / 2 + railH + 0.005, bz);
+            this.tagHardware(bHexHead, 'hw_shelf_wingnuts');
+            this.bottomShelfGroup.add(bHexHead);
+
+            const bTopWasher = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.009, 0.009, 0.002, 14),
+              wingnutMat
+            );
+            bTopWasher.position.set(bx, -bShelfT / 2 - 0.001, bz);
+            this.tagHardware(bTopWasher, 'hw_shelf_wingnuts');
+            this.bottomShelfGroup.add(bTopWasher);
+
+            const bNutBody = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.007, 0.007, 0.008, 12),
+              wingnutMat
+            );
+            bNutBody.position.set(bx, -bShelfT / 2 - 0.006, bz);
+            this.tagHardware(bNutBody, 'hw_shelf_wingnuts');
+            this.bottomShelfGroup.add(bNutBody);
+
+            const bWingBar = new THREE.Mesh(
+              new THREE.BoxGeometry(0.028, 0.009, 0.004),
+              wingnutMat
+            );
+            bWingBar.position.set(bx, -bShelfT / 2 - 0.01, bz);
+            this.tagHardware(bWingBar, 'hw_shelf_wingnuts');
+            this.bottomShelfGroup.add(bWingBar);
+          }
+        }
+      }
+
       // 2 Puxadores Classic 10 cm Cromados na face inferior da prateleira (deslocados de z = 0 para não colidir com a travessa central)
       const chromeMat = new THREE.MeshStandardMaterial({
         color: 0xe2e8f0,
@@ -2206,20 +2671,40 @@ export class WorkbenchSceneManager {
     const lipT = backT * 2;
     const backL = dims.backPanelLengthMm / 1000;
     const backH = dims.backPanelHeightMm / 1000;
-    const makeRoundedWallBottom = (w: number, h: number, d: number, radius = 0.025) => {
+    const makeRoundedWallBottom = (
+      w: number,
+      h: number,
+      d: number,
+      radius = 0.025,
+      holes?: Array<{ x: number; z: number; r: number }>
+    ) => {
       const r = Math.min(radius, w * 0.45, h * 0.45);
-      const g = this.createRoundedTopBoxGeometry(w, d, h, { bl: r, br: r });
+      const g = this.createRoundedTopBoxGeometry(w, d, h, { bl: r, br: r }, holes);
       g.rotateX(Math.PI / 2);
       return g;
     };
 
+    const ledgerBoltFracs = [-0.42, -0.25, -0.08, 0.08, 0.25, 0.42];
+    const topPanelBoltFracs = [-0.44, -0.15, 0.15, 0.44];
+    const midPanelBoltFracs = [-0.44, 0, 0.44];
+    const ledgerBoltY = wallY - wallLedgerH / 2;
+    const topPanelBoltY = wallY + D + 0.112 - 0.045;
+    const midPanelBoltY = wallY + D * 0.45;
+    const wallHoleR = 0.006;
+
     if ((config.wallBackMode ?? 'full') === 'strips') {
       const bottomStripH = wallLedgerH + 0.12;
+      const bottomStripCenterY = wallY - wallLedgerH + bottomStripH / 2;
+      const bottomHoles = ledgerBoltFracs.map((f) => ({
+        x: f * wallLedgerL,
+        z: -(ledgerBoltY - bottomStripCenterY),
+        r: wallHoleR
+      }));
       const bottomStrip = new THREE.Mesh(
-        makeRoundedWallBottom(backL, bottomStripH, backT),
+        makeRoundedWallBottom(backL, bottomStripH, backT, 0.025, bottomHoles),
         makeWoodMat(topTex)
       );
-      bottomStrip.position.set(0, wallY - wallLedgerH + bottomStripH / 2, backT / 2);
+      bottomStrip.position.set(0, bottomStripCenterY, backT / 2);
       this.tagPart(
         bottomStrip,
         'wall_ledger_back_bottom',
@@ -2231,11 +2716,17 @@ export class WorkbenchSceneManager {
       this.wallMountGroup.add(bottomStrip);
 
       const topStripH = 0.22;
+      const topStripCenterY = wallY + D + 0.112 - topStripH / 2;
+      const topStripHoles = topPanelBoltFracs.map((f) => ({
+        x: f * backL,
+        z: -(topPanelBoltY - topStripCenterY),
+        r: wallHoleR
+      }));
       const topStrip = new THREE.Mesh(
-        new THREE.BoxGeometry(backL, topStripH, backT),
+        makeRoundedWallBottom(backL, topStripH, backT, 0.001, topStripHoles),
         makeWoodMat(topTex)
       );
-      topStrip.position.set(0, wallY + D + 0.112 - topStripH / 2, backT / 2);
+      topStrip.position.set(0, topStripCenterY, backT / 2);
       this.tagPart(
         topStrip,
         'wall_ledger_back_top',
@@ -2246,11 +2737,17 @@ export class WorkbenchSceneManager {
       );
       this.wallMountGroup.add(topStrip);
     } else {
+      const backCenterY = wallY - wallLedgerH + backH / 2;
+      const backHoles = [
+        ...topPanelBoltFracs.map((f) => ({ x: f * backL, z: -(topPanelBoltY - backCenterY), r: wallHoleR })),
+        ...midPanelBoltFracs.map((f) => ({ x: f * backL, z: -(midPanelBoltY - backCenterY), r: wallHoleR })),
+        ...ledgerBoltFracs.map((f) => ({ x: f * wallLedgerL, z: -(ledgerBoltY - backCenterY), r: wallHoleR }))
+      ];
       const backPanel = new THREE.Mesh(
-        makeRoundedWallBottom(backL, backH, backT),
+        makeRoundedWallBottom(backL, backH, backT, 0.025, backHoles),
         makeWoodMat(topTex)
       );
-      backPanel.position.set(0, wallY - wallLedgerH + backH / 2, backT / 2);
+      backPanel.position.set(0, backCenterY, backT / 2);
       this.tagPart(
         backPanel,
         'wall_ledger_back',
@@ -2262,8 +2759,13 @@ export class WorkbenchSceneManager {
       this.wallMountGroup.add(backPanel);
     }
 
+    const ledgerHoles = ledgerBoltFracs.map((f) => ({
+      x: f * wallLedgerL,
+      z: 0,
+      r: wallHoleR
+    }));
     const ledgerMesh = new THREE.Mesh(
-      makeRoundedWallBottom(wallLedgerL, wallLedgerH, wallLedgerT),
+      makeRoundedWallBottom(wallLedgerL, wallLedgerH, wallLedgerT, 0.025, ledgerHoles),
       makeWoodMat(woodTexH)
     );
     ledgerMesh.position.set(0, wallY - wallLedgerH / 2, backT + wallLedgerT / 2);
@@ -2275,18 +2777,25 @@ export class WorkbenchSceneManager {
       `${dims.wallLedgerLength} × ${dims.wallLedgerH} × ${dims.wallLedgerT} mm`,
       config.woodSpecies
     );
+    this.registerExplode(ledgerMesh, 0, 0, 0.1);
     this.wallMountGroup.add(ledgerMesh);
 
     const lipH = wallLedgerH + lipAboveWallY;
+    const lipCenterY = wallY - wallLedgerH / 2 + lipAboveWallY / 2;
+    const lipHoles = ledgerBoltFracs.map((f) => ({
+      x: f * wallLedgerL,
+      z: -(ledgerBoltY - lipCenterY),
+      r: wallHoleR
+    }));
     const lipDimLabel = `${dims.wallLedgerLength} × ${dims.wallLedgerH + config.overhangMm} × ${dims.backPanelThicknessMm} mm (×2 = ${dims.backPanelThicknessMm * 2} mm)`;
     for (let li = 0; li < 2; li++) {
       const lipLayer = new THREE.Mesh(
-        makeRoundedWallBottom(wallLedgerL, lipH, backT),
+        makeRoundedWallBottom(wallLedgerL, lipH, backT, 0.025, lipHoles),
         makeWoodMat(topTex)
       );
       lipLayer.position.set(
         0,
-        wallY - wallLedgerH / 2 + lipAboveWallY / 2,
+        lipCenterY,
         backT + wallLedgerT + backT / 2 + li * backT
       );
       this.tagPart(
@@ -2297,45 +2806,73 @@ export class WorkbenchSceneManager {
         lipDimLabel,
         config.topMaterial
       );
+      this.registerExplode(lipLayer, 0, 0, 0.18 + li * 0.08);
       this.wallMountGroup.add(lipLayer);
     }
 
-    // Parafusos sextavados 10×100 mm + arruela na fixação na parede (barrote + painel/faixas + calços)
-    const addWallHexBolt = (bx: number, by: number, bzFront: number, radius = 0.0085) => {
+    // Parafusos sextavados 10×100 mm + arruela + escariado + haste roscada na fixação na parede
+    const wallChamferMat = new THREE.MeshStandardMaterial({
+      color: 0x3b2818,
+      roughness: 0.9,
+      metalness: 0.05,
+      side: THREE.DoubleSide
+    });
+    const addWallHexBolt = (bx: number, by: number, bzFront: number, radius = 0.0085, expZ = 0) => {
+      // Escariado cônico na boca do furo
+      const chamfer = new THREE.Mesh(
+        new THREE.CylinderGeometry(radius * 1.45, 0.0055, 0.005, 16, 1, true),
+        wallChamferMat
+      );
+      chamfer.rotation.x = Math.PI / 2;
+      chamfer.position.set(bx, by, bzFront - 0.0025);
+      if (expZ) this.registerExplode(chamfer, 0, 0, expZ);
+      this.wallMountGroup.add(chamfer);
+
+      // Haste roscada entrando na madeira e alvenaria
+      const boltShaftLen = 0.095;
+      const shaft = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.0048, 0.0048, boltShaftLen, 12),
+        hingeSteelMat
+      );
+      shaft.rotation.x = Math.PI / 2;
+      shaft.position.set(bx, by, bzFront - boltShaftLen / 2);
+      this.tagHardware(shaft, 'hw_wall_anchors');
+      if (expZ) this.registerExplode(shaft, 0, 0, expZ);
+      this.wallMountGroup.add(shaft);
+
       const washer = new THREE.Mesh(
         new THREE.CylinderGeometry(radius * 1.45, radius * 1.45, 0.0025, 16),
         hingeSteelMat
       );
       washer.rotation.x = Math.PI / 2;
-      washer.position.set(bx, by, bzFront + 0.00125);
+      washer.position.set(bx, by, bzFront - 0.001);
       this.tagHardware(washer, 'hw_wall_anchors');
+      if (expZ) this.registerExplode(washer, 0, 0, expZ);
       this.wallMountGroup.add(washer);
 
       const hexHead = new THREE.Mesh(
-        new THREE.CylinderGeometry(radius, radius, 0.007, 6),
+        new THREE.CylinderGeometry(radius, radius, 0.0065, 6),
         metalDarkMat
       );
       hexHead.rotation.x = Math.PI / 2;
-      hexHead.position.set(bx, by, bzFront + 0.006);
+      hexHead.position.set(bx, by, bzFront + 0.003);
       this.tagHardware(hexHead, 'hw_wall_anchors');
+      if (expZ) this.registerExplode(hexHead, 0, 0, expZ);
       this.wallMountGroup.add(hexHead);
     };
 
     // 6 chumbadores/parafusos ao longo do barrote de apoio inferior (atravessando o batente frontal)
     const lipFrontZ = backT + wallLedgerT + lipT;
-    const ledgerBoltY = wallY - wallLedgerH / 2;
-    for (const frac of [-0.42, -0.25, -0.08, 0.08, 0.25, 0.42]) {
-      addWallHexBolt(frac * wallLedgerL, ledgerBoltY, lipFrontZ, 0.0085);
+    for (const frac of ledgerBoltFracs) {
+      addWallHexBolt(frac * wallLedgerL, ledgerBoltY, lipFrontZ, 0.0085, 0.26);
     }
 
     // Parafusos de fixação do painel traseiro / faixa superior na alvenaria
-    const topPanelBoltY = wallY + D + 0.112 - 0.045;
-    for (const frac of [-0.44, -0.15, 0.15, 0.44]) {
+    for (const frac of topPanelBoltFracs) {
       addWallHexBolt(frac * backL, topPanelBoltY, backT, 0.0065);
     }
     if ((config.wallBackMode ?? 'full') === 'full') {
-      const midPanelBoltY = wallY + D * 0.45;
-      for (const frac of [-0.44, 0, 0.44]) {
+      for (const frac of midPanelBoltFracs) {
         addWallHexBolt(frac * backL, midPanelBoltY, backT, 0.0065);
       }
     }
@@ -2367,6 +2904,7 @@ export class WorkbenchSceneManager {
         `110 × ${dims.railH} × ${dims.railT} mm`,
         config.woodSpecies
       );
+      this.registerExplode(block, 0, 0.08, 0.1);
       this.wallMountGroup.add(block);
 
       // Base fixa do Trinco Ferrolho na face frontal do calço (apontando para baixo)
@@ -2374,6 +2912,7 @@ export class WorkbenchSceneManager {
       const plate = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.095, 0.003), latchPlateMat);
       plate.position.set(lx, foldedTopEdgeY + 0.057, latchZ);
       this.tagHardware(plate, 'hw_latches');
+      this.registerExplode(plate, 0, 0.08, 0.14);
       this.wallMountGroup.add(plate);
 
       // Guia cilíndrica fixa do ferrolho
@@ -2383,6 +2922,7 @@ export class WorkbenchSceneManager {
       );
       sleeve.position.set(lx, foldedTopEdgeY + 0.038, latchZ + 0.0055);
       this.tagHardware(sleeve, 'hw_latches');
+      this.registerExplode(sleeve, 0, 0.08, 0.14);
       this.wallMountGroup.add(sleeve);
 
       // Pino ferrolho móvel longo: entra 25 mm dentro do furo da longarina e sobe ao abrir
@@ -2392,6 +2932,7 @@ export class WorkbenchSceneManager {
       const boltBaseY = tipClosedY + boltLen / 2;
       boltGroup.position.set(lx, boltBaseY, latchZ + 0.0055);
       boltGroup.userData.baseY = boltBaseY;
+      boltGroup.userData.baseZ = latchZ + 0.0055;
       boltGroup.userData.liftDistance = ovM + 0.035;
 
       const boltRod = new THREE.Mesh(
@@ -2757,14 +3298,28 @@ export class WorkbenchSceneManager {
     this.centralStretcherMesh.visible = this.groupVisibility.stretchers;
     this.wallMountGroup.visible = this.groupVisibility.wallMount;
 
-    // 6. Vista Explodida (desloca módulos suavemente para inspeção de encaixes)
+    // 6. Vista Explodida (desloca todos os módulos e peças internas para inspeção completa de encaixes)
     const exp = this.exploded ? 1 : 0;
+    for (const item of this.explodedItems) {
+      item.obj.position.copy(item.basePos).addScaledVector(item.offset, exp);
+    }
     const hingeAbsX = (dims.frameL / 2 - dims.apronT - dims.legW) / 1000;
-    this.topGroup.position.y = exp * 0.18;
-    this.leftLegPivot.position.x = -hingeAbsX - exp * 0.16;
-    this.rightLegPivot.position.x = +hingeAbsX + exp * 0.16;
+    this.topGroup.position.y = exp * 0.28;
+    this.leftLegPivot.position.x = -hingeAbsX - exp * 0.22;
+    this.rightLegPivot.position.x = +hingeAbsX + exp * 0.22;
+    for (const lever of this.latchLevers) {
+      const baseZ = typeof lever.userData.baseZ === 'number' ? lever.userData.baseZ : lever.position.z;
+      lever.position.z = baseZ + exp * 0.14;
+      if (exp > 0) lever.position.y += 0.08;
+    }
     if (exp > 0) {
       this.centralStretcherMesh.position.y += 0.14;
+      this.lowerShelfGroup.position.y += 0.1;
+      this.lowerShelfGroup.position.z += 0.16;
+      this.bottomShelfGroup.position.y -= 0.08;
+      this.bottomShelfGroup.position.z += 0.22;
+      if (config.includeTableSaw) this.tableSawGroup.position.y += 0.34;
+      if (config.includeRouterTable) this.routerGroup.position.y += 0.3;
     }
   }
 
@@ -2932,6 +3487,7 @@ export class WorkbenchSceneManager {
         dimensions: hit.userData.dimensions,
         material: hit.userData.material,
         weightLabel: hit.userData.weightLabel,
+        machiningNote: hit.userData.machiningNote,
         screenX: e.clientX,
         screenY: e.clientY
       });

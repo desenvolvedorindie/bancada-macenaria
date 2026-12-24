@@ -82,23 +82,20 @@ export const ToolsWorkspace: React.FC = () => {
         usedIn: 'Acabamento e quebra de quinas vivas antes da seladora/verniz',
         required: true
       },
-      ...(cfg.includeTTrack || cfg.includeRouterTable
-        ? [
-            {
-              id: 'tool_router',
-              name: 'Tupia Laminadora ou de Coluna',
-              category: 'Elétricas' as const,
-              spec: 'Pinça 6 mm / 8 mm com guia paralela',
-              usedIn: [
-                cfg.includeTTrack ? 'Canaletas T-Track (19 × 9,5 mm)' : '',
-                cfg.includeRouterTable ? 'Rebaixo de 5 mm da placa RT0700CX3' : ''
-              ]
-                .filter(Boolean)
-                .join(' + '),
-              required: true
-            }
-          ]
-        : []),
+      {
+        id: 'tool_router',
+        name: 'Tupia Laminadora ou de Coluna',
+        category: 'Elétricas',
+        spec: 'Pinça 6 mm / 8 mm com guia paralela',
+        usedIn: [
+          'Arredondamento de bordas e quinas (fresa roundover)',
+          cfg.includeTTrack ? 'Canaletas T-Track (19 × 9,5 mm)' : '',
+          cfg.includeRouterTable ? 'Rebaixo de 5 mm da placa RT0700CX3' : ''
+        ]
+          .filter(Boolean)
+          .join(' + '),
+        required: true
+      },
       ...(cfg.includeTableSaw || cfg.includeRouterTable || cfg.includeBottomShelf
         ? [
             {
@@ -171,6 +168,14 @@ export const ToolsWorkspace: React.FC = () => {
             }
           ]
         : []),
+      {
+        id: 'tool_router_roundover',
+        name: 'Fresa de Arredondamento (Roundover) c/ Rolamento (R3 ou R6 mm)',
+        category: 'Brocas & Gabaritos',
+        spec: 'Haste 6 mm ou 1/4" com rolamento guia',
+        usedIn: 'Quebra e arredondamento confortável das bordas do tampo, prateleiras, batente e pernas',
+        required: true
+      },
       ...(cfg.includeTTrack
         ? [
             {

@@ -8,6 +8,13 @@ export type SheetMaterial =
 
 export type CasterSizeId = '2in' | '3in' | '4in' | '5in';
 
+export type RailJointType =
+  | 'meia_madeira'
+  | 'mortise_tenon'
+  | 'dovetail'
+  | 'espiga'
+  | 'macho_femea';
+
 export type ViewMode = '3d' | 'cutting' | 'materials' | 'weights' | 'execution' | 'tools';
 
 export type CameraPreset = 'perspective' | 'front' | 'side' | 'top' | 'bottom' | 'wall';
@@ -83,6 +90,7 @@ export interface WorkbenchConfig {
   legSectionId: string;       // ex: '70x70'
   stretcherSectionId: string; // ex: '45x90'
   stretcherCount?: 1 | 2;
+  railJointType?: RailJointType;
 
   // Rodízios e Opcionais
   casterSize: CasterSizeId;

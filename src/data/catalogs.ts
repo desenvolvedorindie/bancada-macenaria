@@ -71,12 +71,15 @@ export const APRON_SECTIONS: LumberSection[] = [
 
 export const LEG_SECTIONS: LumberSection[] = [
   { id: '50x50', label: 'Caibro 50×50 mm', widthMm: 50, heightMm: 50, isSquare: true, defaultPricePerMeterBRL: 12.0 },
+  { id: '60x60', label: 'Caibro 60×60 mm (6×6 cm)', widthMm: 60, heightMm: 60, isSquare: true, defaultPricePerMeterBRL: 17.0 },
   { id: '70x70', label: 'Caibro 70×70 mm', widthMm: 70, heightMm: 70, isSquare: true, defaultPricePerMeterBRL: 22.0 },
   { id: '90x90', label: 'Pilar 90×90 mm (4×4")', widthMm: 90, heightMm: 90, isSquare: true, defaultPricePerMeterBRL: 34.0 }
 ];
 
 export const STRETCHER_SECTIONS: LumberSection[] = [
   { id: '30x70', label: 'Sarrafo 30×70 mm', widthMm: 30, heightMm: 70, defaultPricePerMeterBRL: 10.5 },
+  { id: '50x50', label: 'Caibro 50×50 mm', widthMm: 50, heightMm: 50, isSquare: true, defaultPricePerMeterBRL: 12.0 },
+  { id: '60x60', label: 'Caibro 60×60 mm (6×6 cm)', widthMm: 60, heightMm: 60, isSquare: true, defaultPricePerMeterBRL: 17.0 },
   { id: '40x80', label: 'Caibro 40×80 mm', widthMm: 40, heightMm: 80, defaultPricePerMeterBRL: 13.5 },
   { id: '45x90', label: 'Caibro 45×90 mm (2×4")', widthMm: 45, heightMm: 90, defaultPricePerMeterBRL: 16.5 },
   { id: '50x100', label: 'Vigote 50×100 mm', widthMm: 50, heightMm: 100, defaultPricePerMeterBRL: 21.0 }

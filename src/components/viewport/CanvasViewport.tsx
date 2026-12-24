@@ -373,6 +373,11 @@ export const CanvasViewport: React.FC = () => {
               Peso: {hovered.weightLabel}
             </div>
           )}
+          {hovered.machiningNote && (
+            <div style={{ fontSize: 10.5, color: '#fb923c', marginTop: 3, maxWidth: 260, lineHeight: 1.3 }}>
+              {hovered.machiningNote}
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -11,7 +11,13 @@ import {
   WORKBENCH_PRESETS
 } from '../../data/catalogs';
 import { useWorkbench } from '../../context/WorkbenchContext';
-import { CasterSizeId, SheetMaterial, SheetStandardId, WoodSpecies } from '../../types/workbench';
+import {
+  CasterSizeId,
+  RailJointType,
+  SheetMaterial,
+  SheetStandardId,
+  WoodSpecies
+} from '../../types/workbench';
 
 interface SliderFieldProps {
   label: string;
@@ -563,6 +569,23 @@ export const ConfigSidebar: React.FC<{ visible: boolean }> = ({ visible }) => {
             const gapToTableTop = Math.round(cfg.workingHeightMm - shelfTopFromFloor);
             return (
               <>
+                <div className="field-row">
+                  <label className="field-label">Tipo de Encaixe dos Sarrafos / Travessas</label>
+                  <select
+                    className="select"
+                    value={cfg.railJointType ?? 'meia_madeira'}
+                    onChange={(e) =>
+                      updateConfig({ railJointType: e.target.value as RailJointType })
+                    }
+                  >
+                    <option value="meia_madeira">Meia-Madeira (Cava)</option>
+                    <option value="mortise_tenon">Encaixes Mortise e Tenon</option>
+                    <option value="dovetail">Encaixe de Dovetail</option>
+                    <option value="espiga">Encaixes de Espiga</option>
+                    <option value="macho_femea">Encaixe Macho e Fêmea</option>
+                  </select>
+                </div>
+
                 <SliderField
                   label="Altura das Travessas / Prateleira (do piso)"
                   value={Math.min(cfg.stretcherHeightFromFloorMm, maxStretcherH)}
