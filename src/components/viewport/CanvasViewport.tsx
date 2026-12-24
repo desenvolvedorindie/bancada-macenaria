@@ -20,11 +20,12 @@ function buildAnimStages(cfg: {
   includeBottomShelf?: boolean;
   includeTableSaw?: boolean;
   includeRouterTable?: boolean;
+  includeMiterSaw?: boolean;
   flipCasters?: boolean;
 }): Array<{ label: string; value: number }> {
   const hasShelf = cfg.includeLowerShelf;
   const hasBottom = hasShelf && Boolean(cfg.includeBottomShelf);
-  const hasEquip = Boolean(cfg.includeTableSaw || cfg.includeRouterTable);
+  const hasEquip = Boolean(cfg.includeTableSaw || cfg.includeRouterTable || cfg.includeMiterSaw);
   const hasFlip = Boolean(cfg.flipCasters);
   const scaleEnd = hasFlip ? 0.95 : 1.0;
 

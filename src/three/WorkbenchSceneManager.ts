@@ -9,6 +9,7 @@ import { buildHumanSilhouette } from './humanSilhouette';
 import { WorkbenchRuler } from './ruler/WorkbenchRuler';
 import { buildRouterTableRt0700 } from './routerTableRt0700';
 import { buildBoschGts254 } from './tableSawGts254';
+import { buildBoschMiterSaw254 } from './miterSawGcm254';
 import { createConcreteFloorTexture, createWoodTexture } from './textures';
 import { RulerLiveState } from '../types/ruler';
 
@@ -80,6 +81,7 @@ export class WorkbenchSceneManager {
   private bottomShelfGroup: THREE.Group;
   private tableSawGroup: THREE.Group;
   private routerGroup: THREE.Group;
+  private miterSawGroup: THREE.Group;
   public ruler: WorkbenchRuler;
 
   // Materiais compartilhados
@@ -110,7 +112,8 @@ export class WorkbenchSceneManager {
     lowerShelf: true,
     wallMount: true,
     tableSaw: true,
-    router: true
+    router: true,
+    miterSaw: true
   };
   private isLightTheme = false;
   private selectedPartKey: string | null = null;
@@ -211,6 +214,7 @@ export class WorkbenchSceneManager {
     this.bottomShelfGroup = new THREE.Group();
     this.tableSawGroup = new THREE.Group();
     this.routerGroup = new THREE.Group();
+    this.miterSawGroup = new THREE.Group();
 
     this.benchRoot.add(
       this.topGroup,
@@ -221,7 +225,8 @@ export class WorkbenchSceneManager {
       this.lowerShelfGroup,
       this.bottomShelfGroup,
       this.tableSawGroup,
-      this.routerGroup
+      this.routerGroup,
+      this.miterSawGroup
     );
 
     this.ruler = new WorkbenchRuler({
@@ -558,6 +563,7 @@ export class WorkbenchSceneManager {
     this.clearGroup(this.bottomShelfGroup);
     this.clearGroup(this.tableSawGroup);
     this.clearGroup(this.routerGroup);
+    this.clearGroup(this.miterSawGroup);
 
     const { config, dims } = model;
     const woodSpec = WOOD_SPECIES_CATALOG[config.woodSpecies];
@@ -1156,6 +1162,53 @@ export class WorkbenchSceneManager {
         }
       });
       this.routerGroup.add(routerModel);
+    }
+
+    // 1c-bis. SERRA DE ESQUADRIA TELESCÓPICA BOSCH 254 MM (1800W • 574 × 779 × 645 mm • 17,9 kg)
+    if (config.includeMiterSaw) {
+      const effTopTM = dims.effectiveTopT / 1000;
+      const miterW = 0.54;
+      const miterD = 0.72;
+      const rotDeg = config.miterSawRotationDeg ?? 0;
+      const isRotated90 = rotDeg === 90 || rotDeg === 270;
+      const footW = isRotated90 ? miterD : miterW;
+      const footD = isRotated90 ? miterW : miterD;
+      const maxXTravel = Math.max(0, L - footW - 0.04);
+      const maxZTravel = Math.max(0, D - footD - 0.04);
+      const miterTravelX =
+        config.miterSawOffsetXMm !== undefined
+          ? Math.max(0, Math.min(maxXTravel, config.miterSawOffsetXMm / 1000))
+          : maxXTravel * 0.65;
+      const miterTravelZ =
+        config.miterSawOffsetZMm !== undefined
+          ? Math.max(0, Math.min(maxZTravel, config.miterSawOffsetZMm / 1000))
+          : maxZTravel * 0.5;
+      const miterCenterX = -L / 2 + footW / 2 + 0.02 + miterTravelX;
+      const miterCenterZ = -D / 2 + footD / 2 + 0.02 + miterTravelZ;
+
+      const miterModel = buildBoschMiterSaw254(config.miterSawAngleDeg ?? 0);
+      miterModel.position.set(miterCenterX, effTopTM, miterCenterZ);
+      miterModel.rotation.y = THREE.MathUtils.degToRad(rotDeg);
+      miterModel.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const m = obj as THREE.Mesh;
+          m.castShadow = true;
+          m.receiveShadow = true;
+          if (m.material && !Array.isArray(m.material)) {
+            m.material = m.material.clone();
+          }
+          m.userData = {
+            partKey: 'hw_miter_saw',
+            label: 'Serra de Esquadria Telescópica Bosch 254 mm',
+            module: 'Equipamento na Bancada',
+            dimensions: '574 × 779 × 645 mm • Corte 0°: 90 × 310 mm',
+            material: '1.800 W • Disco 254 mm • 4.800 rpm',
+            weightLabel: '17.9 kg'
+          };
+          this.selectableMeshes.push(m);
+        }
+      });
+      this.miterSawGroup.add(miterModel);
     }
 
     // 1d. MORSA DE BANCADA REMOVÍVEL / ENGATE RÁPIDO (acompanha remoção ao dobrar)
@@ -3306,7 +3359,7 @@ export class WorkbenchSceneManager {
       const frameL = dims.frameL / 1000;
       const targetShelfY = deployedStrY + strH / 2 + shelfT / 2;
 
-      const hasEquip = Boolean(config.includeTableSaw || config.includeRouterTable);
+      const hasEquip = Boolean(config.includeTableSaw || config.includeRouterTable || config.includeMiterSaw);
       const hasFlip = Boolean(config.flipCasters);
       const bottomEnterStart = 0.84;
       const bottomEnterEnd = hasFlip ? 0.88 : 0.90;
@@ -3465,6 +3518,29 @@ export class WorkbenchSceneManager {
       }
     }
 
+    // 5d. Serra de Esquadria Telescópica Bosch 254 mm (apoiada sobre o tampo quando aberta)
+    if (config.includeMiterSaw) {
+      const hasFlip = Boolean(config.flipCasters);
+      const miterStart = config.includeLowerShelf
+        ? hasFlip
+          ? config.includeBottomShelf
+            ? 0.915
+            : 0.90
+          : config.includeBottomShelf
+            ? 0.95
+            : 0.92
+        : 0.84;
+      const miterEnd = hasFlip ? 0.95 : 1.0;
+      const miterSpan = Math.max(0.02, miterEnd - miterStart);
+      if (t < miterStart) {
+        this.miterSawGroup.visible = false;
+      } else {
+        this.miterSawGroup.visible = this.groupVisibility.miterSaw;
+        const u = smoothstep((t - miterStart) / miterSpan);
+        this.miterSawGroup.position.set(0, (1 - u) * 0.24, 0);
+      }
+    }
+
     // Aplica visibilidade manual dos grupos estruturais
     this.topGroup.visible = this.groupVisibility.top;
     this.apronGroup.visible = this.groupVisibility.apron;
@@ -3495,6 +3571,7 @@ export class WorkbenchSceneManager {
       this.bottomShelfGroup.position.z += 0.22;
       if (config.includeTableSaw) this.tableSawGroup.position.y += 0.34;
       if (config.includeRouterTable) this.routerGroup.position.y += 0.3;
+      if (config.includeMiterSaw) this.miterSawGroup.position.y += 0.34;
     }
   }
 

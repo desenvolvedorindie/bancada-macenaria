@@ -113,11 +113,13 @@ export function computeWeightAnalysis(
     'hw_screws_struct',
     'hw_screws_top',
     'hw_caster_bolts',
-    'hw_ttrack'
+    'hw_ttrack',
+    'hw_ttrack_corner'
   ]);
   const removableHardwareIds = new Set([
     'hw_table_saw',
     'hw_router_rt0700',
+    'hw_miter_saw',
     'hw_vise',
     'hw_bench_dogs'
   ]);
@@ -133,7 +135,7 @@ export function computeWeightAnalysis(
       name: hw.name,
       module: isWall
         ? 'Fixação na Parede'
-        : hw.id === 'hw_table_saw' || hw.id === 'hw_router_rt0700'
+        : hw.id === 'hw_table_saw' || hw.id === 'hw_router_rt0700' || hw.id === 'hw_miter_saw'
           ? 'Equipamentos Embutidos'
           : isRemovable
             ? 'Acessórios do Tampo'

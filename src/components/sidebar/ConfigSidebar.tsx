@@ -865,6 +865,82 @@ export const ConfigSidebar: React.FC<{ visible: boolean }> = ({ visible }) => {
           )}
 
           <label className="toggle-row" style={{ marginTop: 6 }}>
+            <span>Inserir Serra de Esquadria Bosch 254 mm</span>
+            <input
+              type="checkbox"
+              checked={Boolean(cfg.includeMiterSaw)}
+              onChange={(e) => updateConfig({ includeMiterSaw: e.target.checked })}
+            />
+          </label>
+
+          {cfg.includeMiterSaw && (
+            <div className="field-row">
+              {(() => {
+                const rotDeg = cfg.miterSawRotationDeg ?? 0;
+                const isRot90 = rotDeg === 90 || rotDeg === 270;
+                const footWMm = isRot90 ? 720 : 540;
+                const footDMm = isRot90 ? 540 : 720;
+                const maxXMm = Math.max(0, Math.floor((cfg.tableLengthMm - footWMm - 40) / 5) * 5);
+                const maxZMm = Math.max(0, Math.floor((cfg.tableDepthMm - footDMm - 40) / 5) * 5);
+                const curXMm =
+                  cfg.miterSawOffsetXMm !== undefined
+                    ? Math.min(cfg.miterSawOffsetXMm, maxXMm)
+                    : Math.round((maxXMm * 0.65) / 5) * 5;
+                const curZMm =
+                  cfg.miterSawOffsetZMm !== undefined
+                    ? Math.min(cfg.miterSawOffsetZMm, maxZMm)
+                    : Math.round((maxZMm * 0.5) / 5) * 5;
+                return (
+                  <>
+                    <SliderField
+                      label="Posição X Esquadria (Esq. → Dir.)"
+                      value={curXMm}
+                      min={0}
+                      max={maxXMm}
+                      step={5}
+                      onChange={(v) => updateConfig({ miterSawOffsetXMm: v })}
+                    />
+                    <SliderField
+                      label="Posição Z Esquadria (Trás → Frente)"
+                      value={curZMm}
+                      min={0}
+                      max={maxZMm}
+                      step={5}
+                      onChange={(v) => updateConfig({ miterSawOffsetZMm: v })}
+                    />
+                    <SliderField
+                      label="Ângulo Meia-Esquadria (-47° / +52°)"
+                      value={cfg.miterSawAngleDeg ?? 0}
+                      min={-47}
+                      max={52}
+                      step={1}
+                      unit="°"
+                      onChange={(v) => updateConfig({ miterSawAngleDeg: v })}
+                    />
+                  </>
+                );
+              })()}
+              <label className="field-label" style={{ marginTop: 4 }}>
+                Orientação na Bancada
+              </label>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4 }}>
+                {([0, 90, 180, 270] as const).map((deg) => (
+                  <button
+                    key={deg}
+                    className={`btn ${(cfg.miterSawRotationDeg ?? 0) === deg ? 'active' : ''}`}
+                    onClick={() => updateConfig({ miterSawRotationDeg: deg })}
+                  >
+                    {deg}°
+                  </button>
+                ))}
+              </div>
+              <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                1.800 W • Disco 254 mm • Corte 0°: 90 × 310 mm • 574 × 779 × 645 mm (17,9 kg)
+              </span>
+            </div>
+          )}
+
+          <label className="toggle-row" style={{ marginTop: 6 }}>
             <span>Trilhos T-Track Fresados Rente ao Tampo</span>
             <input
               type="checkbox"

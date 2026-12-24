@@ -850,6 +850,20 @@ export function computeWorkbenchModel(
           }
         ]
       : []),
+    ...(config.includeMiterSaw
+      ? [
+          {
+            id: 'hw_miter_saw',
+            name: 'Serra de Esquadria Telescópica Bosch 254 mm (1.800 W)',
+            category: 'Equipamentos' as any,
+            spec: '1.800 W • Disco 254 mm (furo 30 mm) • Corte 0°: 90 × 310 mm • Meia-esq. 47°/52° • Bisel 45°/45° • 574 × 779 × 645 mm • 17,9 kg',
+            qty: 1,
+            unit: 'un',
+            unitWeightKg: 17.9,
+            defaultUnitPriceBRL: 2390
+          }
+        ]
+      : []),
     {
       id: 'hw_screws_struct',
       name: 'Parafuso Estrutural Madeira 5,0 × 80 mm (Flangeado)',
@@ -933,8 +947,9 @@ export function computeWorkbenchModel(
 
   const tableSawKg = config.includeTableSaw ? 19.6 : 0;
   const routerKg = config.includeRouterTable ? 2.8 : 0;
+  const miterSawKg = config.includeMiterSaw ? 17.9 : 0;
   const wallMountedKg = round1(topKg + lumberKg + hardwareKg);
-  const totalBenchKg = round1(wallMountedKg + shelfKg + tableSawKg + routerKg);
+  const totalBenchKg = round1(wallMountedKg + shelfKg + tableSawKg + routerKg + miterSawKg);
 
   // --- Validações Geométricas ---
   const validations: BenchValidationIssue[] = [];

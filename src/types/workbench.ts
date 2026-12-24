@@ -120,6 +120,11 @@ export interface WorkbenchConfig {
   includeRouterTable?: boolean;
   routerOffsetXMm?: number;
   routerOffsetZMm?: number;
+  includeMiterSaw?: boolean;
+  miterSawOffsetXMm?: number;
+  miterSawOffsetZMm?: number;
+  miterSawRotationDeg?: 0 | 90 | 180 | 270;
+  miterSawAngleDeg?: number;
 }
 
 export interface BenchPart {
@@ -272,6 +277,7 @@ export type WorkbenchGroupKey =
   | 'lowerShelf'
   | 'wallMount'
   | 'tableSaw'
-  | 'router';
+  | 'router'
+  | 'miterSaw';
 
 export type WorkbenchGroupVisibility = Record<WorkbenchGroupKey, boolean>;

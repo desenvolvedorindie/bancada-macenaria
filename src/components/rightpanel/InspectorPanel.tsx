@@ -227,7 +227,8 @@ export const InspectorPanel: React.FC<{ visible: boolean }> = ({ visible }) => {
               { key: 'lowerShelf', label: 'Prateleira Inferior', show: model.config.includeLowerShelf },
               { key: 'wallMount', label: 'Fixação na Parede', show: true },
               { key: 'tableSaw', label: 'Serra de Bancada', show: model.config.includeTableSaw },
-              { key: 'router', label: 'Tupia Invertida', show: model.config.includeRouterTable }
+              { key: 'router', label: 'Tupia Invertida', show: model.config.includeRouterTable },
+              { key: 'miterSaw', label: 'Serra de Esquadria', show: model.config.includeMiterSaw }
             ] as Array<{ key: WorkbenchGroupKey; label: string; show: boolean }>
           )
             .filter((item) => item.show)

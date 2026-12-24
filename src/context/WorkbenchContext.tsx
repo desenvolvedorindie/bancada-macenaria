@@ -90,7 +90,8 @@ const DEFAULT_GROUP_VISIBILITY: WorkbenchGroupVisibility = {
   lowerShelf: true,
   wallMount: true,
   tableSaw: true,
-  router: true
+  router: true,
+  miterSaw: true
 };
 
 function computeAutoApronHeightMm(cfg: WorkbenchConfig): number {
