@@ -693,6 +693,42 @@ export class WorkbenchSceneManager {
       totalSpanX >= routerPlateW &&
       innerFrameD >= routerPlateD + 0.02;
 
+    // Recorte de rebaixo no tampo para Serra de Esquadria Telescópica Bosch 254 mm (mesa 95 mm rente ao tampo)
+    const miterRotDeg = config.miterSawRotationDeg ?? 0;
+    const miterRotRad = THREE.MathUtils.degToRad(miterRotDeg);
+    const miterIsRot90 = miterRotDeg === 90 || miterRotDeg === 270;
+    const miterCutW = miterIsRot90 ? 0.66 : 0.62;
+    const miterCutD = miterIsRot90 ? 0.62 : 0.66;
+    const hasMiterCutout =
+      Boolean(config.includeMiterSaw) &&
+      L >= miterCutW &&
+      D >= miterCutD;
+    const miterStartX = -L / 2 - 0.26;
+    const maxMiterX = Math.max(0, L / 2 + 0.26 - miterCutW - miterStartX);
+    const miterTravelX =
+      config.miterSawOffsetXMm !== undefined
+        ? Math.max(0, Math.min(maxMiterX, config.miterSawOffsetXMm / 1000))
+        : maxMiterX * 0.62;
+    const mCutCenterX = miterStartX + miterCutW / 2 + miterTravelX;
+    const miterStartZ = -D / 2 - 0.26;
+    const maxMiterZ = Math.max(0, D / 2 + 0.26 - miterCutD - miterStartZ);
+    const miterTravelZ =
+      config.miterSawOffsetZMm !== undefined
+        ? Math.max(0, Math.min(maxMiterZ, config.miterSawOffsetZMm / 1000))
+        : maxMiterZ * 0.45;
+    const mCutCenterZ = miterStartZ + miterCutD / 2 + miterTravelZ;
+    const mCutMinX = mCutCenterX - miterCutW / 2;
+    const mCutMaxX = mCutCenterX + miterCutW / 2;
+    const mCutMinZ = mCutCenterZ - miterCutD / 2;
+    const mCutMaxZ = mCutCenterZ + miterCutD / 2;
+    const miterOpenBack = hasMiterCutout && mCutMinZ <= -D / 2 + 0.015;
+    const miterOpenFront = hasMiterCutout && mCutMaxZ >= D / 2 - 0.015;
+    const miterOpenLeft = hasMiterCutout && mCutMinX <= -L / 2 + 0.015;
+    const miterOpenRight = hasMiterCutout && mCutMaxX >= L / 2 - 0.015;
+    const miterAnyEdgeOpen = miterOpenBack || miterOpenFront || miterOpenLeft || miterOpenRight;
+    const miterCenterX = mCutCenterX - Math.sin(miterRotRad) * 0.1;
+    const miterCenterZ = mCutCenterZ - Math.cos(miterRotRad) * 0.1;
+
     // Pontos dos furos passantes Dog Holes (malha uniforme 100 × 100 mm Ø 19/20 mm)
     const dogHoleR = ((config.dogHoleDiameterMm ?? 20) / 2) / 1000;
     const spacing = 0.1;
@@ -718,75 +754,28 @@ export class WorkbenchSceneManager {
       }
       tTrackMidZ = bestMidZ;
     }
-    const tTrackTransX =
-      countX >= 2
-        ? hasSawCutout && cutCenterX < 0
-          ? -startX - spacing * 0.5
-          : startX + spacing * 0.5
-        : hasSawCutout && cutCenterX < 0
-          ? L / 2 - ovM - apronT - 0.065
-          : -L / 2 + ovM + apronT + 0.065;
+    const transRightX = countX >= 2 ? -startX - spacing * 0.5 : L / 2 - ovM - apronT - 0.065;
+    const transLeftX = -transRightX;
+    const tTrackTransX = transRightX;
     const cornerLen = 0.1; // peça de junção de quina 100 mm (perfil corte duplo 45°)
     const cornerGap = 0.001; // 1 mm de folga visual entre o trilho longo e o conector separado
     const isLShape = tTrackLayout === 'l_shape' && countX >= 2;
-    const transOnRight = tTrackTransX >= 0;
     const tTrackLeftBound = isLShape
-      ? transOnRight
-        ? -tTrackTransX - 0.0095
-        : tTrackTransX + cornerLen + cornerGap
+      ? transLeftX + cornerLen + cornerGap
       : -(Math.max(0.4, L - 2 * (ovM + apronT + 0.06))) / 2;
     const tTrackRightBound = isLShape
-      ? transOnRight
-        ? tTrackTransX - cornerLen - cornerGap
-        : -tTrackTransX + 0.0095
+      ? transRightX - cornerLen - cornerGap
       : (Math.max(0.4, L - 2 * (ovM + apronT + 0.06))) / 2;
     const tTrackLenX = Math.max(0.3, tTrackRightBound - tTrackLeftBound);
     const tTrackCenterX = (tTrackLeftBound + tTrackRightBound) / 2;
     const tTrackFrontZ = countZ >= 2 ? -startZ - spacing * 0.5 : D / 2 - ovM - apronT - 0.065;
-    let frontTrack: { x0: number; x1: number; z: number } | null = null;
-    if (
+    const hasFrontLine =
       config.includeTTrack &&
-      !(tTrackLayout === 'double_long' && Math.abs(tTrackFrontZ - tTrackMidZ) < 0.04)
-    ) {
-      let intervals: Array<[number, number]> = [[tTrackLeftBound, tTrackRightBound]];
-      const subtractObstacle = (obsMin: number, obsMax: number) => {
-        const next: Array<[number, number]> = [];
-        for (const [a, b] of intervals) {
-          if (obsMax <= a || obsMin >= b) {
-            next.push([a, b]);
-          } else {
-            if (obsMin - a >= 0.01) next.push([a, obsMin]);
-            if (b - obsMax >= 0.01) next.push([obsMax, b]);
-          }
-        }
-        intervals = next;
-      };
-      if (hasSawCutout && tTrackFrontZ >= cutMinZ - 0.03) {
-        subtractObstacle(cutMinX - 0.045, cutMaxX + 0.045);
-      }
-      if (hasRouterCutout && tTrackFrontZ >= rMinZ - 0.03 && tTrackFrontZ <= rMaxZ + 0.03) {
-        subtractObstacle(rMinX - 0.035, rMaxX + 0.035);
-      }
-      const best = intervals.reduce<[number, number] | null>(
-        (acc, cur) => (!acc || cur[1] - cur[0] > acc[1] - acc[0] ? cur : acc),
-        null
-      );
-      if (best && best[1] - best[0] >= 0.25) {
-        frontTrack = { x0: best[0], x1: best[1], z: tTrackFrontZ };
-      }
-    }
-    const hasFrontCorner =
-      isLShape &&
-      Boolean(
-        frontTrack &&
-          (transOnRight
-            ? Math.abs(frontTrack.x1 - tTrackRightBound) < 0.005
-            : Math.abs(frontTrack.x0 - tTrackLeftBound) < 0.005)
-      );
+      !(tTrackLayout === 'double_long' && Math.abs(tTrackFrontZ - tTrackMidZ) < 0.04);
     const tTrackTransZ0 = isLShape ? tTrackBackZ + cornerLen + cornerGap : tTrackBackZ + 0.045;
     const tTrackTransZ1 = Math.max(
       tTrackTransZ0 + 0.2,
-      hasFrontCorner
+      hasFrontLine
         ? tTrackFrontZ - cornerLen - cornerGap
         : countZ >= 2
           ? -startZ - 0.02
@@ -821,10 +810,19 @@ export class WorkbenchSceneManager {
           ) {
             continue;
           }
+          if (
+            hasMiterCutout &&
+            hx >= mCutMinX - dogHoleR - 0.015 &&
+            hx <= mCutMaxX + dogHoleR + 0.015 &&
+            hz >= mCutMinZ - dogHoleR - 0.015 &&
+            hz <= mCutMaxZ + dogHoleR + 0.015
+          ) {
+            continue;
+          }
           if (config.includeTTrack) {
             const ttMargin = dogHoleR + 0.02;
-            const totalBackEnd = isLShape ? (transOnRight ? tTrackTransX + 0.015 : tTrackRightBound) : tTrackRightBound;
-            const totalBackStart = isLShape ? (transOnRight ? tTrackLeftBound : tTrackTransX - 0.015) : tTrackLeftBound;
+            const totalBackStart = isLShape ? transLeftX - 0.015 : tTrackLeftBound;
+            const totalBackEnd = isLShape ? transRightX + 0.015 : tTrackRightBound;
             if (Math.abs(hz - tTrackBackZ) < ttMargin && hx >= totalBackStart - ttMargin && hx <= totalBackEnd + ttMargin) {
               continue;
             }
@@ -838,17 +836,17 @@ export class WorkbenchSceneManager {
             }
             if (
               isLShape &&
-              Math.abs(hx - tTrackTransX) < ttMargin &&
+              (Math.abs(hx - transLeftX) < ttMargin || Math.abs(hx - transRightX) < ttMargin) &&
               hz >= tTrackBackZ - ttMargin &&
-              hz <= (hasFrontCorner ? tTrackFrontZ : tTrackTransZ1) + ttMargin
+              hz <= (hasFrontLine ? tTrackFrontZ : tTrackTransZ1) + ttMargin
             ) {
               continue;
             }
             if (
-              frontTrack &&
-              Math.abs(hz - frontTrack.z) < ttMargin &&
-              hx >= (hasFrontCorner && !transOnRight ? tTrackTransX - 0.015 : frontTrack.x0) - ttMargin &&
-              hx <= (hasFrontCorner && transOnRight ? tTrackTransX + 0.015 : frontTrack.x1) + ttMargin
+              hasFrontLine &&
+              Math.abs(hz - tTrackFrontZ) < ttMargin &&
+              hx >= totalBackStart - ttMargin &&
+              hx <= totalBackEnd + ttMargin
             ) {
               continue;
             }
@@ -892,18 +890,54 @@ export class WorkbenchSceneManager {
       const cornerR = Math.min(0.025, L * 0.45, D * 0.45);
       const topShape = new THREE.Shape();
       topShape.moveTo(-L / 2 + cornerR, -D / 2);
+      if (miterOpenBack) {
+        const bx0 = Math.max(-L / 2 + cornerR, mCutMinX);
+        const bx1 = Math.min(L / 2 - cornerR, mCutMaxX);
+        topShape.lineTo(bx0, -D / 2);
+        topShape.lineTo(bx0, mCutMaxZ);
+        topShape.lineTo(bx1, mCutMaxZ);
+        topShape.lineTo(bx1, -D / 2);
+      }
       topShape.lineTo(L / 2 - cornerR, -D / 2);
       topShape.absarc(L / 2 - cornerR, -D / 2 + cornerR, cornerR, -Math.PI / 2, 0, false);
+      if (miterOpenRight) {
+        const rz0 = Math.max(-D / 2 + cornerR, mCutMinZ);
+        const rz1 = Math.min(D / 2 - cornerR, mCutMaxZ);
+        topShape.lineTo(L / 2, rz0);
+        topShape.lineTo(mCutMinX, rz0);
+        topShape.lineTo(mCutMinX, rz1);
+        topShape.lineTo(L / 2, rz1);
+      }
       topShape.lineTo(L / 2, D / 2 - cornerR);
       topShape.absarc(L / 2 - cornerR, D / 2 - cornerR, cornerR, 0, Math.PI / 2, false);
+      const frontNotches: Array<{ minX: number; maxX: number; minZ: number }> = [];
       if (hasSawCutout) {
-        topShape.lineTo(cutMaxX, D / 2);
-        topShape.lineTo(cutMaxX, cutMinZ);
-        topShape.lineTo(cutMinX, cutMinZ);
-        topShape.lineTo(cutMinX, D / 2);
+        frontNotches.push({ minX: cutMinX, maxX: cutMaxX, minZ: cutMinZ });
+      }
+      if (miterOpenFront) {
+        frontNotches.push({
+          minX: Math.max(-L / 2 + cornerR, mCutMinX),
+          maxX: Math.min(L / 2 - cornerR, mCutMaxX),
+          minZ: mCutMinZ
+        });
+      }
+      frontNotches.sort((a, b) => b.maxX - a.maxX);
+      for (const n of frontNotches) {
+        topShape.lineTo(n.maxX, D / 2);
+        topShape.lineTo(n.maxX, n.minZ);
+        topShape.lineTo(n.minX, n.minZ);
+        topShape.lineTo(n.minX, D / 2);
       }
       topShape.lineTo(-L / 2 + cornerR, D / 2);
       topShape.absarc(-L / 2 + cornerR, D / 2 - cornerR, cornerR, Math.PI / 2, Math.PI, false);
+      if (miterOpenLeft) {
+        const lz0 = Math.max(-D / 2 + cornerR, mCutMinZ);
+        const lz1 = Math.min(D / 2 - cornerR, mCutMaxZ);
+        topShape.lineTo(-L / 2, lz1);
+        topShape.lineTo(mCutMaxX, lz1);
+        topShape.lineTo(mCutMaxX, lz0);
+        topShape.lineTo(-L / 2, lz0);
+      }
       topShape.lineTo(-L / 2, -D / 2 + cornerR);
       topShape.absarc(-L / 2 + cornerR, -D / 2 + cornerR, cornerR, Math.PI, Math.PI * 1.5, false);
 
@@ -913,6 +947,9 @@ export class WorkbenchSceneManager {
         } else {
           addRectHole(topShape, rHoleMinX, rHoleMaxX, rHoleMinZ, rHoleMaxZ);
         }
+      }
+      if (hasMiterCutout && !miterAnyEdgeOpen) {
+        addRectHole(topShape, mCutMinX, mCutMaxX, mCutMinZ, mCutMaxZ);
       }
 
       for (const hole of dogHolePoints) {
@@ -1088,28 +1125,104 @@ export class WorkbenchSceneManager {
         this.topGroup.add(slotMesh);
       };
 
-      addTTrackBar(tTrackLenX, tTrackCenterX, tTrackBackZ, false);
-      if (tTrackLayout === 'double_long') {
-        addTTrackBar(tTrackLenX, tTrackCenterX, tTrackMidZ, false);
-      } else {
-        addTTrackBar(tTrackTransLenZ, tTrackTransX, tTrackTransCenterZ, true);
-        if (isLShape) {
-          const horizDirX = transOnRight ? -1 : 1;
-          addCornerPiece(tTrackTransX, tTrackBackZ, horizDirX, 0, horizDirX, 1);
-          addCornerPiece(tTrackTransX, tTrackBackZ, 0, 1, horizDirX, 1);
-          if (hasFrontCorner) {
-            addCornerPiece(tTrackTransX, tTrackFrontZ, horizDirX, 0, horizDirX, -1);
-            addCornerPiece(tTrackTransX, tTrackFrontZ, 0, -1, horizDirX, -1);
+      const subtractRange = (
+        list: Array<[number, number]>,
+        obsMin: number,
+        obsMax: number
+      ): Array<[number, number]> => {
+        const next: Array<[number, number]> = [];
+        for (const [a, b] of list) {
+          if (obsMax <= a || obsMin >= b) {
+            next.push([a, b]);
+          } else {
+            if (obsMin - a >= 0.01) next.push([a, obsMin]);
+            if (b - obsMax >= 0.01) next.push([obsMax, b]);
           }
         }
+        return next;
+      };
+
+      const filterTrackX = (zPos: number, baseIntervals: Array<[number, number]>) => {
+        let res = baseIntervals;
+        if (hasSawCutout && zPos >= cutMinZ - 0.035 && zPos <= cutMaxZ + 0.035) {
+          res = subtractRange(res, cutMinX - 0.045, cutMaxX + 0.045);
+        }
+        if (hasRouterCutout && zPos >= rMinZ - 0.035 && zPos <= rMaxZ + 0.035) {
+          res = subtractRange(res, rMinX - 0.035, rMaxX + 0.035);
+        }
+        if (hasMiterCutout && zPos >= mCutMinZ - 0.035 && zPos <= mCutMaxZ + 0.035) {
+          res = subtractRange(res, mCutMinX - 0.035, mCutMaxX + 0.035);
+        }
+        return res.filter(([a, b]) => b - a >= 0.12);
+      };
+
+      const filterTrackZ = (xPos: number, baseIntervals: Array<[number, number]>) => {
+        let res = baseIntervals;
+        if (hasSawCutout && xPos >= cutMinX - 0.035 && xPos <= cutMaxX + 0.035) {
+          res = subtractRange(res, cutMinZ - 0.045, cutMaxZ + 0.045);
+        }
+        if (hasRouterCutout && xPos >= rMinX - 0.035 && xPos <= rMaxX + 0.035) {
+          res = subtractRange(res, rMinZ - 0.035, rMaxZ + 0.035);
+        }
+        if (hasMiterCutout && xPos >= mCutMinX - 0.035 && xPos <= mCutMaxX + 0.035) {
+          res = subtractRange(res, mCutMinZ - 0.035, mCutMaxZ + 0.035);
+        }
+        return res.filter(([a, b]) => b - a >= 0.12);
+      };
+
+      const backSegs = filterTrackX(tTrackBackZ, [[tTrackLeftBound, tTrackRightBound]]);
+      for (const [x0, x1] of backSegs) {
+        addTTrackBar(x1 - x0, (x0 + x1) / 2, tTrackBackZ, false);
       }
-      if (frontTrack) {
-        addTTrackBar(
-          frontTrack.x1 - frontTrack.x0,
-          (frontTrack.x0 + frontTrack.x1) / 2,
-          frontTrack.z,
-          false
-        );
+
+      const frontSegs = hasFrontLine
+        ? filterTrackX(tTrackFrontZ, [[tTrackLeftBound, tTrackRightBound]])
+        : [];
+      for (const [x0, x1] of frontSegs) {
+        addTTrackBar(x1 - x0, (x0 + x1) / 2, tTrackFrontZ, false);
+      }
+
+      if (tTrackLayout === 'double_long') {
+        const midSegs = filterTrackX(tTrackMidZ, [[tTrackLeftBound, tTrackRightBound]]);
+        for (const [x0, x1] of midSegs) {
+          addTTrackBar(x1 - x0, (x0 + x1) / 2, tTrackMidZ, false);
+        }
+      } else {
+        const endFrontZ = hasFrontLine
+          ? tTrackFrontZ + 0.0095
+          : countZ >= 2
+            ? -startZ - 0.02
+            : D / 2 - ovM - apronT - 0.06;
+        for (const sideX of [transLeftX, transRightX]) {
+          const isRight = sideX > 0;
+          const backTouchesCorner = backSegs.some(([a, b]) =>
+            isRight ? Math.abs(b - tTrackRightBound) < 0.005 : Math.abs(a - tTrackLeftBound) < 0.005
+          );
+          const frontTouchesCorner =
+            hasFrontLine &&
+            frontSegs.some(([a, b]) =>
+              isRight ? Math.abs(b - tTrackRightBound) < 0.005 : Math.abs(a - tTrackLeftBound) < 0.005
+            );
+          const sideZ0 = isLShape && backTouchesCorner ? tTrackBackZ + cornerLen + cornerGap : tTrackBackZ - 0.0095;
+          const sideZ1 = isLShape && frontTouchesCorner ? tTrackFrontZ - cornerLen - cornerGap : endFrontZ;
+          const transSegs = filterTrackZ(sideX, [[sideZ0, sideZ1]]);
+          for (const [z0, z1] of transSegs) {
+            addTTrackBar(z1 - z0, sideX, (z0 + z1) / 2, true);
+          }
+          if (isLShape) {
+            const horizDirX = isRight ? -1 : 1;
+            const transTouchesBack = transSegs.some(([a]) => Math.abs(a - sideZ0) < 0.005);
+            if (backTouchesCorner && transTouchesBack) {
+              addCornerPiece(sideX, tTrackBackZ, horizDirX, 0, horizDirX, 1);
+              addCornerPiece(sideX, tTrackBackZ, 0, 1, horizDirX, 1);
+            }
+            const transTouchesFront = transSegs.some(([, b]) => Math.abs(b - sideZ1) < 0.005);
+            if (frontTouchesCorner && transTouchesFront) {
+              addCornerPiece(sideX, tTrackFrontZ, horizDirX, 0, horizDirX, -1);
+              addCornerPiece(sideX, tTrackFrontZ, 0, -1, horizDirX, -1);
+            }
+          }
+        }
       }
     }
 
@@ -1164,31 +1277,15 @@ export class WorkbenchSceneManager {
       this.routerGroup.add(routerModel);
     }
 
-    // 1c-bis. SERRA DE ESQUADRIA TELESCÓPICA BOSCH 254 MM (1800W • 574 × 779 × 645 mm • 17,9 kg)
+    // 1c-bis. SERRA DE ESQUADRIA TELESCÓPICA BOSCH 254 MM (1800W) REBAIXADA RENTE AO TAMPO + APOIO SOBRE PRATELEIRA INFERIOR
     if (config.includeMiterSaw) {
       const effTopTM = dims.effectiveTopT / 1000;
-      const miterW = 0.54;
-      const miterD = 0.72;
-      const rotDeg = config.miterSawRotationDeg ?? 0;
-      const isRotated90 = rotDeg === 90 || rotDeg === 270;
-      const footW = isRotated90 ? miterD : miterW;
-      const footD = isRotated90 ? miterW : miterD;
-      const maxXTravel = Math.max(0, L - footW - 0.04);
-      const maxZTravel = Math.max(0, D - footD - 0.04);
-      const miterTravelX =
-        config.miterSawOffsetXMm !== undefined
-          ? Math.max(0, Math.min(maxXTravel, config.miterSawOffsetXMm / 1000))
-          : maxXTravel * 0.65;
-      const miterTravelZ =
-        config.miterSawOffsetZMm !== undefined
-          ? Math.max(0, Math.min(maxZTravel, config.miterSawOffsetZMm / 1000))
-          : maxZTravel * 0.5;
-      const miterCenterX = -L / 2 + footW / 2 + 0.02 + miterTravelX;
-      const miterCenterZ = -D / 2 + footD / 2 + 0.02 + miterTravelZ;
+      const miterTableH = 0.095; // altura da mesa da serra (95 mm acima dos pés)
+      const miterBaseY = hasMiterCutout ? effTopTM - miterTableH : effTopTM;
 
       const miterModel = buildBoschMiterSaw254(config.miterSawAngleDeg ?? 0);
-      miterModel.position.set(miterCenterX, effTopTM, miterCenterZ);
-      miterModel.rotation.y = THREE.MathUtils.degToRad(rotDeg);
+      miterModel.position.set(miterCenterX, miterBaseY, miterCenterZ);
+      miterModel.rotation.y = miterRotRad;
       miterModel.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
           const m = obj as THREE.Mesh;
@@ -1200,8 +1297,10 @@ export class WorkbenchSceneManager {
           m.userData = {
             partKey: 'hw_miter_saw',
             label: 'Serra de Esquadria Telescópica Bosch 254 mm',
-            module: 'Equipamento na Bancada',
-            dimensions: '574 × 779 × 645 mm • Corte 0°: 90 × 310 mm',
+            module: 'Equipamento Embutido',
+            dimensions: hasMiterCutout
+              ? '574 × 779 × 645 mm (Rebaixo 620 × 660 mm • Rente ao Tampo)'
+              : '574 × 779 × 645 mm • Corte 0°: 90 × 310 mm',
             material: '1.800 W • Disco 254 mm • 4.800 rpm',
             weightLabel: '17.9 kg'
           };
@@ -1209,6 +1308,241 @@ export class WorkbenchSceneManager {
         }
       });
       this.miterSawGroup.add(miterModel);
+
+      // Apoio / Caixa Elevatória em chapa apoiada sobre a prateleira inferior (sempre limitada dentro do quadro estrutural)
+      if (hasMiterCutout) {
+        const shelfT = config.shelfThicknessMm / 1000;
+        const pedT = shelfT;
+        const rawHalfW = miterIsRot90 ? 0.28 : 0.3;
+        const rawHalfD = miterIsRot90 ? 0.3 : 0.28;
+        const pedCenterX = miterCenterX + Math.sin(miterRotRad) * 0.07;
+        const pedCenterZ = miterCenterZ + Math.cos(miterRotRad) * 0.07;
+        const boundHalfX = Math.max(0.1, frameL / 2 - apronT);
+        const boundHalfZ = config.includeLowerShelf
+          ? Math.max(0.1, Math.min(frameD / 2 - apronT, dims.lowerShelfDepth / 2000))
+          : Math.max(0.1, frameD / 2 - apronT);
+        const standX0 = Math.max(-boundHalfX, pedCenterX - rawHalfW);
+        const standX1 = Math.min(boundHalfX, pedCenterX + rawHalfW);
+        const standZ0 = Math.max(-boundHalfZ, pedCenterZ - rawHalfD);
+        const standZ1 = Math.min(boundHalfZ, pedCenterZ + rawHalfD);
+        const pedW = standX1 - standX0;
+        const pedD = standZ1 - standZ0;
+
+        if (pedW >= 0.12 && pedD >= 0.12) {
+          const deployedStrY =
+            -(config.workingHeightMm / 1000 - effTopTM) + config.stretcherHeightFromFloorMm / 1000;
+          const shelfTopY = deployedStrY + strH / 2 + shelfT;
+          const pedestalH = config.includeLowerShelf
+            ? Math.max(pedT + 0.03, miterBaseY - shelfTopY)
+            : miterTableH + pedT;
+          const sideH = Math.max(0.02, pedestalH - pedT);
+          const standBottomY = miterBaseY - pedestalH;
+
+          const standGroup = new THREE.Group();
+          standGroup.position.set((standX0 + standX1) / 2, 0, (standZ0 + standZ1) / 2);
+          standGroup.rotation.y = miterRotRad;
+          const boxW = miterIsRot90 ? pedD : pedW;
+          const boxD = miterIsRot90 ? pedW : pedD;
+
+          const stPocketDepth = Math.min(0.01, pedT * 0.55);
+          const stOuterT = Math.max(0.003, pedT - stPocketDepth);
+          const stSlotLen = 0.036;
+          const stSlotW = 0.009;
+          const stScrewMat = new THREE.MeshStandardMaterial({
+            color: 0x94a3b8,
+            roughness: 0.35,
+            metalness: 0.85
+          });
+
+          const addStandStadium = (shape: THREE.Shape, cx: number, cy: number, horiz: boolean) => {
+            const r = stSlotW / 2;
+            const hs = stSlotLen / 2 - r;
+            const p = new THREE.Path();
+            if (!horiz) {
+              const topY = cy + stSlotLen / 2;
+              const botCY = cy - hs;
+              p.moveTo(cx - r, topY);
+              p.lineTo(cx + r, topY);
+              p.lineTo(cx + r, botCY);
+              p.absarc(cx, botCY, r, 0, Math.PI, true);
+              p.lineTo(cx - r, topY);
+            } else {
+              const lx = cx - hs;
+              const rx = cx + hs;
+              p.moveTo(lx, cy + r);
+              p.lineTo(rx, cy + r);
+              p.absarc(rx, cy, r, Math.PI / 2, -Math.PI / 2, true);
+              p.lineTo(lx, cy - r);
+              p.absarc(lx, cy, r, -Math.PI / 2, Math.PI / 2, true);
+            }
+            shape.holes.push(p);
+          };
+
+          const buildStandPanel = (opts: {
+            w: number;
+            h: number;
+            axis: 'x' | 'z';
+            pos: [number, number, number];
+            inwardSign: number;
+            partKey: string;
+            label: string;
+            dimLabel: string;
+            cuts: Array<{ u: number; v: number; horiz: boolean }>;
+          }) => {
+            const { w, h, axis, pos, inwardSign, partKey, label, dimLabel, cuts } = opts;
+            const makeBase = () => {
+              const s = new THREE.Shape();
+              s.moveTo(-w / 2, -h / 2);
+              s.lineTo(w / 2, -h / 2);
+              s.lineTo(w / 2, h / 2);
+              s.lineTo(-w / 2, h / 2);
+              s.closePath();
+              return s;
+            };
+            const outerGeo = new THREE.ExtrudeGeometry(makeBase(), { depth: stOuterT, bevelEnabled: false });
+            const innerShape = makeBase();
+            for (const c of cuts) {
+              const hw = c.horiz ? stSlotLen / 2 : stSlotW / 2;
+              const hh = c.horiz ? stSlotW / 2 : stSlotLen / 2;
+              if (
+                c.u - hw > -w / 2 + 0.001 &&
+                c.u + hw < w / 2 - 0.001 &&
+                c.v - hh > -h / 2 + 0.001 &&
+                c.v + hh < h / 2 - 0.001
+              ) {
+                addStandStadium(innerShape, c.u, c.v, c.horiz);
+                const screw = new THREE.Mesh(
+                  new THREE.CylinderGeometry(0.003, 0.003, 0.003, 10),
+                  stScrewMat
+                );
+                if (axis === 'z') {
+                  screw.rotation.x = Math.PI / 2;
+                  screw.position.set(
+                    pos[0] + c.u,
+                    pos[1] + c.v,
+                    pos[2] + inwardSign * (pedT / 2 - stPocketDepth + 0.0015)
+                  );
+                } else {
+                  screw.rotation.z = Math.PI / 2;
+                  screw.position.set(
+                    pos[0] + inwardSign * (pedT / 2 - stPocketDepth + 0.0015),
+                    pos[1] + c.v,
+                    pos[2] - c.u
+                  );
+                }
+                standGroup.add(screw);
+              }
+            }
+            const innerGeo = new THREE.ExtrudeGeometry(innerShape, { depth: stPocketDepth, bevelEnabled: false });
+            const outerMesh = new THREE.Mesh(outerGeo, makeWoodMat(woodTexV));
+            const innerMesh = new THREE.Mesh(innerGeo, makeWoodMat(woodTexV));
+            const outerStart =
+              (axis === 'z' ? pos[2] : pos[0]) +
+              (inwardSign > 0 ? -pedT / 2 : pedT / 2 - stOuterT);
+            const innerStart =
+              (axis === 'z' ? pos[2] : pos[0]) +
+              (inwardSign > 0 ? pedT / 2 - stPocketDepth : -pedT / 2);
+            if (axis === 'z') {
+              outerMesh.position.set(pos[0], pos[1], outerStart);
+              innerMesh.position.set(pos[0], pos[1], innerStart);
+            } else {
+              outerMesh.rotation.y = Math.PI / 2;
+              innerMesh.rotation.y = Math.PI / 2;
+              outerMesh.position.set(outerStart, pos[1], pos[2]);
+              innerMesh.position.set(innerStart, pos[1], pos[2]);
+            }
+            this.tagPart(outerMesh, partKey, label, 'Prateleira Inferior', dimLabel, config.topMaterial);
+            this.tagPart(innerMesh, partKey, label, 'Prateleira Inferior', dimLabel, config.topMaterial);
+            standGroup.add(outerMesh, innerMesh);
+          };
+
+          const standTop = new THREE.Mesh(
+            new THREE.BoxGeometry(boxW, pedT, boxD),
+            makeWoodMat(woodTexH)
+          );
+          standTop.position.set(0, miterBaseY - pedT / 2, 0);
+          this.tagPart(
+            standTop,
+            'miter_stand_top',
+            'Base Superior do Apoio (Serra de Esquadria)',
+            'Prateleira Inferior',
+            `${Math.round(boxW * 1000)} × ${Math.round(boxD * 1000)} × ${config.shelfThicknessMm} mm (Nível -95 mm)`,
+            config.topMaterial
+          );
+          standGroup.add(standTop);
+
+          if (config.includeLowerShelf) {
+            const topV = sideH / 2 - stSlotLen / 2 - 0.002;
+            const botV = -sideH / 2 + stSlotLen / 2 + 0.002;
+            for (const sx of [-1, 1]) {
+              const sideCuts: Array<{ u: number; v: number; horiz: boolean }> = [];
+              for (const u of [-boxD * 0.34, 0, boxD * 0.34]) {
+                sideCuts.push({ u, v: topV, horiz: false });
+                if (sideH > stSlotLen * 2 + 0.02) {
+                  sideCuts.push({ u, v: botV, horiz: false });
+                }
+              }
+              buildStandPanel({
+                w: boxD,
+                h: sideH,
+                axis: 'x',
+                pos: [sx * (boxW / 2 - pedT / 2), standBottomY + sideH / 2, 0],
+                inwardSign: -sx,
+                partKey: 'miter_stand_side',
+                label: 'Lateral do Apoio (Serra de Esquadria)',
+                dimLabel: `${Math.round(boxD * 1000)} × ${Math.round(sideH * 1000)} × ${config.shelfThicknessMm} mm`,
+                cuts: sideCuts
+              });
+            }
+
+            const backW = boxW - 2 * pedT;
+            const endU = backW / 2 - stSlotLen / 2 - 0.002;
+            const backCuts: Array<{ u: number; v: number; horiz: boolean }> = [];
+            for (const s of [-1, 1]) {
+              backCuts.push({ u: s * endU, v: sideH * 0.25, horiz: true });
+              backCuts.push({ u: s * endU, v: -sideH * 0.25, horiz: true });
+            }
+            for (const u of [-backW * 0.26, 0, backW * 0.26]) {
+              backCuts.push({ u, v: topV, horiz: false });
+              if (sideH > stSlotLen * 2 + 0.02) {
+                backCuts.push({ u, v: botV, horiz: false });
+              }
+            }
+            buildStandPanel({
+              w: backW,
+              h: sideH,
+              axis: 'z',
+              pos: [0, standBottomY + sideH / 2, -boxD / 2 + pedT / 2],
+              inwardSign: 1,
+              partKey: 'miter_stand_back',
+              label: 'Painel Traseiro do Apoio (Serra de Esquadria)',
+              dimLabel: `${Math.round(backW * 1000)} × ${Math.round(sideH * 1000)} × ${config.shelfThicknessMm} mm`,
+              cuts: backCuts
+            });
+
+            // Travessa frontal de reforço sob a base superior do apoio (mantém nicho aberto na direção da serra)
+            const frontRailH = Math.min(0.055, sideH * 0.4);
+            const frontCuts: Array<{ u: number; v: number; horiz: boolean }> = [
+              { u: -endU, v: 0, horiz: true },
+              { u: endU, v: 0, horiz: true },
+              { u: 0, v: frontRailH / 2 - stSlotLen / 2 - 0.002, horiz: false }
+            ];
+            buildStandPanel({
+              w: backW,
+              h: frontRailH,
+              axis: 'z',
+              pos: [0, miterBaseY - pedT - frontRailH / 2, boxD / 2 - pedT / 2],
+              inwardSign: -1,
+              partKey: 'miter_stand_front',
+              label: 'Reforço Frontal do Apoio (Serra de Esquadria)',
+              dimLabel: `${Math.round(backW * 1000)} × ${Math.round(frontRailH * 1000)} × ${config.shelfThicknessMm} mm`,
+              cuts: frontCuts
+            });
+          }
+
+          this.miterSawGroup.add(standGroup);
+        }
+      }
     }
 
     // 1d. MORSA DE BANCADA REMOVÍVEL / ENGATE RÁPIDO (acompanha remoção ao dobrar)
@@ -1310,6 +1644,11 @@ export class WorkbenchSceneManager {
     // 2. QUADRO ESTRUTURAL (y = -apronH até 0) — em chapa (Compensado Naval)
     const longZ = frameD / 2 - apronT / 2;
     const sawNotchDepthM = hasSawCutout ? Math.max(0, 0.035 - dims.effectiveTopT / 1000) : 0;
+    const miterNotchDepthM = hasMiterCutout ? Math.max(0, 0.095 - dims.effectiveTopT / 1000) : 0;
+    const miterHitsFrontApron = hasMiterCutout && mCutMaxZ >= frameD / 2 - apronT - 0.01;
+    const miterHitsBackApron = hasMiterCutout && mCutMinZ <= -frameD / 2 + apronT + 0.01;
+    const miterHitsLeftApron = hasMiterCutout && mCutMinX <= -frameL / 2 + apronT + 0.01;
+    const miterHitsRightApron = hasMiterCutout && mCutMaxX >= frameL / 2 - apronT - 0.01;
     const minWallLatchMm = Math.ceil((dims.railH / 2 + 25) / 5) * 5;
     const maxWallLatchSpanMm = Math.min(dims.backPanelLengthMm, config.tableLengthMm);
     const maxWallLatchMm = Math.max(
@@ -1546,14 +1885,42 @@ export class WorkbenchSceneManager {
             ]
           : [];
 
+      const notchesApron: Array<{ minX: number; maxX: number; depth: number }> = [];
       if (sign === 1 && hasSawCutout && sawNotchDepthM > 0.001) {
-        const notchMinX = Math.max(-innerFrameL / 2, cutMinX);
-        const notchMaxX = Math.min(innerFrameL / 2, cutMaxX);
-        const segs: Array<[number, number, number]> = [
-          [-innerFrameL / 2, notchMinX, apronH],
-          [notchMinX, notchMaxX, Math.max(0.02, apronH - sawNotchDepthM)],
-          [notchMaxX, innerFrameL / 2, apronH]
-        ];
+        notchesApron.push({
+          minX: Math.max(-innerFrameL / 2, cutMinX),
+          maxX: Math.min(innerFrameL / 2, cutMaxX),
+          depth: sawNotchDepthM
+        });
+      }
+      if (
+        miterNotchDepthM > 0.001 &&
+        ((sign === 1 && miterHitsFrontApron) || (sign === -1 && miterHitsBackApron))
+      ) {
+        notchesApron.push({
+          minX: Math.max(-innerFrameL / 2, mCutMinX),
+          maxX: Math.min(innerFrameL / 2, mCutMaxX),
+          depth: miterNotchDepthM
+        });
+      }
+      notchesApron.sort((a, b) => a.minX - b.minX);
+
+      if (notchesApron.length > 0) {
+        const segs: Array<[number, number, number]> = [];
+        let curX = -innerFrameL / 2;
+        for (const n of notchesApron) {
+          if (n.minX > curX + 0.002) {
+            segs.push([curX, n.minX, apronH]);
+          }
+          const nx0 = Math.max(curX, n.minX);
+          if (n.maxX > nx0 + 0.002) {
+            segs.push([nx0, n.maxX, Math.max(0.02, apronH - n.depth)]);
+            curX = n.maxX;
+          }
+        }
+        if (curX < innerFrameL / 2 - 0.002) {
+          segs.push([curX, innerFrameL / 2, apronH]);
+        }
         for (const [sx0, sx1, sh] of segs) {
           buildApronPanelWithCuts({
             u0: sx0,
@@ -1602,18 +1969,47 @@ export class WorkbenchSceneManager {
         halfSpan
       ].map((pz) => ({ u: pz, v: pocketVertV, orientation: 'vertical' as const }));
 
-      buildApronPanelWithCuts({
-        u0: -frameD / 2,
-        u1: frameD / 2,
-        sh: apronH,
-        axis: 'x',
-        panelCenterPos: sign * sideX,
-        inwardSign: -sign,
-        partKey: 'apron_side',
-        label: `Cabeceira Lateral (${sideName})`,
-        dimLabel: `${dims.frameD} × ${dims.apronH} × ${dims.apronT} mm`,
-        pocketCuts: sideCuts
-      });
+      const sideLabel = `Cabeceira Lateral (${sideName})`;
+      const sideDim = `${dims.frameD} × ${dims.apronH} × ${dims.apronT} mm`;
+      const hitSideMiter =
+        miterNotchDepthM > 0.001 &&
+        ((sign === -1 && miterHitsLeftApron) || (sign === 1 && miterHitsRightApron));
+
+      if (hitSideMiter) {
+        const nZ0 = Math.max(-frameD / 2, mCutMinZ);
+        const nZ1 = Math.min(frameD / 2, mCutMaxZ);
+        const segs: Array<[number, number, number]> = [];
+        if (nZ0 > -frameD / 2 + 0.002) segs.push([-frameD / 2, nZ0, apronH]);
+        if (nZ1 > nZ0 + 0.002) segs.push([nZ0, nZ1, Math.max(0.02, apronH - miterNotchDepthM)]);
+        if (nZ1 < frameD / 2 - 0.002) segs.push([nZ1, frameD / 2, apronH]);
+        for (const [sz0, sz1, sh] of segs) {
+          buildApronPanelWithCuts({
+            u0: sz0,
+            u1: sz1,
+            sh,
+            axis: 'x',
+            panelCenterPos: sign * sideX,
+            inwardSign: -sign,
+            partKey: 'apron_side',
+            label: sideLabel,
+            dimLabel: sideDim,
+            pocketCuts: sideCuts
+          });
+        }
+      } else {
+        buildApronPanelWithCuts({
+          u0: -frameD / 2,
+          u1: frameD / 2,
+          sh: apronH,
+          axis: 'x',
+          panelCenterPos: sign * sideX,
+          inwardSign: -sign,
+          partKey: 'apron_side',
+          label: sideLabel,
+          dimLabel: sideDim,
+          pocketCuts: sideCuts
+        });
+      }
     }
 
     // Travessa Divisória Central (mesma bitola das travessas 45×90 mm)

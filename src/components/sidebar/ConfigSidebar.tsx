@@ -878,18 +878,22 @@ export const ConfigSidebar: React.FC<{ visible: boolean }> = ({ visible }) => {
               {(() => {
                 const rotDeg = cfg.miterSawRotationDeg ?? 0;
                 const isRot90 = rotDeg === 90 || rotDeg === 270;
-                const footWMm = isRot90 ? 720 : 540;
-                const footDMm = isRot90 ? 540 : 720;
-                const maxXMm = Math.max(0, Math.floor((cfg.tableLengthMm - footWMm - 40) / 5) * 5);
-                const maxZMm = Math.max(0, Math.floor((cfg.tableDepthMm - footDMm - 40) / 5) * 5);
+                const cutWMm = isRot90 ? 660 : 620;
+                const cutDMm = isRot90 ? 620 : 660;
+                const maxXMm = Math.max(0, Math.floor((cfg.tableLengthMm + 520 - cutWMm) / 5) * 5);
+                const maxZMm = Math.max(0, Math.floor((cfg.tableDepthMm + 520 - cutDMm) / 5) * 5);
                 const curXMm =
                   cfg.miterSawOffsetXMm !== undefined
                     ? Math.min(cfg.miterSawOffsetXMm, maxXMm)
-                    : Math.round((maxXMm * 0.65) / 5) * 5;
+                    : Math.round((maxXMm * 0.62) / 5) * 5;
                 const curZMm =
                   cfg.miterSawOffsetZMm !== undefined
                     ? Math.min(cfg.miterSawOffsetZMm, maxZMm)
-                    : Math.round((maxZMm * 0.5) / 5) * 5;
+                    : Math.round((maxZMm * 0.45) / 5) * 5;
+                const shelfTopBelowTopMm = Math.round(
+                  cfg.workingHeightMm - cfg.stretcherHeightFromFloorMm - model.dims.strH / 2 - cfg.shelfThicknessMm
+                );
+                const standHMm = Math.max(40, shelfTopBelowTopMm - 95);
                 return (
                   <>
                     <SliderField
@@ -917,6 +921,12 @@ export const ConfigSidebar: React.FC<{ visible: boolean }> = ({ visible }) => {
                       unit="°"
                       onChange={(v) => updateConfig({ miterSawAngleDeg: v })}
                     />
+                    <span style={{ fontSize: 10.5, color: 'var(--accent)' }}>
+                      Recorte no tampo: {cutWMm} × {cutDMm} mm •{' '}
+                      {cfg.includeLowerShelf
+                        ? `Apoio de ${standHMm} mm sobre a prateleira inferior (mesa rente ao tampo)`
+                        : 'Ative a prateleira inferior para apoiar a caixa elevatória'}
+                    </span>
                   </>
                 );
               })()}

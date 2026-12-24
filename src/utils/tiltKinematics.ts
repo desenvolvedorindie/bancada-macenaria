@@ -11,7 +11,7 @@ export interface BenchTiltParams {
   legD: number;
   wallY: number;
   tiltProg: number; // 0 = vertical na parede, 1 = horizontal nos rodízios
-  rollProg: number; // 0 = encostada no barrote, 1 = avançada +25 cm para uso
+  rollProg: number; // 0 = encostada no barrote, 1 = avançada +55 cm para uso
 }
 
 export interface BenchTiltPose {
@@ -46,7 +46,7 @@ export function computeBenchTiltPose(params: BenchTiltParams): BenchTiltPose {
   // worldY = benchY - (-D/2) * sin(theta) = pivotY  =>  benchY = pivotY - (D/2) * sin(theta)
   // worldZ = benchZ + (-D/2) * cos(theta) = pz      =>  benchZ = pz + (D/2) * cos(theta)
   let benchY = pivotY - (D / 2) * Math.sin(theta);
-  const benchZ = pz + (D / 2) * Math.cos(theta) + rollProg * 0.25;
+  const benchZ = pz + (D / 2) * Math.cos(theta) + rollProg * 0.55;
 
   // Garantia extra de que nenhum rodízio atravesse o piso (y < 0)
   const yTip = -(H - effTopT);

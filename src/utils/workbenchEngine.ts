@@ -249,6 +249,9 @@ export function computeWorkbenchModel(
   const routerCutoutNote = config.includeRouterTable
     ? ' • Rebaixo de 205 × 164 × 5 mm + furo 136 × 136 mm para Tupia Makita RT0700CX3 c/ elevador'
     : '';
+  const miterCutoutNote = config.includeMiterSaw
+    ? ' • Recorte passante de 620 × 660 mm para rebaixar Serra de Esquadria Bosch 254 mm rente ao tampo'
+    : '';
   const dogHolesNote = config.includeDogHoles
     ? ` • Grade de furos Dog Holes Ø ${config.dogHoleDiameterMm ?? 20} mm (malha 100 × 100 mm)`
     : '';
@@ -332,10 +335,11 @@ export function computeWorkbenchModel(
 
   const roundedCornersCutM2 = 0.025 * 0.025 * (4 - Math.PI);
   const sawCutM2 = hasSawCutout ? 0.69 * 0.69 : 0;
+  const miterCutM2 = config.includeMiterSaw ? 0.62 * 0.66 : 0;
   const routerThroughM2 = hasRouterCutout ? 0.136 * 0.136 : 0;
   const routerRimM2 = hasRouterCutout ? 0.205 * 0.164 - 0.136 * 0.136 : 0;
   const dogHolesM2 = dogHoleCount * Math.PI * Math.pow(dogHoleRMm / 1000, 2);
-  const baseTopCutoutM2 = roundedCornersCutM2 + sawCutM2 + routerThroughM2 + dogHolesM2;
+  const baseTopCutoutM2 = roundedCornersCutM2 + sawCutM2 + miterCutM2 + routerThroughM2 + dogHolesM2;
   const topLayerRecessM2 =
     hasRouterCutout && config.topThicknessMm > 0
       ? routerRimM2 * Math.min(1, 5 / config.topThicknessMm)
@@ -354,6 +358,7 @@ export function computeWorkbenchModel(
       `Chapa superior de ${config.topThicknessMm} mm colada sobre ${secondTopT} mm (espessura final ${effectiveTopT} mm)` +
         sawCutoutNote +
         routerCutoutNote +
+        miterCutoutNote +
         dogHolesNote +
         tTrackNote,
       baseTopCutoutM2 + topLayerRecessM2
@@ -369,6 +374,7 @@ export function computeWorkbenchModel(
       `Chapa inferior de ${secondTopT} mm colada sob o tampo de ${config.topThicknessMm} mm (espessura final ${effectiveTopT} mm)` +
         sawCutoutNote +
         (config.includeRouterTable ? ' • Furo passante 136 × 136 mm para Tupia' : '') +
+        miterCutoutNote +
         dogHolesNote,
       baseTopCutoutM2
     );
@@ -386,6 +392,7 @@ export function computeWorkbenchModel(
         : `Beiral de ${config.overhangMm} mm em todo o perímetro`) +
         sawCutoutNote +
         routerCutoutNote +
+        miterCutoutNote +
         dogHolesNote +
         tTrackNote,
       baseTopCutoutM2 + avgRecessM2
@@ -655,6 +662,60 @@ export function computeWorkbenchModel(
       bShelfT,
       1,
       `Apoiada nos sarrafos inferiores da base com 4 recortes (${notchX} × ${notchZ} mm) para os pés • c/ 4 furos Ø 8 mm p/ parafuso e borboleta`
+    );
+  }
+
+  // 6b. Apoio / Caixa Elevatória da Serra de Esquadria sobre a Prateleira Inferior (nivela mesa -95 mm rente ao tampo)
+  if (config.includeMiterSaw && config.includeLowerShelf) {
+    const pedT = config.shelfThicknessMm;
+    const pedW = 600;
+    const pedD = 560;
+    const shelfTopBelowTopMm =
+      config.workingHeightMm - config.stretcherHeightFromFloorMm - strH / 2 - config.shelfThicknessMm;
+    const pedestalH = Math.max(pedT + 30, Math.round(shelfTopBelowTopMm - 95));
+    const sideH = Math.max(20, pedestalH - pedT);
+    const backW = pedW - 2 * pedT;
+    const frontRailH = Math.min(55, Math.round(sideH * 0.4));
+
+    addSheetPart(
+      'miter_stand_top',
+      'Base Superior do Apoio (Serra de Esquadria)',
+      'Prateleira Inferior',
+      pedW,
+      pedD,
+      pedT,
+      1,
+      `Tampo do pedestal apoiado sobre a prateleira inferior (altura total ${pedestalH} mm) para deixar a mesa da serra (-95 mm) rente ao tampo`
+    );
+    addSheetPart(
+      'miter_stand_side',
+      'Lateral do Apoio (Serra de Esquadria)',
+      'Prateleira Inferior',
+      pedD,
+      sideH,
+      pedT,
+      2,
+      `2 paredes laterais de sustentação apoiadas sobre a prateleira inferior • c/ rasgos Pocket Hole internos p/ fixar na base superior e na prateleira`
+    );
+    addSheetPart(
+      'miter_stand_back',
+      'Painel Traseiro do Apoio (Serra de Esquadria)',
+      'Prateleira Inferior',
+      backW,
+      sideH,
+      pedT,
+      1,
+      `Travamento traseiro contra balanço lateral da caixa de apoio • c/ rasgos Pocket Hole p/ laterais, base superior e prateleira`
+    );
+    addSheetPart(
+      'miter_stand_front',
+      'Reforço Frontal do Apoio (Serra de Esquadria)',
+      'Prateleira Inferior',
+      backW,
+      frontRailH,
+      pedT,
+      1,
+      `Travessa superior frontal sob a base de apoio mantendo o nicho frontal aberto • c/ rasgos Pocket Hole p/ laterais e base superior`
     );
   }
 

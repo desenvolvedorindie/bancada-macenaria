@@ -6,6 +6,7 @@ export type MachiningCategory =
   | 'tTrack'
   | 'tableSaw'
   | 'router'
+  | 'miterSaw'
   | 'pocketHoles'
   | 'wallHoles'
   | 'shelfCuts'
@@ -216,6 +217,48 @@ export function getPieceMachining2D(
       });
     }
 
+    const miterRotDeg = config.miterSawRotationDeg ?? 0;
+    const miterIsRot90 = miterRotDeg === 90 || miterRotDeg === 270;
+    const miterCutW = miterIsRot90 ? 660 : 620;
+    const miterCutD = miterIsRot90 ? 620 : 660;
+    const hasMiter = Boolean(config.includeMiterSaw) && L >= miterCutW && D >= miterCutD;
+    const miterStartX = -260;
+    const maxMiterX = Math.max(0, L + 260 - miterCutW - miterStartX);
+    const miterTravelX =
+      config.miterSawOffsetXMm !== undefined
+        ? Math.max(0, Math.min(maxMiterX, config.miterSawOffsetXMm))
+        : maxMiterX * 0.62;
+    const mCutCX = miterStartX + miterCutW / 2 + miterTravelX;
+    const miterStartY = -260;
+    const maxMiterZ = Math.max(0, D + 260 - miterCutD - miterStartY);
+    const miterTravelZ =
+      config.miterSawOffsetZMm !== undefined
+        ? Math.max(0, Math.min(maxMiterZ, config.miterSawOffsetZMm))
+        : maxMiterZ * 0.45;
+    const mCutCY = miterStartY + miterCutD / 2 + miterTravelZ;
+    const mCutX0 = mCutCX - miterCutW / 2;
+    const mCutX1 = mCutCX + miterCutW / 2;
+    const mCutY0 = mCutCY - miterCutD / 2;
+    const mCutY1 = mCutCY + miterCutD / 2;
+    const mCutDrawW = Math.min(L, mCutX1) - Math.max(0, mCutX0);
+    const mCutDrawH = Math.min(D, mCutY1) - Math.max(0, mCutY0);
+
+    if (hasMiter && mCutDrawW > 0 && mCutDrawH > 0) {
+      shapes.push({
+        kind: 'rect',
+        category: 'miterSaw',
+        x: Math.max(0, mCutX0),
+        y: Math.max(0, mCutY0),
+        w: mCutDrawW,
+        h: mCutDrawH,
+        color: '#3b82f6',
+        fill: 'rgba(59, 130, 246, 0.22)',
+        dashed: true,
+        label: 'Rebaixo Serra de Esquadria Bosch 254 mm',
+        sizeLabel: `${Math.round(mCutDrawW)} × ${Math.round(mCutDrawH)} mm (passante p/ apoio -95 mm)`
+      });
+    }
+
     const r = (config.dogHoleDiameterMm ?? 20) / 2;
     const spacing = 100;
     const usableHalfX = Math.max(0, frameL / 2 - dims.apronT - r - 15);
@@ -238,40 +281,36 @@ export function getPieceMachining2D(
       }
       tTrackMidY = bestMidY;
     }
-    const tTrackTransX =
-      countX >= 2
-        ? hasSaw && cutCenterX < L / 2
-          ? L - startX - spacing * 0.5
-          : startX + spacing * 0.5
-        : hasSaw && cutCenterX < L / 2
-          ? L - ov - dims.apronT - 65
-          : ov + dims.apronT + 65;
+    const transRightX = countX >= 2 ? L - startX - spacing * 0.5 : L - ov - dims.apronT - 65;
+    const transLeftX = L - transRightX;
     const cornerLen = 100;
     const cornerGap = 1;
     const isLShape = tTrackLayout === 'l_shape' && countX >= 2;
-    const transOnRight = tTrackTransX >= L / 2;
     const defHalfX = Math.max(200, L / 2 - (ov + dims.apronT + 60));
-    const tTrackLeftX = isLShape
-      ? transOnRight
-        ? L - tTrackTransX - 9.5
-        : tTrackTransX + cornerLen + cornerGap
-      : L / 2 - defHalfX;
-    const tTrackRightX = isLShape
-      ? transOnRight
-        ? tTrackTransX - cornerLen - cornerGap
-        : L - tTrackTransX + 9.5
-      : L / 2 + defHalfX;
-    const tTrackLenX = Math.max(300, tTrackRightX - tTrackLeftX);
+    const tTrackLeftX = isLShape ? transLeftX + cornerLen + cornerGap : L / 2 - defHalfX;
+    const tTrackRightX = isLShape ? transRightX - cornerLen - cornerGap : L / 2 + defHalfX;
     const tTrackFrontY = countY >= 2 ? D - startY - spacing * 0.5 : D - ov - dims.apronT - 65;
-    let frontTrack: { x0: number; x1: number; y: number } | null = null;
-    if (
+    const hasFrontLine =
       config.includeTTrack &&
-      !(tTrackLayout === 'double_long' && Math.abs(tTrackFrontY - tTrackMidY) < 40)
-    ) {
-      let intervals: Array<[number, number]> = [[tTrackLeftX, tTrackRightX]];
-      const subtractObstacle = (obsMin: number, obsMax: number) => {
+      !(tTrackLayout === 'double_long' && Math.abs(tTrackFrontY - tTrackMidY) < 40);
+    const tTrackTransY0 = isLShape ? tTrackBackY + cornerLen + cornerGap : tTrackBackY + 45;
+    const tTrackTransY1 = Math.max(
+      tTrackTransY0 + 200,
+      hasFrontLine
+        ? tTrackFrontY - cornerLen - cornerGap
+        : countY >= 2
+          ? D - startY - 20
+          : D - ov - dims.apronT - 60
+    );
+
+    if (config.includeTTrack) {
+      const subtractRange2D = (
+        list: Array<[number, number]>,
+        obsMin: number,
+        obsMax: number
+      ): Array<[number, number]> => {
         const next: Array<[number, number]> = [];
-        for (const [a, b] of intervals) {
+        for (const [a, b] of list) {
           if (obsMax <= a || obsMin >= b) {
             next.push([a, b]);
           } else {
@@ -279,122 +318,141 @@ export function getPieceMachining2D(
             if (b - obsMax >= 10) next.push([obsMax, b]);
           }
         }
-        intervals = next;
+        return next;
       };
-      if (hasSaw && tTrackFrontY >= cutY0 - 30) {
-        subtractObstacle(cutX0 - 45, cutX1 + 45);
-      }
-      if (
-        hasRouter &&
-        tTrackFrontY >= routerCY - routerPlateD / 2 - 30 &&
-        tTrackFrontY <= routerCY + routerPlateD / 2 + 30
-      ) {
-        subtractObstacle(routerCX - routerPlateW / 2 - 35, routerCX + routerPlateW / 2 + 35);
-      }
-      const best = intervals.reduce<[number, number] | null>(
-        (acc, cur) => (!acc || cur[1] - cur[0] > acc[1] - acc[0] ? cur : acc),
-        null
-      );
-      if (best && best[1] - best[0] >= 250) {
-        frontTrack = { x0: best[0], x1: best[1], y: tTrackFrontY };
-      }
-    }
-    const hasFrontCorner =
-      isLShape &&
-      Boolean(
-        frontTrack &&
-          (transOnRight
-            ? Math.abs(frontTrack.x1 - tTrackRightX) < 5
-            : Math.abs(frontTrack.x0 - tTrackLeftX) < 5)
-      );
-    const tTrackTransY0 = isLShape ? tTrackBackY + cornerLen + cornerGap : tTrackBackY + 45;
-    const tTrackTransY1 = Math.max(
-      tTrackTransY0 + 200,
-      hasFrontCorner
-        ? tTrackFrontY - cornerLen - cornerGap
-        : countY >= 2
-          ? D - startY - 20
-          : D - ov - dims.apronT - 60
-    );
-    const tTrackTransCenterY = isLShape ? (tTrackTransY0 + tTrackTransY1) / 2 : D / 2;
-    const tTrackTransLenZ = Math.max(200, tTrackTransY1 - tTrackTransY0);
+      const filterTrackX2D = (yPos: number, baseIntervals: Array<[number, number]>) => {
+        let res = baseIntervals;
+        if (hasSaw && yPos >= cutY0 - 35) {
+          res = subtractRange2D(res, cutX0 - 45, cutX1 + 45);
+        }
+        if (hasRouter && yPos >= routerCY - routerPlateD / 2 - 35 && yPos <= routerCY + routerPlateD / 2 + 35) {
+          res = subtractRange2D(res, routerCX - routerPlateW / 2 - 35, routerCX + routerPlateW / 2 + 35);
+        }
+        if (hasMiter && yPos >= mCutY0 - 35 && yPos <= mCutY1 + 35) {
+          res = subtractRange2D(res, mCutX0 - 35, mCutX1 + 35);
+        }
+        return res.filter(([a, b]) => b - a >= 120);
+      };
+      const filterTrackY2D = (xPos: number, baseIntervals: Array<[number, number]>) => {
+        let res = baseIntervals;
+        if (hasSaw && xPos >= cutX0 - 35 && xPos <= cutX1 + 35) {
+          res = subtractRange2D(res, cutY0 - 45, D + 45);
+        }
+        if (hasRouter && xPos >= routerCX - routerPlateW / 2 - 35 && xPos <= routerCX + routerPlateW / 2 + 35) {
+          res = subtractRange2D(res, routerCY - routerPlateD / 2 - 35, routerCY + routerPlateD / 2 + 35);
+        }
+        if (hasMiter && xPos >= mCutX0 - 35 && xPos <= mCutX1 + 35) {
+          res = subtractRange2D(res, mCutY0 - 35, mCutY1 + 35);
+        }
+        return res.filter(([a, b]) => b - a >= 120);
+      };
 
-    if (config.includeTTrack) {
-      shapes.push({
-        kind: 'rect',
-        category: 'tTrack',
-        x: tTrackLeftX,
-        y: tTrackBackY - 9.5,
-        w: tTrackLenX,
-        h: 19,
-        color: '#38bdf8',
-        fill: 'rgba(56, 189, 248, 0.28)',
-        label: 'Canal T-Track',
-        sizeLabel: `${Math.round(tTrackLenX)} × 19 mm (prof. 9,5 mm)`
-      });
-      if (tTrackLayout === 'double_long') {
+      const backSegs2D = filterTrackX2D(tTrackBackY, [[tTrackLeftX, tTrackRightX]]);
+      for (const [x0, x1] of backSegs2D) {
         shapes.push({
           kind: 'rect',
           category: 'tTrack',
-          x: tTrackLeftX,
-          y: tTrackMidY - 9.5,
-          w: tTrackLenX,
+          x: x0,
+          y: tTrackBackY - 9.5,
+          w: x1 - x0,
           h: 19,
           color: '#38bdf8',
           fill: 'rgba(56, 189, 248, 0.28)',
           label: 'Canal T-Track',
-          sizeLabel: `${Math.round(tTrackLenX)} × 19 mm (prof. 9,5 mm)`
+          sizeLabel: `${Math.round(x1 - x0)} × 19 mm (prof. 9,5 mm)`
         });
-      } else {
-        shapes.push({
-          kind: 'rect',
-          category: 'tTrack',
-          x: tTrackTransX - 9.5,
-          y: tTrackTransY0,
-          w: 19,
-          h: tTrackTransLenZ,
-          color: '#38bdf8',
-          fill: 'rgba(56, 189, 248, 0.28)',
-          label: 'Canal T-Track Transversal',
-          sizeLabel: `19 × ${Math.round(tTrackTransLenZ)} mm (prof. 9,5 mm)`
-        });
-        if (isLShape) {
-          const addCorner2D = (cx: number, cy: number, dirX: number, dirY: number) => {
-            shapes.push({
-              kind: 'rect',
-              category: 'tTrack',
-              x: dirX !== 0 ? (dirX < 0 ? cx - cornerLen : cx) : cx - 9.5,
-              y: dirY !== 0 ? (dirY < 0 ? cy - cornerLen : cy) : cy - 9.5,
-              w: dirX !== 0 ? cornerLen : 19,
-              h: dirY !== 0 ? cornerLen : 19,
-              color: '#0ea5e9',
-              fill: 'rgba(14, 165, 233, 0.4)',
-              label: 'Conector Quina T-Track 100 mm',
-              sizeLabel: '100 × 19 mm (Corte Duplo 45°)'
-            });
-          };
-          addCorner2D(tTrackTransX, tTrackBackY, transOnRight ? -1 : 1, 0);
-          addCorner2D(tTrackTransX, tTrackBackY, 0, 1);
-          if (hasFrontCorner) {
-            addCorner2D(tTrackTransX, tTrackFrontY, transOnRight ? -1 : 1, 0);
-            addCorner2D(tTrackTransX, tTrackFrontY, 0, -1);
-          }
-        }
       }
-      if (frontTrack) {
-        const fw = frontTrack.x1 - frontTrack.x0;
+      const frontSegs2D = hasFrontLine ? filterTrackX2D(tTrackFrontY, [[tTrackLeftX, tTrackRightX]]) : [];
+      for (const [x0, x1] of frontSegs2D) {
         shapes.push({
           kind: 'rect',
           category: 'tTrack',
-          x: frontTrack.x0,
-          y: frontTrack.y - 9.5,
-          w: fw,
+          x: x0,
+          y: tTrackFrontY - 9.5,
+          w: x1 - x0,
           h: 19,
           color: '#38bdf8',
           fill: 'rgba(56, 189, 248, 0.28)',
           label: 'Canal T-Track Frontal',
-          sizeLabel: `${Math.round(fw)} × 19 mm (prof. 9,5 mm)`
+          sizeLabel: `${Math.round(x1 - x0)} × 19 mm (prof. 9,5 mm)`
         });
+      }
+      if (tTrackLayout === 'double_long') {
+        const midSegs2D = filterTrackX2D(tTrackMidY, [[tTrackLeftX, tTrackRightX]]);
+        for (const [x0, x1] of midSegs2D) {
+          shapes.push({
+            kind: 'rect',
+            category: 'tTrack',
+            x: x0,
+            y: tTrackMidY - 9.5,
+            w: x1 - x0,
+            h: 19,
+            color: '#38bdf8',
+            fill: 'rgba(56, 189, 248, 0.28)',
+            label: 'Canal T-Track',
+            sizeLabel: `${Math.round(x1 - x0)} × 19 mm (prof. 9,5 mm)`
+          });
+        }
+      } else {
+        const endFrontY = hasFrontLine
+          ? tTrackFrontY + 9.5
+          : countY >= 2
+            ? D - startY - 20
+            : D - ov - dims.apronT - 60;
+        for (const sideX of [transLeftX, transRightX]) {
+          const isRight = sideX > L / 2;
+          const backTouchesCorner = backSegs2D.some(([a, b]) =>
+            isRight ? Math.abs(b - tTrackRightX) < 5 : Math.abs(a - tTrackLeftX) < 5
+          );
+          const frontTouchesCorner =
+            hasFrontLine &&
+            frontSegs2D.some(([a, b]) =>
+              isRight ? Math.abs(b - tTrackRightX) < 5 : Math.abs(a - tTrackLeftX) < 5
+            );
+          const sideY0 = isLShape && backTouchesCorner ? tTrackBackY + cornerLen + cornerGap : tTrackBackY - 9.5;
+          const sideY1 = isLShape && frontTouchesCorner ? tTrackFrontY - cornerLen - cornerGap : endFrontY;
+          const transSegs2D = filterTrackY2D(sideX, [[sideY0, sideY1]]);
+          for (const [y0, y1] of transSegs2D) {
+            shapes.push({
+              kind: 'rect',
+              category: 'tTrack',
+              x: sideX - 9.5,
+              y: y0,
+              w: 19,
+              h: y1 - y0,
+              color: '#38bdf8',
+              fill: 'rgba(56, 189, 248, 0.28)',
+              label: 'Canal T-Track Transversal',
+              sizeLabel: `19 × ${Math.round(y1 - y0)} mm (prof. 9,5 mm)`
+            });
+          }
+          if (isLShape) {
+            const addCorner2D = (cx: number, cy: number, dirX: number, dirY: number) => {
+              shapes.push({
+                kind: 'rect',
+                category: 'tTrack',
+                x: dirX !== 0 ? (dirX < 0 ? cx - cornerLen : cx) : cx - 9.5,
+                y: dirY !== 0 ? (dirY < 0 ? cy - cornerLen : cy) : cy - 9.5,
+                w: dirX !== 0 ? cornerLen : 19,
+                h: dirY !== 0 ? cornerLen : 19,
+                color: '#0ea5e9',
+                fill: 'rgba(14, 165, 233, 0.4)',
+                label: 'Conector Quina T-Track 100 mm',
+                sizeLabel: '100 × 19 mm (Corte Duplo 45°)'
+              });
+            };
+            const transTouchesBack = transSegs2D.some(([a]) => Math.abs(a - sideY0) < 5);
+            if (backTouchesCorner && transTouchesBack) {
+              addCorner2D(sideX, tTrackBackY, isRight ? -1 : 1, 0);
+              addCorner2D(sideX, tTrackBackY, 0, 1);
+            }
+            const transTouchesFront = transSegs2D.some(([, b]) => Math.abs(b - sideY1) < 5);
+            if (frontTouchesCorner && transTouchesFront) {
+              addCorner2D(sideX, tTrackFrontY, isRight ? -1 : 1, 0);
+              addCorner2D(sideX, tTrackFrontY, 0, -1);
+            }
+          }
+        }
       }
     }
 
@@ -420,17 +478,31 @@ export function getPieceMachining2D(
           ) {
             continue;
           }
+          if (
+            hasMiter &&
+            hx >= mCutX0 - r - 15 &&
+            hx <= mCutX1 + r + 15 &&
+            hy >= mCutY0 - r - 15 &&
+            hy <= mCutY1 + r + 15
+          ) {
+            continue;
+          }
           if (config.includeTTrack) {
-            const backMinX = isLShape ? (transOnRight ? tTrackLeftX : tTrackTransX - 15) : tTrackLeftX;
-            const backMaxX = isLShape ? (transOnRight ? tTrackTransX + 15 : tTrackRightX) : tTrackRightX;
+            const backMinX = isLShape ? transLeftX - 15 : tTrackLeftX;
+            const backMaxX = isLShape ? transRightX + 15 : tTrackRightX;
             if (Math.abs(hy - tTrackBackY) < ttMargin && hx >= backMinX - ttMargin && hx <= backMaxX + ttMargin) continue;
             if (tTrackLayout === 'double_long' && Math.abs(hy - tTrackMidY) < ttMargin && hx >= tTrackLeftX - ttMargin && hx <= tTrackRightX + ttMargin) continue;
-            if (isLShape && Math.abs(hx - tTrackTransX) < ttMargin && hy >= tTrackBackY - ttMargin && hy <= (hasFrontCorner ? tTrackFrontY : tTrackTransY1) + ttMargin) continue;
             if (
-              frontTrack &&
-              Math.abs(hy - frontTrack.y) < ttMargin &&
-              hx >= (hasFrontCorner && !transOnRight ? tTrackTransX - 15 : frontTrack.x0) - ttMargin &&
-              hx <= (hasFrontCorner && transOnRight ? tTrackTransX + 15 : frontTrack.x1) + ttMargin
+              isLShape &&
+              (Math.abs(hx - transLeftX) < ttMargin || Math.abs(hx - transRightX) < ttMargin) &&
+              hy >= tTrackBackY - ttMargin &&
+              hy <= (hasFrontLine ? tTrackFrontY : tTrackTransY1) + ttMargin
+            ) continue;
+            if (
+              hasFrontLine &&
+              Math.abs(hy - tTrackFrontY) < ttMargin &&
+              hx >= backMinX - ttMargin &&
+              hx <= backMaxX + ttMargin
             ) continue;
           }
           shapes.push({
@@ -449,101 +521,222 @@ export function getPieceMachining2D(
     }
   }
 
-  // 2. LONGARINAS DO QUADRO (apron_long: idx 0 = Frontal, idx 1 = Traseira)
-  if (pieceKey === 'apron_long') {
-    const slotLen = 36;
-    const slotW = 9;
-    // Rasgos horizontais nas pontas
-    for (const endSign of [-1, 1]) {
-      const cx = origL / 2 + endSign * (origL / 2 - slotLen / 2 - 1);
-      for (const yFrac of [0.28, 0.72]) {
-        shapes.push({
-          kind: 'rect',
-          category: 'pocketHoles',
-          x: cx - slotLen / 2,
-          y: origW * yFrac - slotW / 2,
-          w: slotLen,
-          h: slotW,
-          color: '#38bdf8',
-          fill: 'rgba(56, 189, 248, 0.25)',
-          label: 'Pocket Hole (Canto)',
-          sizeLabel: '36 × 9 mm (prof. ~10 mm)'
-        });
+  // 2. LONGARINAS DO QUADRO (apron_long: idx 0 = Frontal, idx 1 = Traseira) e CABECEIRAS (apron_side: idx 0 = Esq, idx 1 = Dir)
+  if (pieceKey === 'apron_long' || pieceKey === 'apron_side') {
+    const L = config.tableLengthMm;
+    const D = config.tableDepthMm;
+    const ov = config.overhangMm;
+    const frameL = dims.frameL;
+    const frameD = dims.frameD;
+    const innerFrameD = dims.innerFrameD;
+    const hingeAbsXTop = frameL / 2 - dims.apronT - dims.legW;
+    const maxInnerHalfX = Math.max(690 / 2, hingeAbsXTop - 55);
+    const totalSpanX = maxInnerHalfX * 2;
+
+    const hasSaw =
+      Boolean(config.includeTableSaw) &&
+      totalSpanX >= 690 &&
+      innerFrameD >= 690 - (ov + dims.apronT);
+    const maxSawTravel = Math.max(0, totalSpanX - 690);
+    const sawTravel =
+      config.tableSawOffsetMm !== undefined
+        ? Math.max(0, Math.min(maxSawTravel, config.tableSawOffsetMm))
+        : maxSawTravel;
+    const sawCX = L / 2 - maxInnerHalfX + 690 / 2 + sawTravel;
+    const sawX0 = sawCX - 690 / 2;
+    const sawX1 = sawCX + 690 / 2;
+    const sawNotchDepth = hasSaw ? Math.max(0, 35 - dims.effectiveTopT) : 0;
+
+    const miterRotDeg = config.miterSawRotationDeg ?? 0;
+    const miterIsRot90 = miterRotDeg === 90 || miterRotDeg === 270;
+    const miterCutW = miterIsRot90 ? 660 : 620;
+    const miterCutD = miterIsRot90 ? 620 : 660;
+    const hasMiter = Boolean(config.includeMiterSaw) && L >= miterCutW && D >= miterCutD;
+    const miterStartX = -260;
+    const maxMiterX = Math.max(0, L + 260 - miterCutW - miterStartX);
+    const miterTravelX =
+      config.miterSawOffsetXMm !== undefined
+        ? Math.max(0, Math.min(maxMiterX, config.miterSawOffsetXMm))
+        : maxMiterX * 0.62;
+    const mCutCX = miterStartX + miterCutW / 2 + miterTravelX;
+    const miterStartY = -260;
+    const maxMiterZ = Math.max(0, D + 260 - miterCutD - miterStartY);
+    const miterTravelZ =
+      config.miterSawOffsetZMm !== undefined
+        ? Math.max(0, Math.min(maxMiterZ, config.miterSawOffsetZMm))
+        : maxMiterZ * 0.45;
+    const mCutCY = miterStartY + miterCutD / 2 + miterTravelZ;
+    const mCutX0 = mCutCX - miterCutW / 2;
+    const mCutX1 = mCutCX + miterCutW / 2;
+    const mCutY0 = mCutCY - miterCutD / 2;
+    const mCutY1 = mCutCY + miterCutD / 2;
+    const miterNotchDepth = hasMiter ? Math.max(0, 95 - dims.effectiveTopT) : 0;
+
+    const apronNotches: Array<{ x0: number; x1: number; h: number; category: MachiningCategory; color: string; fill: string; label: string }> = [];
+    if (pieceKey === 'apron_long') {
+      if (instanceIndex === 0 && hasSaw && sawNotchDepth > 1) {
+        const nx0 = Math.max(0, origL / 2 + (sawX0 - L / 2));
+        const nx1 = Math.min(origL, origL / 2 + (sawX1 - L / 2));
+        if (nx1 - nx0 > 2) {
+          apronNotches.push({
+            x0: nx0,
+            x1: nx1,
+            h: Math.min(origW - 20, sawNotchDepth),
+            category: 'tableSaw',
+            color: '#f43f5e',
+            fill: 'rgba(244, 63, 94, 0.25)',
+            label: 'Cava Serra GTS 254'
+          });
+        }
       }
-    }
-    // Rasgos verticais faceando a borda superior (y = 0)
-    for (const baySign of [-1, 1]) {
-      const bayStart = baySign === -1 ? 65 : origL / 2 + dims.legW / 2 + 40;
-      const bayEnd = baySign === -1 ? origL / 2 - dims.legW / 2 - 40 : origL - 65;
-      if (bayEnd - bayStart > 120) {
-        for (const px of [
-          bayStart,
-          bayStart + 55,
-          (bayStart + bayEnd) / 2 - 25,
-          (bayStart + bayEnd) / 2 + 25,
-          bayEnd - 55,
-          bayEnd
-        ]) {
-          shapes.push({
-            kind: 'rect',
-            category: 'pocketHoles',
-            x: px - slotW / 2,
-            y: 1,
-            w: slotW,
-            h: slotLen,
-            color: '#38bdf8',
-            fill: 'rgba(56, 189, 248, 0.25)',
-            label: 'Pocket Hole (Tampo)',
-            sizeLabel: '9 × 36 mm (prof. ~10 mm)'
+      const hitsFront = hasMiter && mCutY1 >= D / 2 + frameD / 2 - dims.apronT - 10;
+      const hitsBack = hasMiter && mCutY0 <= D / 2 - frameD / 2 + dims.apronT + 10;
+      if (miterNotchDepth > 1 && ((instanceIndex === 0 && hitsFront) || (instanceIndex === 1 && hitsBack))) {
+        const nx0 = Math.max(0, origL / 2 + (mCutX0 - L / 2));
+        const nx1 = Math.min(origL, origL / 2 + (mCutX1 - L / 2));
+        if (nx1 - nx0 > 2) {
+          apronNotches.push({
+            x0: nx0,
+            x1: nx1,
+            h: Math.min(origW - 20, miterNotchDepth),
+            category: 'miterSaw',
+            color: '#3b82f6',
+            fill: 'rgba(59, 130, 246, 0.25)',
+            label: 'Cava Serra de Esquadria'
+          });
+        }
+      }
+    } else {
+      const hitsLeft = hasMiter && mCutX0 <= L / 2 - frameL / 2 + dims.apronT + 10;
+      const hitsRight = hasMiter && mCutX1 >= L / 2 + frameL / 2 - dims.apronT - 10;
+      if (miterNotchDepth > 1 && ((instanceIndex === 0 && hitsLeft) || (instanceIndex === 1 && hitsRight))) {
+        const nz0 = Math.max(0, origL / 2 + (mCutY0 - D / 2));
+        const nz1 = Math.min(origL, origL / 2 + (mCutY1 - D / 2));
+        if (nz1 - nz0 > 2) {
+          apronNotches.push({
+            x0: nz0,
+            x1: nz1,
+            h: Math.min(origW - 20, miterNotchDepth),
+            category: 'miterSaw',
+            color: '#3b82f6',
+            fill: 'rgba(59, 130, 246, 0.25)',
+            label: 'Cava Serra de Esquadria'
           });
         }
       }
     }
-    // 2 furos Ø 15 mm dos ferrolhos apenas na longarina frontal (instância 0)
-    if (instanceIndex === 0) {
-      const minWallLatchMm = Math.ceil((dims.railH / 2 + 25) / 5) * 5;
-      const maxWallLatchSpanMm = Math.min(dims.backPanelLengthMm, config.tableLengthMm);
-      const maxWallLatchMm = Math.max(
-        minWallLatchMm,
-        Math.floor((maxWallLatchSpanMm / 2 - dims.railH / 2 - 15) / 5) * 5
-      );
-      const rawWallLatchMm = config.wallLatchOffsetMm ?? Math.round(config.tableLengthMm * 0.36);
-      const latchOff = Math.max(minWallLatchMm, Math.min(maxWallLatchMm, rawWallLatchMm));
-      const holeY = Math.max(12, Math.min(origW - 12, dims.railT + 7.5 - dims.effectiveTopT));
-      for (const sx of [-1, 1]) {
-        shapes.push({
-          kind: 'circle',
-          category: 'wallHoles',
-          cx: origL / 2 + sx * latchOff,
-          cy: holeY,
-          r: 7.5,
-          color: '#f43f5e',
-          fill: 'rgba(244, 63, 94, 0.45)',
-          label: 'Furo Ferrolho da Parede',
-          sizeLabel: 'Ø 15 mm (passante)'
-        });
-      }
-    }
-  }
 
-  // 3. CABECEIRAS LATERAIS (apron_side)
-  if (pieceKey === 'apron_side') {
-    const slotLen = 36;
-    const slotW = 9;
-    const halfSpan = dims.innerFrameD / 2 - 55;
-    for (const dz of [-halfSpan, -halfSpan + 50, -25, 25, halfSpan - 50, halfSpan]) {
+    for (const n of apronNotches) {
       shapes.push({
         kind: 'rect',
-        category: 'pocketHoles',
-        x: origL / 2 + dz - slotW / 2,
-        y: 1,
-        w: slotW,
-        h: slotLen,
-        color: '#38bdf8',
-        fill: 'rgba(56, 189, 248, 0.25)',
-        label: 'Pocket Hole (Tampo)',
-        sizeLabel: '9 × 36 mm (prof. ~10 mm)'
+        category: n.category,
+        x: n.x0,
+        y: 0,
+        w: n.x1 - n.x0,
+        h: n.h,
+        color: n.color,
+        fill: n.fill,
+        dashed: true,
+        label: n.label,
+        sizeLabel: `${Math.round(n.x1 - n.x0)} × ${Math.round(n.h)} mm (cava)`
       });
+    }
+
+    const isInsideNotch = (px: number) =>
+      apronNotches.some((n) => px >= n.x0 - 5 && px <= n.x1 + 5);
+
+    if (pieceKey === 'apron_long') {
+      const slotLen = 36;
+      const slotW = 9;
+      for (const endSign of [-1, 1]) {
+        const cx = origL / 2 + endSign * (origL / 2 - slotLen / 2 - 1);
+        for (const yFrac of [0.28, 0.72]) {
+          shapes.push({
+            kind: 'rect',
+            category: 'pocketHoles',
+            x: cx - slotLen / 2,
+            y: origW * yFrac - slotW / 2,
+            w: slotLen,
+            h: slotW,
+            color: '#38bdf8',
+            fill: 'rgba(56, 189, 248, 0.25)',
+            label: 'Pocket Hole (Canto)',
+            sizeLabel: '36 × 9 mm (prof. ~10 mm)'
+          });
+        }
+      }
+      for (const baySign of [-1, 1]) {
+        const bayStart = baySign === -1 ? 65 : origL / 2 + dims.legW / 2 + 40;
+        const bayEnd = baySign === -1 ? origL / 2 - dims.legW / 2 - 40 : origL - 65;
+        if (bayEnd - bayStart > 120) {
+          for (const px of [
+            bayStart,
+            bayStart + 55,
+            (bayStart + bayEnd) / 2 - 25,
+            (bayStart + bayEnd) / 2 + 25,
+            bayEnd - 55,
+            bayEnd
+          ]) {
+            if (isInsideNotch(px)) continue;
+            shapes.push({
+              kind: 'rect',
+              category: 'pocketHoles',
+              x: px - slotW / 2,
+              y: 1,
+              w: slotW,
+              h: slotLen,
+              color: '#38bdf8',
+              fill: 'rgba(56, 189, 248, 0.25)',
+              label: 'Pocket Hole (Tampo)',
+              sizeLabel: '9 × 36 mm (prof. ~10 mm)'
+            });
+          }
+        }
+      }
+      if (instanceIndex === 0) {
+        const minWallLatchMm = Math.ceil((dims.railH / 2 + 25) / 5) * 5;
+        const maxWallLatchSpanMm = Math.min(dims.backPanelLengthMm, config.tableLengthMm);
+        const maxWallLatchMm = Math.max(
+          minWallLatchMm,
+          Math.floor((maxWallLatchSpanMm / 2 - dims.railH / 2 - 15) / 5) * 5
+        );
+        const rawWallLatchMm = config.wallLatchOffsetMm ?? Math.round(config.tableLengthMm * 0.36);
+        const latchOff = Math.max(minWallLatchMm, Math.min(maxWallLatchMm, rawWallLatchMm));
+        const holeY = Math.max(12, Math.min(origW - 12, dims.railT + 7.5 - dims.effectiveTopT));
+        for (const sx of [-1, 1]) {
+          shapes.push({
+            kind: 'circle',
+            category: 'wallHoles',
+            cx: origL / 2 + sx * latchOff,
+            cy: holeY,
+            r: 7.5,
+            color: '#f43f5e',
+            fill: 'rgba(244, 63, 94, 0.45)',
+            label: 'Furo Ferrolho da Parede',
+            sizeLabel: 'Ø 15 mm (passante)'
+          });
+        }
+      }
+    } else {
+      const slotLen = 36;
+      const slotW = 9;
+      const halfSpan = dims.innerFrameD / 2 - 55;
+      for (const dz of [-halfSpan, -halfSpan + 50, -25, 25, halfSpan - 50, halfSpan]) {
+        const px = origL / 2 + dz;
+        if (isInsideNotch(px)) continue;
+        shapes.push({
+          kind: 'rect',
+          category: 'pocketHoles',
+          x: px - slotW / 2,
+          y: 1,
+          w: slotW,
+          h: slotLen,
+          color: '#38bdf8',
+          fill: 'rgba(56, 189, 248, 0.25)',
+          label: 'Pocket Hole (Tampo)',
+          sizeLabel: '9 × 36 mm (prof. ~10 mm)'
+        });
+      }
     }
   }
 
@@ -839,6 +1032,64 @@ export function getPieceMachining2D(
         label: 'Furo Chumbador Parede (Barrote)',
         sizeLabel: 'Ø 12 mm (passante)'
       });
+    }
+  }
+
+  // 7. CAIXA DE APOIO DA SERRA DE ESQUADRIA: Pocket Holes em todas as chapas de sustentação
+  if (pieceKey === 'miter_stand_side' || pieceKey === 'miter_stand_back' || pieceKey === 'miter_stand_front') {
+    const slotLen = 36;
+    const slotW = 9;
+    const addVertPocket = (cx: number, atBottom: boolean, label: string) => {
+      shapes.push({
+        kind: 'rect',
+        category: 'pocketHoles',
+        x: cx - slotW / 2,
+        y: atBottom ? Math.max(1, origW - slotLen - 2) : 2,
+        w: slotW,
+        h: slotLen,
+        color: '#38bdf8',
+        fill: 'rgba(56, 189, 248, 0.25)',
+        label,
+        sizeLabel: '9 × 36 mm (prof. ~10 mm)'
+      });
+    };
+    const addHorizPocket = (atRight: boolean, cy: number, label: string) => {
+      shapes.push({
+        kind: 'rect',
+        category: 'pocketHoles',
+        x: atRight ? Math.max(1, origL - slotLen - 2) : 2,
+        y: cy - slotW / 2,
+        w: slotLen,
+        h: slotW,
+        color: '#38bdf8',
+        fill: 'rgba(56, 189, 248, 0.25)',
+        label,
+        sizeLabel: '36 × 9 mm (prof. ~10 mm)'
+      });
+    };
+
+    if (pieceKey === 'miter_stand_side') {
+      for (const uFrac of [0.16, 0.5, 0.84]) {
+        addVertPocket(origL * uFrac, false, 'Pocket Hole (Base Apoio)');
+        if (origW > slotLen * 2 + 20) {
+          addVertPocket(origL * uFrac, true, 'Pocket Hole (Prateleira)');
+        }
+      }
+    } else if (pieceKey === 'miter_stand_back') {
+      for (const yFrac of [0.25, 0.75]) {
+        addHorizPocket(false, origW * yFrac, 'Pocket Hole (Lateral Apoio)');
+        addHorizPocket(true, origW * yFrac, 'Pocket Hole (Lateral Apoio)');
+      }
+      for (const uFrac of [0.24, 0.5, 0.76]) {
+        addVertPocket(origL * uFrac, false, 'Pocket Hole (Base Apoio)');
+        if (origW > slotLen * 2 + 20) {
+          addVertPocket(origL * uFrac, true, 'Pocket Hole (Prateleira)');
+        }
+      }
+    } else {
+      addHorizPocket(false, origW * 0.5, 'Pocket Hole (Lateral Apoio)');
+      addHorizPocket(true, origW * 0.5, 'Pocket Hole (Lateral Apoio)');
+      addVertPocket(origL * 0.5, false, 'Pocket Hole (Base Apoio)');
     }
   }
 
