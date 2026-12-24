@@ -720,14 +720,74 @@ export class WorkbenchSceneManager {
         : hasSawCutout && cutCenterX < 0
           ? L / 2 - ovM - apronT - 0.065
           : -L / 2 + ovM + apronT + 0.065;
-    const tTrackLenX =
-      tTrackLayout === 'l_shape' && countX >= 2
-        ? Math.max(0.4, 2 * (Math.abs(tTrackTransX) - 0.045))
-        : Math.max(0.4, L - 2 * (ovM + apronT + 0.06));
-    const tTrackTransZ0 = tTrackBackZ + 0.045;
-    const tTrackTransZ1 = Math.max(tTrackTransZ0 + 0.3, countZ >= 2 ? -startZ - 0.02 : D / 2 - ovM - apronT - 0.06);
-    const tTrackTransCenterZ = tTrackLayout === 'l_shape' ? (tTrackTransZ0 + tTrackTransZ1) / 2 : 0;
-    const tTrackTransLenZ = Math.max(0.3, tTrackTransZ1 - tTrackTransZ0);
+    const cornerLen = 0.1; // peça de junção de quina 100 mm (perfil corte duplo 45°)
+    const cornerGap = 0.001; // 1 mm de folga visual entre o trilho longo e o conector separado
+    const isLShape = tTrackLayout === 'l_shape' && countX >= 2;
+    const transOnRight = tTrackTransX >= 0;
+    const tTrackLeftBound = isLShape
+      ? transOnRight
+        ? -tTrackTransX - 0.0095
+        : tTrackTransX + cornerLen + cornerGap
+      : -(Math.max(0.4, L - 2 * (ovM + apronT + 0.06))) / 2;
+    const tTrackRightBound = isLShape
+      ? transOnRight
+        ? tTrackTransX - cornerLen - cornerGap
+        : -tTrackTransX + 0.0095
+      : (Math.max(0.4, L - 2 * (ovM + apronT + 0.06))) / 2;
+    const tTrackLenX = Math.max(0.3, tTrackRightBound - tTrackLeftBound);
+    const tTrackCenterX = (tTrackLeftBound + tTrackRightBound) / 2;
+    const tTrackFrontZ = countZ >= 2 ? -startZ - spacing * 0.5 : D / 2 - ovM - apronT - 0.065;
+    let frontTrack: { x0: number; x1: number; z: number } | null = null;
+    if (
+      config.includeTTrack &&
+      !(tTrackLayout === 'double_long' && Math.abs(tTrackFrontZ - tTrackMidZ) < 0.04)
+    ) {
+      let intervals: Array<[number, number]> = [[tTrackLeftBound, tTrackRightBound]];
+      const subtractObstacle = (obsMin: number, obsMax: number) => {
+        const next: Array<[number, number]> = [];
+        for (const [a, b] of intervals) {
+          if (obsMax <= a || obsMin >= b) {
+            next.push([a, b]);
+          } else {
+            if (obsMin - a >= 0.01) next.push([a, obsMin]);
+            if (b - obsMax >= 0.01) next.push([obsMax, b]);
+          }
+        }
+        intervals = next;
+      };
+      if (hasSawCutout && tTrackFrontZ >= cutMinZ - 0.03) {
+        subtractObstacle(cutMinX - 0.045, cutMaxX + 0.045);
+      }
+      if (hasRouterCutout && tTrackFrontZ >= rMinZ - 0.03 && tTrackFrontZ <= rMaxZ + 0.03) {
+        subtractObstacle(rMinX - 0.035, rMaxX + 0.035);
+      }
+      const best = intervals.reduce<[number, number] | null>(
+        (acc, cur) => (!acc || cur[1] - cur[0] > acc[1] - acc[0] ? cur : acc),
+        null
+      );
+      if (best && best[1] - best[0] >= 0.25) {
+        frontTrack = { x0: best[0], x1: best[1], z: tTrackFrontZ };
+      }
+    }
+    const hasFrontCorner =
+      isLShape &&
+      Boolean(
+        frontTrack &&
+          (transOnRight
+            ? Math.abs(frontTrack.x1 - tTrackRightBound) < 0.005
+            : Math.abs(frontTrack.x0 - tTrackLeftBound) < 0.005)
+      );
+    const tTrackTransZ0 = isLShape ? tTrackBackZ + cornerLen + cornerGap : tTrackBackZ + 0.045;
+    const tTrackTransZ1 = Math.max(
+      tTrackTransZ0 + 0.2,
+      hasFrontCorner
+        ? tTrackFrontZ - cornerLen - cornerGap
+        : countZ >= 2
+          ? -startZ - 0.02
+          : D / 2 - ovM - apronT - 0.06
+    );
+    const tTrackTransCenterZ = isLShape ? (tTrackTransZ0 + tTrackTransZ1) / 2 : 0;
+    const tTrackTransLenZ = Math.max(0.2, tTrackTransZ1 - tTrackTransZ0);
 
     const dogHolePoints: Array<{ x: number; z: number; r: number }> = [];
     if (config.includeDogHoles) {
@@ -757,20 +817,32 @@ export class WorkbenchSceneManager {
           }
           if (config.includeTTrack) {
             const ttMargin = dogHoleR + 0.02;
-            if (Math.abs(hz - tTrackBackZ) < ttMargin && Math.abs(hx) <= tTrackLenX / 2 + ttMargin) {
+            const totalBackEnd = isLShape ? (transOnRight ? tTrackTransX + 0.015 : tTrackRightBound) : tTrackRightBound;
+            const totalBackStart = isLShape ? (transOnRight ? tTrackLeftBound : tTrackTransX - 0.015) : tTrackLeftBound;
+            if (Math.abs(hz - tTrackBackZ) < ttMargin && hx >= totalBackStart - ttMargin && hx <= totalBackEnd + ttMargin) {
               continue;
             }
             if (
               tTrackLayout === 'double_long' &&
               Math.abs(hz - tTrackMidZ) < ttMargin &&
-              Math.abs(hx) <= tTrackLenX / 2 + ttMargin
+              hx >= tTrackLeftBound - ttMargin &&
+              hx <= tTrackRightBound + ttMargin
             ) {
               continue;
             }
             if (
-              tTrackLayout === 'l_shape' &&
+              isLShape &&
               Math.abs(hx - tTrackTransX) < ttMargin &&
-              Math.abs(hz - tTrackTransCenterZ) <= tTrackTransLenZ / 2 + ttMargin
+              hz >= tTrackBackZ - ttMargin &&
+              hz <= (hasFrontCorner ? tTrackFrontZ : tTrackTransZ1) + ttMargin
+            ) {
+              continue;
+            }
+            if (
+              frontTrack &&
+              Math.abs(hz - frontTrack.z) < ttMargin &&
+              hx >= (hasFrontCorner && !transOnRight ? tTrackTransX - 0.015 : frontTrack.x0) - ttMargin &&
+              hx <= (hasFrontCorner && transOnRight ? tTrackTransX + 0.015 : frontTrack.x1) + ttMargin
             ) {
               continue;
             }
@@ -888,10 +960,16 @@ export class WorkbenchSceneManager {
     // 1a-bis. TRILHOS T-TRACK FRESADOS RENTE AO TAMPO (19 × 9,5 mm)
     if (config.includeTTrack) {
       const effTopTM = dims.effectiveTopT / 1000;
+      const tColorHex =
+        config.tTrackColor === 'blue'
+          ? 0x2563eb
+          : config.tTrackColor === 'red'
+            ? 0xdc2626
+            : 0xe2e8f0;
       const aluMat = new THREE.MeshStandardMaterial({
-        color: 0xcbd5e1,
-        metalness: 0.78,
-        roughness: 0.28
+        color: tColorHex,
+        metalness: config.tTrackColor && config.tTrackColor !== 'white' ? 0.55 : 0.78,
+        roughness: config.tTrackColor && config.tTrackColor !== 'white' ? 0.32 : 0.25
       });
       const slotMat = new THREE.MeshStandardMaterial({
         color: 0x1e293b,
@@ -899,36 +977,133 @@ export class WorkbenchSceneManager {
         roughness: 0.75
       });
 
-      const addTTrackBar = (lenM: number, cx: number, cz: number, alongZ: boolean) => {
+      const addTTrackBar = (lenM: number, cx: number, cz: number, alongZ: boolean, slotLenOverride?: number, slotCenterOverride?: number) => {
         const w = alongZ ? 0.019 : lenM;
         const d = alongZ ? lenM : 0.019;
         const h = 0.0095;
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), aluMat);
+        const colorLabel =
+          config.tTrackColor === 'blue'
+            ? 'Alumínio Anodizado Azul'
+            : config.tTrackColor === 'red'
+              ? 'Alumínio Anodizado Vermelho'
+              : 'Alumínio Anodizado Branco/Prata';
+        const dimLabel = `${Math.round(lenM * 1000)} × 19 × 9,5 mm`;
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), aluMat.clone());
         rail.position.set(cx, effTopTM - h / 2 + 0.0005, cz);
         this.tagPart(
           rail,
           'hw_ttrack',
           'Trilho T-Track Alumínio Anodizado',
           'Acessórios do Tampo',
-          `${Math.round(lenM * 1000)} × 19 × 9,5 mm`,
-          'Alumínio Anodizado'
+          dimLabel,
+          colorLabel
         );
         this.registerExplode(rail, 0, 0.07, 0);
         this.topGroup.add(rail);
 
-        const slotW = alongZ ? 0.0085 : lenM;
-        const slotD = alongZ ? lenM : 0.0085;
-        const slot = new THREE.Mesh(new THREE.BoxGeometry(slotW, 0.002, slotD), slotMat);
-        slot.position.set(cx, effTopTM - 0.0002, cz);
+        const effSlotLen = slotLenOverride ?? lenM;
+        const slotW = alongZ ? 0.0085 : effSlotLen;
+        const slotD = alongZ ? effSlotLen : 0.0085;
+        const slot = new THREE.Mesh(new THREE.BoxGeometry(slotW, 0.002, slotD), slotMat.clone());
+        slot.position.set(alongZ ? cx : (slotCenterOverride ?? cx), effTopTM - 0.0002, alongZ ? (slotCenterOverride ?? cz) : cz);
+        this.tagPart(
+          slot,
+          'hw_ttrack',
+          'Trilho T-Track Alumínio Anodizado',
+          'Acessórios do Tampo',
+          dimLabel,
+          colorLabel
+        );
         this.registerExplode(slot, 0, 0.07, 0);
         this.topGroup.add(slot);
       };
 
-      addTTrackBar(tTrackLenX, 0, tTrackBackZ, false);
+      const addCornerPiece = (cx: number, cz: number, dirX: number, dirZ: number, otherDirX: number, otherDirZ: number) => {
+        const h = 0.0095;
+        const halfW = 0.0095;
+        const slotHalf = 0.00425;
+        const len = cornerLen;
+
+        const buildMiterShape = (hw: number) => {
+          const s = new THREE.Shape();
+          if (dirX !== 0) {
+            // rotateX(-PI/2) mapeia +Y do Shape para -Z no 3D
+            const oy = -otherDirZ;
+            s.moveTo(-dirX * hw, -oy * hw);
+            s.lineTo(dirX * hw, oy * hw);
+            s.lineTo(dirX * len, oy * hw);
+            s.lineTo(dirX * len, -oy * hw);
+            s.closePath();
+          } else {
+            const sz = -dirZ;
+            s.moveTo(-otherDirX * hw, -sz * hw);
+            s.lineTo(otherDirX * hw, sz * hw);
+            s.lineTo(otherDirX * hw, sz * len);
+            s.lineTo(-otherDirX * hw, sz * len);
+            s.closePath();
+          }
+          return s;
+        };
+
+        const geo = new THREE.ExtrudeGeometry(buildMiterShape(halfW), { depth: h, bevelEnabled: false });
+        geo.rotateX(-Math.PI / 2);
+        const colorLabel =
+          config.tTrackColor === 'blue'
+            ? 'Alumínio Anodizado Azul'
+            : config.tTrackColor === 'red'
+              ? 'Alumínio Anodizado Vermelho'
+              : 'Alumínio Anodizado Branco/Prata';
+        const cornerMesh = new THREE.Mesh(geo, aluMat.clone());
+        cornerMesh.position.set(cx, effTopTM - h + 0.0005, cz);
+        this.tagPart(
+          cornerMesh,
+          'hw_ttrack_corner',
+          'Conector de Quina T-Track 100 mm (45°)',
+          'Acessórios do Tampo',
+          '100 × 19 × 9,5 mm (Meia-Esquadria 45°)',
+          colorLabel
+        );
+        this.registerExplode(cornerMesh, 0, 0.075, 0);
+        this.topGroup.add(cornerMesh);
+
+        const slotGeo = new THREE.ExtrudeGeometry(buildMiterShape(slotHalf), { depth: 0.002, bevelEnabled: false });
+        slotGeo.rotateX(-Math.PI / 2);
+        const slotMesh = new THREE.Mesh(slotGeo, slotMat.clone());
+        slotMesh.position.set(cx, effTopTM - 0.0011, cz);
+        this.tagPart(
+          slotMesh,
+          'hw_ttrack_corner',
+          'Conector de Quina T-Track 100 mm (45°)',
+          'Acessórios do Tampo',
+          '100 × 19 × 9,5 mm (Meia-Esquadria 45°)',
+          colorLabel
+        );
+        this.registerExplode(slotMesh, 0, 0.075, 0);
+        this.topGroup.add(slotMesh);
+      };
+
+      addTTrackBar(tTrackLenX, tTrackCenterX, tTrackBackZ, false);
       if (tTrackLayout === 'double_long') {
-        addTTrackBar(tTrackLenX, 0, tTrackMidZ, false);
+        addTTrackBar(tTrackLenX, tTrackCenterX, tTrackMidZ, false);
       } else {
         addTTrackBar(tTrackTransLenZ, tTrackTransX, tTrackTransCenterZ, true);
+        if (isLShape) {
+          const horizDirX = transOnRight ? -1 : 1;
+          addCornerPiece(tTrackTransX, tTrackBackZ, horizDirX, 0, horizDirX, 1);
+          addCornerPiece(tTrackTransX, tTrackBackZ, 0, 1, horizDirX, 1);
+          if (hasFrontCorner) {
+            addCornerPiece(tTrackTransX, tTrackFrontZ, horizDirX, 0, horizDirX, -1);
+            addCornerPiece(tTrackTransX, tTrackFrontZ, 0, -1, horizDirX, -1);
+          }
+        }
+      }
+      if (frontTrack) {
+        addTTrackBar(
+          frontTrack.x1 - frontTrack.x0,
+          (frontTrack.x0 + frontTrack.x1) / 2,
+          frontTrack.z,
+          false
+        );
       }
     }
 

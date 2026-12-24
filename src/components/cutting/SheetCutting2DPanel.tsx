@@ -71,6 +71,20 @@ export const SheetCutting2DPanel: React.FC<SheetCutting2DPanelProps> = ({
     color: string;
     screenX: number;
     screenY: number;
+    guide?: {
+      pieceX: number;
+      pieceY: number;
+      pieceW: number;
+      pieceH: number;
+      x1: number;
+      x2: number;
+      y1: number;
+      y2: number;
+      dL: number;
+      dR: number;
+      dT: number;
+      dB: number;
+    };
   } | null>(null);
   const [dragging, setDragging] = useState<{
     pieceId: string;
@@ -526,18 +540,28 @@ export const SheetCutting2DPanel: React.FC<SheetCutting2DPanelProps> = ({
                         const r = m.r;
                         let d = '';
                         let posLabel = '';
+                        let cornerX1 = 0;
+                        let cornerY1 = 0;
                         if (effCorner === 'tl') {
                           d = `M 0,0 L ${r},0 A ${r},${r} 0 0,0 0,${r} Z`;
                           posLabel = 'Canto Superior Esquerdo';
+                          cornerX1 = 0;
+                          cornerY1 = 0;
                         } else if (effCorner === 'tr') {
                           d = `M ${w},0 L ${w},${r} A ${r},${r} 0 0,0 ${w - r},0 Z`;
                           posLabel = 'Canto Superior Direito';
+                          cornerX1 = w - r;
+                          cornerY1 = 0;
                         } else if (effCorner === 'br') {
                           d = `M ${w},${h} L ${w - r},${h} A ${r},${r} 0 0,0 ${w},${h - r} Z`;
                           posLabel = 'Canto Inferior Direito';
+                          cornerX1 = w - r;
+                          cornerY1 = h - r;
                         } else {
                           d = `M 0,${h} L 0,${h - r} A ${r},${r} 0 0,0 ${r},${h} Z`;
                           posLabel = 'Canto Inferior Esquerdo';
+                          cornerX1 = 0;
+                          cornerY1 = h - r;
                         }
                         return (
                           <path
@@ -556,7 +580,21 @@ export const SheetCutting2DPanel: React.FC<SheetCutting2DPanelProps> = ({
                                 pieceLabel: piece.label,
                                 color: m.color,
                                 screenX: e.clientX,
-                                screenY: e.clientY
+                                screenY: e.clientY,
+                                guide: {
+                                  pieceX: px,
+                                  pieceY: py,
+                                  pieceW: piece.w,
+                                  pieceH: piece.h,
+                                  x1: cornerX1,
+                                  x2: cornerX1 + r,
+                                  y1: cornerY1,
+                                  y2: cornerY1 + r,
+                                  dL: Math.round(cornerX1),
+                                  dR: Math.round(piece.w - (cornerX1 + r)),
+                                  dT: Math.round(cornerY1),
+                                  dB: Math.round(piece.h - (cornerY1 + r))
+                                }
                               });
                             }}
                             onPointerLeave={() => setHoveredMachining(null)}
@@ -593,7 +631,21 @@ export const SheetCutting2DPanel: React.FC<SheetCutting2DPanelProps> = ({
                                 pieceLabel: piece.label,
                                 color: m.color,
                                 screenX: e.clientX,
-                                screenY: e.clientY
+                                screenY: e.clientY,
+                                guide: {
+                                  pieceX: px,
+                                  pieceY: py,
+                                  pieceW: piece.w,
+                                  pieceH: piece.h,
+                                  x1: cx,
+                                  x2: cx,
+                                  y1: cy,
+                                  y2: cy,
+                                  dL,
+                                  dR,
+                                  dT,
+                                  dB
+                                }
                               });
                             }}
                             onPointerLeave={() => setHoveredMachining(null)}
@@ -633,7 +685,21 @@ export const SheetCutting2DPanel: React.FC<SheetCutting2DPanelProps> = ({
                               pieceLabel: piece.label,
                               color: m.color,
                               screenX: e.clientX,
-                              screenY: e.clientY
+                              screenY: e.clientY,
+                              guide: {
+                                pieceX: px,
+                                pieceY: py,
+                                pieceW: piece.w,
+                                pieceH: piece.h,
+                                x1: rx,
+                                x2: rx + rw,
+                                y1: ry,
+                                y2: ry + rh,
+                                dL,
+                                dR,
+                                dT,
+                                dB
+                              }
                             });
                           }}
                           onPointerLeave={() => setHoveredMachining(null)}
@@ -666,6 +732,74 @@ export const SheetCutting2DPanel: React.FC<SheetCutting2DPanelProps> = ({
                   </g>
                 );
               });
+            })()}
+            {/* Linhas de cota até as bordas da madeira ao passar o mouse */}
+            {hoveredMachining?.guide && (() => {
+              const g = hoveredMachining.guide;
+              const midX = (g.x1 + g.x2) / 2;
+              const midY = (g.y1 + g.y2) / 2;
+              const lineColor = '#facc15';
+              const renderTag = (tx: number, ty: number, txt: string) => {
+                const w = Math.max(54, txt.length * 14 + 14);
+                const h = 28;
+                return (
+                  <g transform={`translate(${tx}, ${ty})`}>
+                    <rect x={-w / 2} y={-h / 2} width={w} height={h} rx={5} fill="rgba(15, 23, 42, 0.92)" stroke={lineColor} strokeWidth={1.8} />
+                    <text
+                      x={0}
+                      y={1}
+                      textAnchor="middle"
+                      dominantBaseline="middle"
+                      fill="#fef08a"
+                      fontSize={20}
+                      fontWeight={800}
+                      fontFamily="JetBrains Mono, monospace"
+                    >
+                      {txt}
+                    </text>
+                  </g>
+                );
+              };
+              return (
+                <g transform={`translate(${g.pieceX}, ${g.pieceY})`} style={{ pointerEvents: 'none' }}>
+                  {/* Esquerda */}
+                  {g.x1 > 0 && (
+                    <>
+                      <line x1={0} y1={midY} x2={g.x1} y2={midY} stroke={lineColor} strokeWidth={2.5} strokeDasharray="8,5" />
+                      <line x1={0} y1={midY - 12} x2={0} y2={midY + 12} stroke={lineColor} strokeWidth={2.5} />
+                      <line x1={g.x1} y1={midY - 10} x2={g.x1} y2={midY + 10} stroke={lineColor} strokeWidth={2.5} />
+                      {renderTag(g.x1 / 2, midY - 18, `${g.dL} mm`)}
+                    </>
+                  )}
+                  {/* Direita */}
+                  {g.x2 < g.pieceW && (
+                    <>
+                      <line x1={g.x2} y1={midY} x2={g.pieceW} y2={midY} stroke={lineColor} strokeWidth={2.5} strokeDasharray="8,5" />
+                      <line x1={g.x2} y1={midY - 10} x2={g.x2} y2={midY + 10} stroke={lineColor} strokeWidth={2.5} />
+                      <line x1={g.pieceW} y1={midY - 12} x2={g.pieceW} y2={midY + 12} stroke={lineColor} strokeWidth={2.5} />
+                      {renderTag((g.x2 + g.pieceW) / 2, midY - 18, `${g.dR} mm`)}
+                    </>
+                  )}
+                  {/* Topo */}
+                  {g.y1 > 0 && (
+                    <>
+                      <line x1={midX} y1={0} x2={midX} y2={g.y1} stroke={lineColor} strokeWidth={2.5} strokeDasharray="8,5" />
+                      <line x1={midX - 12} y1={0} x2={midX + 12} y2={0} stroke={lineColor} strokeWidth={2.5} />
+                      <line x1={midX - 10} y1={g.y1} x2={midX + 10} y2={g.y1} stroke={lineColor} strokeWidth={2.5} />
+                      {renderTag(midX + 42, g.y1 / 2, `${g.dT} mm`)}
+                    </>
+                  )}
+                  {/* Base */}
+                  {g.y2 < g.pieceH && (
+                    <>
+                      <line x1={midX} y1={g.y2} x2={midX} y2={g.pieceH} stroke={lineColor} strokeWidth={2.5} strokeDasharray="8,5" />
+                      <line x1={midX - 10} y1={g.y2} x2={midX + 10} y2={g.y2} stroke={lineColor} strokeWidth={2.5} />
+                      <line x1={midX - 12} y1={g.pieceH} x2={midX + 12} y2={g.pieceH} stroke={lineColor} strokeWidth={2.5} />
+                      {renderTag(midX + 42, (g.y2 + g.pieceH) / 2, `${g.dB} mm`)}
+                    </>
+                  )}
+                </g>
+              );
             })()}
           </svg>
         ) : (

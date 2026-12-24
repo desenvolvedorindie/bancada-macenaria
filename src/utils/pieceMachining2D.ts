@@ -246,20 +246,84 @@ export function getPieceMachining2D(
         : hasSaw && cutCenterX < L / 2
           ? L - ov - dims.apronT - 65
           : ov + dims.apronT + 65;
-    const tTrackLenX =
-      tTrackLayout === 'l_shape' && countX >= 2
-        ? Math.max(400, 2 * (Math.abs(tTrackTransX - L / 2) - 45))
-        : Math.max(400, L - 2 * (ov + dims.apronT + 60));
-    const tTrackTransY0 = tTrackBackY + 45;
-    const tTrackTransY1 = Math.max(tTrackTransY0 + 300, countY >= 2 ? D - startY - 20 : D - ov - dims.apronT - 60);
-    const tTrackTransCenterY = tTrackLayout === 'l_shape' ? (tTrackTransY0 + tTrackTransY1) / 2 : D / 2;
-    const tTrackTransLenZ = Math.max(300, tTrackTransY1 - tTrackTransY0);
+    const cornerLen = 100;
+    const cornerGap = 1;
+    const isLShape = tTrackLayout === 'l_shape' && countX >= 2;
+    const transOnRight = tTrackTransX >= L / 2;
+    const defHalfX = Math.max(200, L / 2 - (ov + dims.apronT + 60));
+    const tTrackLeftX = isLShape
+      ? transOnRight
+        ? L - tTrackTransX - 9.5
+        : tTrackTransX + cornerLen + cornerGap
+      : L / 2 - defHalfX;
+    const tTrackRightX = isLShape
+      ? transOnRight
+        ? tTrackTransX - cornerLen - cornerGap
+        : L - tTrackTransX + 9.5
+      : L / 2 + defHalfX;
+    const tTrackLenX = Math.max(300, tTrackRightX - tTrackLeftX);
+    const tTrackFrontY = countY >= 2 ? D - startY - spacing * 0.5 : D - ov - dims.apronT - 65;
+    let frontTrack: { x0: number; x1: number; y: number } | null = null;
+    if (
+      config.includeTTrack &&
+      !(tTrackLayout === 'double_long' && Math.abs(tTrackFrontY - tTrackMidY) < 40)
+    ) {
+      let intervals: Array<[number, number]> = [[tTrackLeftX, tTrackRightX]];
+      const subtractObstacle = (obsMin: number, obsMax: number) => {
+        const next: Array<[number, number]> = [];
+        for (const [a, b] of intervals) {
+          if (obsMax <= a || obsMin >= b) {
+            next.push([a, b]);
+          } else {
+            if (obsMin - a >= 10) next.push([a, obsMin]);
+            if (b - obsMax >= 10) next.push([obsMax, b]);
+          }
+        }
+        intervals = next;
+      };
+      if (hasSaw && tTrackFrontY >= cutY0 - 30) {
+        subtractObstacle(cutX0 - 45, cutX1 + 45);
+      }
+      if (
+        hasRouter &&
+        tTrackFrontY >= routerCY - routerPlateD / 2 - 30 &&
+        tTrackFrontY <= routerCY + routerPlateD / 2 + 30
+      ) {
+        subtractObstacle(routerCX - routerPlateW / 2 - 35, routerCX + routerPlateW / 2 + 35);
+      }
+      const best = intervals.reduce<[number, number] | null>(
+        (acc, cur) => (!acc || cur[1] - cur[0] > acc[1] - acc[0] ? cur : acc),
+        null
+      );
+      if (best && best[1] - best[0] >= 250) {
+        frontTrack = { x0: best[0], x1: best[1], y: tTrackFrontY };
+      }
+    }
+    const hasFrontCorner =
+      isLShape &&
+      Boolean(
+        frontTrack &&
+          (transOnRight
+            ? Math.abs(frontTrack.x1 - tTrackRightX) < 5
+            : Math.abs(frontTrack.x0 - tTrackLeftX) < 5)
+      );
+    const tTrackTransY0 = isLShape ? tTrackBackY + cornerLen + cornerGap : tTrackBackY + 45;
+    const tTrackTransY1 = Math.max(
+      tTrackTransY0 + 200,
+      hasFrontCorner
+        ? tTrackFrontY - cornerLen - cornerGap
+        : countY >= 2
+          ? D - startY - 20
+          : D - ov - dims.apronT - 60
+    );
+    const tTrackTransCenterY = isLShape ? (tTrackTransY0 + tTrackTransY1) / 2 : D / 2;
+    const tTrackTransLenZ = Math.max(200, tTrackTransY1 - tTrackTransY0);
 
     if (config.includeTTrack) {
       shapes.push({
         kind: 'rect',
         category: 'tTrack',
-        x: (L - tTrackLenX) / 2,
+        x: tTrackLeftX,
         y: tTrackBackY - 9.5,
         w: tTrackLenX,
         h: 19,
@@ -272,7 +336,7 @@ export function getPieceMachining2D(
         shapes.push({
           kind: 'rect',
           category: 'tTrack',
-          x: (L - tTrackLenX) / 2,
+          x: tTrackLeftX,
           y: tTrackMidY - 9.5,
           w: tTrackLenX,
           h: 19,
@@ -293,6 +357,43 @@ export function getPieceMachining2D(
           fill: 'rgba(56, 189, 248, 0.28)',
           label: 'Canal T-Track Transversal',
           sizeLabel: `19 × ${Math.round(tTrackTransLenZ)} mm (prof. 9,5 mm)`
+        });
+        if (isLShape) {
+          const addCorner2D = (cx: number, cy: number, dirX: number, dirY: number) => {
+            shapes.push({
+              kind: 'rect',
+              category: 'tTrack',
+              x: dirX !== 0 ? (dirX < 0 ? cx - cornerLen : cx) : cx - 9.5,
+              y: dirY !== 0 ? (dirY < 0 ? cy - cornerLen : cy) : cy - 9.5,
+              w: dirX !== 0 ? cornerLen : 19,
+              h: dirY !== 0 ? cornerLen : 19,
+              color: '#0ea5e9',
+              fill: 'rgba(14, 165, 233, 0.4)',
+              label: 'Conector Quina T-Track 100 mm',
+              sizeLabel: '100 × 19 mm (Corte Duplo 45°)'
+            });
+          };
+          addCorner2D(tTrackTransX, tTrackBackY, transOnRight ? -1 : 1, 0);
+          addCorner2D(tTrackTransX, tTrackBackY, 0, 1);
+          if (hasFrontCorner) {
+            addCorner2D(tTrackTransX, tTrackFrontY, transOnRight ? -1 : 1, 0);
+            addCorner2D(tTrackTransX, tTrackFrontY, 0, -1);
+          }
+        }
+      }
+      if (frontTrack) {
+        const fw = frontTrack.x1 - frontTrack.x0;
+        shapes.push({
+          kind: 'rect',
+          category: 'tTrack',
+          x: frontTrack.x0,
+          y: frontTrack.y - 9.5,
+          w: fw,
+          h: 19,
+          color: '#38bdf8',
+          fill: 'rgba(56, 189, 248, 0.28)',
+          label: 'Canal T-Track Frontal',
+          sizeLabel: `${Math.round(fw)} × 19 mm (prof. 9,5 mm)`
         });
       }
     }
@@ -320,9 +421,17 @@ export function getPieceMachining2D(
             continue;
           }
           if (config.includeTTrack) {
-            if (Math.abs(hy - tTrackBackY) < ttMargin && Math.abs(hx - L / 2) <= tTrackLenX / 2 + ttMargin) continue;
-            if (tTrackLayout === 'double_long' && Math.abs(hy - tTrackMidY) < ttMargin && Math.abs(hx - L / 2) <= tTrackLenX / 2 + ttMargin) continue;
-            if (tTrackLayout === 'l_shape' && Math.abs(hx - tTrackTransX) < ttMargin && Math.abs(hy - tTrackTransCenterY) <= tTrackTransLenZ / 2 + ttMargin) continue;
+            const backMinX = isLShape ? (transOnRight ? tTrackLeftX : tTrackTransX - 15) : tTrackLeftX;
+            const backMaxX = isLShape ? (transOnRight ? tTrackTransX + 15 : tTrackRightX) : tTrackRightX;
+            if (Math.abs(hy - tTrackBackY) < ttMargin && hx >= backMinX - ttMargin && hx <= backMaxX + ttMargin) continue;
+            if (tTrackLayout === 'double_long' && Math.abs(hy - tTrackMidY) < ttMargin && hx >= tTrackLeftX - ttMargin && hx <= tTrackRightX + ttMargin) continue;
+            if (isLShape && Math.abs(hx - tTrackTransX) < ttMargin && hy >= tTrackBackY - ttMargin && hy <= (hasFrontCorner ? tTrackFrontY : tTrackTransY1) + ttMargin) continue;
+            if (
+              frontTrack &&
+              Math.abs(hy - frontTrack.y) < ttMargin &&
+              hx >= (hasFrontCorner && !transOnRight ? tTrackTransX - 15 : frontTrack.x0) - ttMargin &&
+              hx <= (hasFrontCorner && transOnRight ? tTrackTransX + 15 : frontTrack.x1) + ttMargin
+            ) continue;
           }
           shapes.push({
             kind: 'circle',

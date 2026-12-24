@@ -770,15 +770,42 @@ export function computeWorkbenchModel(
             id: 'hw_ttrack',
             name: 'Trilhos T-Track Alumínio Anodizado (19 × 9,5 mm)',
             category: 'Acessórios' as any,
-            spec:
+            spec: `${
               (config.tTrackLayout ?? 'double_long') === 'l_shape'
-                ? '1 trilho longitudinal + 1 trilho transversal fresados rente ao tampo'
-                : '2 trilhos longitudinais paralelos fresados rente ao tampo',
+                ? 'Trilhos com junção em quina 90° (longitudinal + transversal) fresados rente ao tampo'
+                : '2 trilhos longitudinais paralelos fresados rente ao tampo'
+            } • Cor: ${
+              (config.tTrackColor ?? 'white') === 'blue'
+                ? 'Azul Anodizado'
+                : (config.tTrackColor ?? 'white') === 'red'
+                  ? 'Vermelho Anodizado'
+                  : 'Branco / Prata'
+            }`,
             qty: 2,
             unit: 'br',
             unitWeightKg: 0.9,
             defaultUnitPriceBRL: 110
-          }
+          },
+          ...((config.tTrackLayout ?? 'double_long') === 'l_shape'
+            ? [
+                {
+                  id: 'hw_ttrack_corner',
+                  name: 'Conectores de Quina T-Track 100 mm (Corte Duplo 45°)',
+                  category: 'Acessórios' as any,
+                  spec: `Perfil 19 × 9,5 mm com ponta em V 45° para encaixe em quina encostado nos trilhos • Cor: ${
+                    (config.tTrackColor ?? 'white') === 'blue'
+                      ? 'Azul'
+                      : (config.tTrackColor ?? 'white') === 'red'
+                        ? 'Vermelho'
+                        : 'Branco/Prata'
+                  }`,
+                  qty: 4,
+                  unit: 'un',
+                  unitWeightKg: 0.05,
+                  defaultUnitPriceBRL: 35
+                }
+              ]
+            : [])
         ]
       : []),
     ...(config.includeVise

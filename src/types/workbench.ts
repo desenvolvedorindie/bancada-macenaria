@@ -81,6 +81,7 @@ export interface WorkbenchConfig {
   dogHoleDiameterMm?: 19 | 20;
   includeTTrack?: boolean;
   tTrackLayout?: 'double_long' | 'l_shape';
+  tTrackColor?: 'white' | 'blue' | 'red';
   includeVise?: boolean;
   visePosition?: 'front_left' | 'front_right' | 'side_right';
 

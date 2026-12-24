@@ -892,8 +892,39 @@ export const ConfigSidebar: React.FC<{ visible: boolean }> = ({ visible }) => {
                   </button>
                 ))}
               </div>
+              <label className="field-label" style={{ marginTop: 6 }}>
+                Cor do Alumínio (T-Track)
+              </label>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+                {(
+                  [
+                    ['white', 'Branco', '#e2e8f0'],
+                    ['blue', 'Azul', '#2563eb'],
+                    ['red', 'Vermelho', '#dc2626']
+                  ] as const
+                ).map(([colorKey, label, swatch]) => (
+                  <button
+                    key={colorKey}
+                    className={`btn ${(cfg.tTrackColor ?? 'white') === colorKey ? 'active' : ''}`}
+                    style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}
+                    onClick={() => updateConfig({ tTrackColor: colorKey })}
+                  >
+                    <span
+                      style={{
+                        width: 9,
+                        height: 9,
+                        borderRadius: '50%',
+                        background: swatch,
+                        border: '1px solid rgba(255,255,255,0.45)',
+                        flexShrink: 0
+                      }}
+                    />
+                    {label}
+                  </button>
+                ))}
+              </div>
               <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                Sugestão: traseiro contínuo + faixa livre longe da serra e tupia
+                Junção em quina 90° + faixa frontal livre longe da serra e tupia
               </span>
             </div>
           )}

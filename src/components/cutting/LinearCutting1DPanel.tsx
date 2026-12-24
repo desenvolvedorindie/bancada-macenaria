@@ -61,6 +61,15 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
     joints: true,
     rounding: true
   });
+  const [hoveredBarFeature, setHoveredBarFeature] = React.useState<{
+    barIndex: number;
+    faceId: BarFace;
+    segStartMm: number;
+    segLenMm: number;
+    x1: number;
+    x2: number;
+    cy: number;
+  } | null>(null);
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10, minHeight: 0 }}>
       {/* Toolbar 1D */}
@@ -307,6 +316,22 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
                         const fill = SEG_COLORS[idx % SEG_COLORS.length];
                         const isSel = selectedPartKey === seg.pieceKey;
                         const showText = seg.lengthMm >= bar.barLengthMm * 0.08;
+                        const hoverProps = (x1: number, x2: number, cy = 24) => ({
+                          style: { cursor: 'help' as const },
+                          onPointerMove: (e: React.PointerEvent) => {
+                            e.stopPropagation();
+                            setHoveredBarFeature({
+                              barIndex: bar.barIndex,
+                              faceId: face.id,
+                              segStartMm: x,
+                              segLenMm: seg.lengthMm,
+                              x1,
+                              x2,
+                              cy
+                            });
+                          },
+                          onPointerLeave: () => setHoveredBarFeature(null)
+                        });
                         return (
                           <g
                             key={seg.id}
@@ -337,6 +362,7 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
                                         fill="rgba(249, 115, 22, 0.38)"
                                         stroke="#f97316"
                                         strokeWidth={2}
+                                        {...hoverProps(0, 14, 41)}
                                       >
                                         <title>Arredondamento Inferior Esquerdo — Raio R 25 mm</title>
                                       </path>
@@ -345,25 +371,30 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
                                         fill="rgba(249, 115, 22, 0.38)"
                                         stroke="#f97316"
                                         strokeWidth={2}
+                                        {...hoverProps(seg.lengthMm - 14, seg.lengthMm, 41)}
                                       >
                                         <title>Arredondamento Inferior Direito — Raio R 25 mm</title>
                                       </path>
                                     </>
                                   )}
                                   {barFilters.holes &&
-                                    [-0.42, -0.25, -0.08, 0.08, 0.25, 0.42].map((frac, fi) => (
-                                      <circle
-                                        key={fi}
-                                        cx={seg.lengthMm * (0.5 + frac)}
-                                        cy={24}
-                                        r={6}
-                                        fill="#0f172a"
-                                        stroke="#f43f5e"
-                                        strokeWidth={2}
-                                      >
-                                        <title>{`Furo Chumbador Parede Ø 12 mm (Esq=${Math.round(seg.lengthMm * (0.5 + frac))} mm • Dir=${Math.round(seg.lengthMm * (0.5 - frac))} mm)`}</title>
-                                      </circle>
-                                    ))}
+                                    [-0.42, -0.25, -0.08, 0.08, 0.25, 0.42].map((frac, fi) => {
+                                      const hx = seg.lengthMm * (0.5 + frac);
+                                      return (
+                                        <circle
+                                          key={fi}
+                                          cx={hx}
+                                          cy={24}
+                                          r={6}
+                                          fill="#0f172a"
+                                          stroke="#f43f5e"
+                                          strokeWidth={2}
+                                          {...hoverProps(hx, hx, 24)}
+                                        >
+                                          <title>{`Furo Chumbador Parede Ø 12 mm (Esq=${Math.round(hx)} mm • Dir=${Math.round(seg.lengthMm - hx)} mm)`}</title>
+                                        </circle>
+                                      );
+                                    })}
                                 </g>
                               )}
 
@@ -385,6 +416,7 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
                                         fill="#0f172a"
                                         stroke="#f43f5e"
                                         strokeWidth={2}
+                                        {...hoverProps(wingX, wingX, 24)}
                                       >
                                         <title>{`Furo Parafuso + Borboleta Ø 8 mm (Esq=${Math.round(wingX)} mm • Dir=${Math.round(seg.lengthMm - wingX)} mm)`}</title>
                                       </circle>
@@ -416,6 +448,7 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
                                         fill="#0f172a"
                                         stroke="#f43f5e"
                                         strokeWidth={1.8}
+                                        {...hoverProps(fx, fx, 24 + dy)}
                                       >
                                         <title>
                                           {isOuterFace
@@ -445,6 +478,7 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
                                         fill="#0f172a"
                                         stroke="#f43f5e"
                                         strokeWidth={1.5}
+                                        {...hoverProps(cx, cx, cy)}
                                       >
                                         <title>Furo Fixação Rodízio (Base da Perna)</title>
                                       </circle>
@@ -469,6 +503,7 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
                                         fill="#0f172a"
                                         stroke="#f43f5e"
                                         strokeWidth={1.5}
+                                        {...hoverProps(cx, cx, cy)}
                                       >
                                         <title>{`Furo Fixação Rodízio Ø 6 mm (X=${Math.round(cx)} mm)`}</title>
                                       </circle>
@@ -490,6 +525,7 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
                                       fill="#0f172a"
                                       stroke="#38bdf8"
                                       strokeWidth={1.5}
+                                      {...hoverProps(cx, cx, 24)}
                                     >
                                       <title>{`Furo Dobradiça Externa 4" (X=${Math.round(cx)} mm)`}</title>
                                     </circle>
@@ -513,6 +549,7 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
                                         fill="#0f172a"
                                         stroke="#f43f5e"
                                         strokeWidth={1.5}
+                                        {...hoverProps(cx, cx, cy)}
                                       >
                                         <title>Furo Fixação Trinco Ferrolho 4"</title>
                                       </circle>
@@ -540,6 +577,7 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
                                         fill="#0f172a"
                                         stroke="#f43f5e"
                                         strokeWidth={2}
+                                        {...hoverProps(bx, bx, 24)}
                                       >
                                         <title>{`Furo Parafuso + Borboleta Ø 8 mm (X=${Math.round(bx)} mm)`}</title>
                                       </circle>
@@ -567,6 +605,7 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
                                         fill="rgba(15, 23, 42, 0.72)"
                                         stroke="#fbbf24"
                                         strokeWidth={2}
+                                        {...hoverProps(nx, nx + nw, 24)}
                                       >
                                         <title>{`Cava Meia-Madeira p/ Travessa (${model.dims.strT}×${Math.round(model.dims.railH / 2)} mm)`}</title>
                                       </rect>
@@ -597,6 +636,7 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
                                     fill={jFill}
                                     stroke={jStroke}
                                     strokeWidth={2}
+                                    {...hoverProps(mx - jw / 2, mx + jw / 2, 24)}
                                   >
                                     <title>{`Encaixe ${JOINT_LABELS[jointType]} p/ Sarrafo da Base`}</title>
                                   </rect>
@@ -679,6 +719,7 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
                                           fill={jFill}
                                           stroke={jStroke}
                                           strokeWidth={2}
+                                          {...hoverProps(cx - nw / 2, cx + nw / 2, 24)}
                                         >
                                           <title>{`Cava Meia-Madeira (${model.dims.railT}×${Math.round(model.dims.strH / 2)} mm • Esq=${Math.round(cx)} mm • Dir=${Math.round(seg.lengthMm - cx)} mm)`}</title>
                                         </rect>
@@ -742,6 +783,56 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
                           )}
                         </g>
                       )}
+
+                      {/* Linhas de cota até os lados da madeira no hover */}
+                      {hoveredBarFeature &&
+                        hoveredBarFeature.barIndex === bar.barIndex &&
+                        hoveredBarFeature.faceId === face.id && (() => {
+                          const hb = hoveredBarFeature;
+                          const dL = Math.round(hb.x1);
+                          const dR = Math.round(hb.segLenMm - hb.x2);
+                          const lc = '#facc15';
+                          const renderBadge = (bx: number, by: number, txt: string) => {
+                            const bw = Math.max(46, txt.length * 10 + 10);
+                            return (
+                              <g transform={`translate(${bx}, ${by})`}>
+                                <rect x={-bw / 2} y={-10} width={bw} height={20} rx={4} fill="rgba(15, 23, 42, 0.94)" stroke={lc} strokeWidth={1.5} />
+                                <text
+                                  x={0}
+                                  y={1}
+                                  textAnchor="middle"
+                                  dominantBaseline="middle"
+                                  fill="#fef08a"
+                                  fontSize={14}
+                                  fontWeight={800}
+                                  fontFamily="JetBrains Mono, monospace"
+                                >
+                                  {txt}
+                                </text>
+                              </g>
+                            );
+                          };
+                          return (
+                            <g transform={`translate(${hb.segStartMm}, 5)`} style={{ pointerEvents: 'none' }}>
+                              {hb.x1 > 0 && (
+                                <>
+                                  <line x1={0} y1={hb.cy} x2={hb.x1} y2={hb.cy} stroke={lc} strokeWidth={2.5} strokeDasharray="6,4" />
+                                  <line x1={0} y1={hb.cy - 10} x2={0} y2={hb.cy + 10} stroke={lc} strokeWidth={2.5} />
+                                  <line x1={hb.x1} y1={hb.cy - 8} x2={hb.x1} y2={hb.cy + 8} stroke={lc} strokeWidth={2.5} />
+                                  {renderBadge(hb.x1 / 2, hb.cy - 13, `${dL} mm`)}
+                                </>
+                              )}
+                              {hb.x2 < hb.segLenMm && (
+                                <>
+                                  <line x1={hb.x2} y1={hb.cy} x2={hb.segLenMm} y2={hb.cy} stroke={lc} strokeWidth={2.5} strokeDasharray="6,4" />
+                                  <line x1={hb.x2} y1={hb.cy - 8} x2={hb.x2} y2={hb.cy + 8} stroke={lc} strokeWidth={2.5} />
+                                  <line x1={hb.segLenMm} y1={hb.cy - 10} x2={hb.segLenMm} y2={hb.cy + 10} stroke={lc} strokeWidth={2.5} />
+                                  {renderBadge((hb.x2 + hb.segLenMm) / 2, hb.cy - 13, `${dR} mm`)}
+                                </>
+                              )}
+                            </g>
+                          );
+                        })()}
                     </svg>
                   </div>
                 );
