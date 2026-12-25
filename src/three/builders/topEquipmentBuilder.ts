@@ -1,0 +1,64 @@
+import * as THREE from 'three';
+import { buildBoschGts254 } from '../tableSawGts254';
+import { buildFnicelC8RouterTable, buildRouterTableRt0700 } from '../routerTableRt0700';
+import type { SceneBuildContext } from './sceneBuildTypes';
+import type { TopLayoutData } from './topLayoutComputed';
+
+export function buildTopEquipmentSection(ctx: SceneBuildContext, layout: TopLayoutData) {
+  const { config, dims } = ctx.model;
+  const effTopTM = dims.effectiveTopT / 1000;
+
+  // 1b. SERRA DE BANCADA BOSCH GTS 254 EMBUTIDA
+  if (layout.hasSawCutout) {
+    const sawModel = buildBoschGts254(config.tableSawExtensionMm ?? 0);
+    sawModel.position.set(layout.sawCenterX, effTopTM, layout.sawCenterZ);
+    sawModel.rotation.y = -Math.PI / 2;
+    sawModel.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const m = obj as THREE.Mesh;
+        m.castShadow = true;
+        m.receiveShadow = true;
+        m.userData = {
+          partKey: 'hw_table_saw',
+          label: 'Serra de Bancada Bosch GTS 254 (sem pés)',
+          module: 'Equipamento Embutido',
+          dimensions: '690 × 690 × 340 mm (Recorte 690 × 690 mm)',
+          material: '1800W • Disco 254 mm',
+          weightLabel: '19.6 kg'
+        };
+        ctx.selectableMeshes.push(m);
+      }
+    });
+    ctx.tableSawGroup.add(sawModel);
+  }
+
+  // 1c. TUPIA INVERTIDA
+  if (layout.hasRouterCutout) {
+    const routerModel = layout.isFnicelC8 ? buildFnicelC8RouterTable() : buildRouterTableRt0700();
+    routerModel.position.set(layout.routerCenterX, effTopTM, layout.routerCenterZ);
+    routerModel.rotation.y = THREE.MathUtils.degToRad(layout.routerRotDeg);
+    routerModel.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const m = obj as THREE.Mesh;
+        m.castShadow = true;
+        m.receiveShadow = true;
+        m.userData = {
+          partKey: 'hw_router_rt0700',
+          label: layout.isFnicelC8
+            ? 'Placa Tupia CNC FNICEL C8 240 × 200 mm (Conjunto A)'
+            : 'Tupia Makita RT0700CX3 + Placa Elevatória',
+          module: 'Equipamento Embutido',
+          dimensions: layout.isFnicelC8
+            ? 'Placa CNC 240 × 200 × 5 mm • Furo 170 × 140 mm • Encosto 60 mm + Goniômetro'
+            : 'Placa 205 × 164 × 5 mm • Furo 136 × 136 mm',
+          material: layout.isFnicelC8
+            ? 'Liga de Alumínio CNC + Encosto Alumínio + Base Transparente Ø 65 mm'
+            : '710W • Ø 65 mm • Elevador 101 mm',
+          weightLabel: layout.isFnicelC8 ? '3.2 kg' : '2.8 kg'
+        };
+        ctx.selectableMeshes.push(m);
+      }
+    });
+    ctx.routerGroup.add(routerModel);
+  }
+}

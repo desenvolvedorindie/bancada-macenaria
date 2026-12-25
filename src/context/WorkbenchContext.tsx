@@ -23,78 +23,9 @@ import {
   WorkbenchProject
 } from '../types/workbench';
 import { syncPurchasesFromModel } from '../utils/bomSync';
-import { computeAllCuttingPlans, ProjectCuttingSummary, resolveSheetDimensions } from '../utils/cuttingGroups';
+import { computeAllCuttingPlans, resolveSheetDimensions } from '../utils/cuttingGroups';
 import { computeWorkbenchModel } from '../utils/workbenchEngine';
-
-interface WorkbenchContextValue {
-  projects: WorkbenchProject[];
-  currentProject: WorkbenchProject;
-  model: BenchGeometryModel;
-  cutting: ProjectCuttingSummary;
-  purchases: PurchaseItem[];
-  viewMode: ViewMode;
-  setViewMode: (m: ViewMode) => void;
-  theme: 'dark' | 'light';
-  toggleTheme: () => void;
-
-  // Config & Presets
-  updateConfig: (patch: Partial<WorkbenchConfig>) => void;
-  applyPreset: (presetId: string) => void;
-  updateCuttingSettings: (patch: Partial<CuttingSettings>) => void;
-
-  // Projetos
-  selectProject: (id: string) => void;
-  addProject: (name?: string) => void;
-  duplicateCurrentProject: () => void;
-  renameCurrentProject: (name: string) => void;
-  deleteCurrentProject: () => void;
-  exportCurrentProject: () => void;
-  importProjectFromFile: (file: File) => Promise<void>;
-
-  // Compras / BOM
-  updatePurchaseItem: (id: string, patch: Partial<PurchaseItem>) => void;
-  addCustomPurchaseItem: (item: Omit<PurchaseItem, 'id' | 'sourceKey' | 'isCustom'>) => void;
-  deletePurchaseItem: (id: string) => void;
-  resetDefaultPrices: () => void;
-
-  // Estado 3D & Seleção
-  selectedPartKey: string | null;
-  setSelectedPartKey: (key: string | null) => void;
-  animationProgress: number;
-  setAnimationProgress: (v: number | ((prev: number) => number)) => void;
-  isPlaying: boolean;
-  setIsPlaying: (v: boolean | ((prev: boolean) => boolean)) => void;
-  explodedView: boolean;
-  setExplodedView: (v: boolean) => void;
-  xrayTop: boolean;
-  setXrayTop: (v: boolean) => void;
-  showWallAndFloor: boolean;
-  setShowWallAndFloor: (v: boolean) => void;
-  showHuman: boolean;
-  setShowHuman: (v: boolean) => void;
-  showDimensions: boolean;
-  setShowDimensions: (v: boolean) => void;
-  stressMap: boolean;
-  setStressMap: (v: boolean) => void;
-  groupVisibility: WorkbenchGroupVisibility;
-  toggleGroupVisibility: (key: WorkbenchGroupKey) => void;
-  resetGroupVisibility: () => void;
-  cameraRequest: { preset: CameraPreset; seq: number } | null;
-  requestCamera: (preset: CameraPreset) => void;
-}
-
-const DEFAULT_GROUP_VISIBILITY: WorkbenchGroupVisibility = {
-  top: true,
-  apron: true,
-  leftLeg: true,
-  rightLeg: true,
-  stretchers: true,
-  lowerShelf: true,
-  wallMount: true,
-  tableSaw: true,
-  router: true,
-  miterSaw: true
-};
+import { DEFAULT_GROUP_VISIBILITY, WorkbenchContextValue } from './workbenchContextTypes';
 
 function computeAutoApronHeightMm(cfg: WorkbenchConfig): number {
   const legSec = ALL_LUMBER_SECTIONS[cfg.legSectionId] ?? ALL_LUMBER_SECTIONS['70x70'];
