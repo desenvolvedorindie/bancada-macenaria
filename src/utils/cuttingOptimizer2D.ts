@@ -183,10 +183,10 @@ export function optimizeCuttingPlan2D(
           bestRotated = false;
         }
       }
-      // Rotated 90° (fallback apenas quando não couber no comprido)
+      // Rotated 90° (compara pelo melhor encaixe, com leve desempate a favor de sem rotação)
       if (canRot && item.widthMm <= r.w && item.lengthMm <= r.h) {
         const leftover = Math.min(r.w - item.widthMm, r.h - item.lengthMm);
-        const score = 100_000 + r.y * 0.5 + leftover;
+        const score = 2 + r.y * 0.5 + leftover;
         if (score < bestScore) {
           bestScore = score;
           bestRectIdx = i;

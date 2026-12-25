@@ -170,10 +170,10 @@ export const ToolsWorkspace: React.FC = () => {
         : []),
       {
         id: 'tool_router_roundover',
-        name: 'Fresa de Arredondamento (Roundover) c/ Rolamento (R3 ou R6 mm)',
+        name: 'Fresas de Arredondamento (Roundover) c/ Rolamento (R3 mm e R12,7 mm / ½")',
         category: 'Brocas & Gabaritos',
-        spec: 'Haste 6 mm ou 1/4" com rolamento guia',
-        usedIn: 'Quebra e arredondamento confortável das bordas do tampo, prateleiras, batente e pernas',
+        spec: 'Haste 6 mm ou 1/4" com rolamento guia (R3 mm quebra-quina + R12,7 mm batente)',
+        usedIn: 'Quebra-quina R2–R3 mm no tampo/lado interno do batente e arredondamento R12–R14 mm na crista frontal do batente de parede',
         required: true
       },
       ...(cfg.includeTTrack
@@ -350,44 +350,68 @@ export const ToolsWorkspace: React.FC = () => {
       className="planar-workspace"
       style={{ flexDirection: 'column', padding: 16, gap: 12, overflow: 'auto' }}
     >
-      <div className="summary-strip">
-        <div className="summary-card">
-          <div className="summary-card-label">Ferramentas do Projeto</div>
-          <div className="summary-card-value">{tools.length} itens</div>
+      <div className="kpi-grid">
+        <div className="kpi-card">
+          <span className="kpi-label">Ferramentas do Projeto</span>
+          <span className="kpi-value" style={{ color: 'var(--primary)' }}>
+            {tools.length} itens
+          </span>
+          <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+            Lista completa para corte, furação e montagem
+          </span>
         </div>
-        <div className="summary-card">
-          <div className="summary-card-label">Já Tenho</div>
-          <div className="summary-card-value" style={{ color: 'var(--success)' }}>
+
+        <div className="kpi-card">
+          <span className="kpi-label">Já Tenho</span>
+          <span className="kpi-value" style={{ color: 'var(--success)' }}>
             {ownedCount}
-          </div>
+          </span>
+          <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+            {tools.length > 0 ? `${Math.round((ownedCount / tools.length) * 100)}% do checklist` : '0%'}
+          </span>
         </div>
-        <div className="summary-card">
-          <div className="summary-card-label">Faltam / Providenciar</div>
-          <div
-            className="summary-card-value"
+
+        <div className="kpi-card">
+          <span className="kpi-label">Faltam / Providenciar</span>
+          <span
+            className="kpi-value"
             style={{ color: missingCount > 0 ? 'var(--accent)' : 'var(--success)' }}
           >
             {missingCount}
-          </div>
+          </span>
+          <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+            {missingCount > 0 ? 'Itens pendentes para compra/empréstimo' : 'Tudo pronto para montar'}
+          </span>
         </div>
-        <div className="summary-card">
-          <div className="summary-card-label">Opcionais Ativos</div>
-          <div className="summary-card-value" style={{ fontSize: '0.82rem' }}>
+
+        <div className="kpi-card">
+          <span className="kpi-label">Opcionais Ativos</span>
+          <span className="kpi-value" style={{ fontSize: 13, lineHeight: 1.35 }}>
             {[
               cfg.includeDogHoles ? `Dog Holes Ø${cfg.dogHoleDiameterMm ?? 20}` : null,
               cfg.includeTTrack ? 'T-Track' : null,
               cfg.includeTableSaw ? 'GTS 254' : null,
-              cfg.includeRouterTable ? 'RT0700' : null
+              cfg.includeRouterTable ? 'RT0700' : null,
+              cfg.includeMiterSaw ? 'Esquadria 254' : null
             ]
               .filter(Boolean)
               .join(' • ') || 'Estrutura Base'}
-          </div>
+          </span>
         </div>
       </div>
 
-      <div className="panel-card">
-        <div className="panel-card-header" style={{ flexWrap: 'wrap', gap: 10 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      <div className="card" style={{ padding: 14 }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 10,
+            marginBottom: 10
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600 }}>
             <Wrench size={16} color="var(--accent)" />
             <span>Lista de Ferramentas para Montagem Completa</span>
           </div>

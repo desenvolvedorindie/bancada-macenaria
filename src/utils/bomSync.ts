@@ -53,7 +53,6 @@ export function syncPurchasesFromModel(
   }
 
   const synced: PurchaseItem[] = [];
-  const { widthMm: sheetW, heightMm: sheetH } = resolveSheetDimensions(settings);
   const barLen = resolveBarLengthMm(settings);
 
   const upsert = (
@@ -78,6 +77,7 @@ export function syncPurchasesFromModel(
   // 1. Chapas 2D
   for (const plan of cutting.sheetPlans) {
     if (plan.totalSheets <= 0) continue;
+    const { widthMm: sheetW, heightMm: sheetH } = resolveSheetDimensions(settings, plan.groupKey);
     upsert(plan.groupKey, {
       name: `Chapa ${plan.material} ${plan.thicknessMm} mm`,
       category: 'Chapas',
@@ -90,7 +90,7 @@ export function syncPurchasesFromModel(
 
   // 2. Barrotes / Caibros / Sarrafos 1D
   for (const lp of cutting.linearPlans) {
-    if (lp.totalBars <= 0) continue;
+    if (lp.totalBars <= 0 || lp.groupKey.startsWith('ttrack::')) continue;
     upsert(lp.groupKey, {
       name: `${lp.material} — ${lp.sectionLabel}`,
       category: 'Madeira Maciça',
@@ -101,8 +101,23 @@ export function syncPurchasesFromModel(
     });
   }
 
+  const tTrackPlan = cutting.linearPlans.find((lp) => lp.groupKey === 'ttrack::19x9.5');
+  const tTrackBarLenM = resolveBarLengthMm(settings, 'ttrack::19x9.5') / 1000;
+
   // 3. Ferragens & Insumos
   for (const hw of model.hardware) {
+    if (hw.id === 'hw_ttrack' && tTrackPlan) {
+      const buyMeters = Math.round(tTrackPlan.totalBars * tTrackBarLenM * 100) / 100;
+      upsert(`hw::${hw.id}`, {
+        name: hw.name,
+        category: hw.category,
+        spec: `${hw.spec} • ${tTrackPlan.totalUsedM.toFixed(2)} m úteis (${tTrackPlan.totalBars} barra(s) de ${tTrackBarLenM.toFixed(2).replace('.', ',')} m, aprov. ${tTrackPlan.efficiencyPct.toFixed(0)}%)`,
+        qty: buyMeters,
+        unit: 'm',
+        unitPriceBRL: 65
+      });
+      continue;
+    }
     upsert(`hw::${hw.id}`, {
       name: hw.name,
       category: hw.category,

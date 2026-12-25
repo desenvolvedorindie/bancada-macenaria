@@ -29,6 +29,12 @@ export function loadProjectsFromStorage(): {
     if (raw) {
       const parsed = JSON.parse(raw) as WorkbenchProject[];
       if (Array.isArray(parsed) && parsed.length > 0) {
+        // Migra projetos legados que tinham 'lcm_500x500' para a nova Placa FNICEL C8 240×200 mm
+        for (const p of parsed) {
+          if ((p.config as unknown as Record<string, unknown>)?.routerKitId === 'lcm_500x500') {
+            p.config.routerKitId = 'fnicel_c8_240x200';
+          }
+        }
         const savedActive = window.localStorage.getItem(ACTIVE_ID_KEY);
         const activeId = parsed.some((p) => p.id === savedActive) ? savedActive! : parsed[0].id;
         return { projects: parsed, activeProjectId: activeId };

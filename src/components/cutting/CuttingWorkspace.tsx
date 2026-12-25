@@ -24,7 +24,9 @@ export const CuttingWorkspace: React.FC = () => {
     const bars = cutting.linearPlans.map((lp) => ({
       key: lp.groupKey,
       kind: 'lumber' as const,
-      label: `Barrote ${lp.sectionLabel} (${lp.totalBars})`
+      label: lp.groupKey.startsWith('ttrack::')
+        ? `Trilho T-Track ${lp.sectionLabel} (${lp.totalBars})`
+        : `Barrote ${lp.sectionLabel} (${lp.totalBars})`
     }));
     return [...sheets, ...bars];
   }, [cutting]);

@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Printer } from 'lucide-react';
 import { BAR_STANDARDS } from '../../data/catalogs';
 import { useWorkbench } from '../../context/WorkbenchContext';
-import { BarLengthStandardId, CuttingSettings, RailJointType } from '../../types/workbench';
+import { BarGroupOverride, BarLengthStandardId, CuttingSettings, RailJointType } from '../../types/workbench';
+import { resolveBarSettingsForGroup } from '../../utils/cuttingGroups';
 import { LinearCuttingGroupResult } from '../../utils/cuttingOptimizer1D';
 import { printLinearCuttingPlan } from '../../utils/printPlans';
 
@@ -70,6 +71,24 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
     x2: number;
     cy: number;
   } | null>(null);
+  const isTTrackGroup = group.groupKey.startsWith('ttrack::');
+  const groupBar = useMemo(
+    () => resolveBarSettingsForGroup(settings, group.groupKey),
+    [settings, group.groupKey]
+  );
+
+  const updateGroupBarSettings = (patch: Partial<BarGroupOverride>) => {
+    onUpdateSettings({
+      barGroupOverrides: {
+        ...(settings.barGroupOverrides ?? {}),
+        [group.groupKey]: {
+          ...(settings.barGroupOverrides?.[group.groupKey] ?? {}),
+          ...patch
+        }
+      }
+    });
+  };
+
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10, minHeight: 0 }}>
       {/* Toolbar 1D */}
@@ -87,8 +106,10 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
           <select
             className="select"
             style={{ width: 200 }}
-            value={settings.barStandard}
-            onChange={(e) => onUpdateSettings({ barStandard: e.target.value as BarLengthStandardId })}
+            value={groupBar.barStandard}
+            onChange={(e) =>
+              updateGroupBarSettings({ barStandard: e.target.value as BarLengthStandardId })
+            }
           >
             {BAR_STANDARDS.map((b) => (
               <option key={b.id} value={b.id}>
@@ -97,18 +118,20 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
             ))}
           </select>
 
-          {settings.barStandard === 'custom' && (
+          {groupBar.barStandard === 'custom' && (
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5 }}>
               Comp.:
               <input
                 type="number"
                 className="input"
                 style={{ width: 82 }}
-                min={1000}
+                min={400}
                 max={6000}
                 step={100}
-                value={settings.customBarLengthMm}
-                onChange={(e) => onUpdateSettings({ customBarLengthMm: Number(e.target.value) })}
+                value={groupBar.customBarLengthMm}
+                onChange={(e) =>
+                  updateGroupBarSettings({ customBarLengthMm: Number(e.target.value) })
+                }
               />
               mm
             </label>
@@ -123,49 +146,53 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
               min={0}
               max={10}
               step={0.1}
-              value={settings.barKerfMm}
+              value={groupBar.barKerfMm}
               onChange={(e) => {
                 const v = Number(e.target.value);
-                if (Number.isFinite(v) && v >= 0) onUpdateSettings({ barKerfMm: v });
+                if (Number.isFinite(v) && v >= 0) updateGroupBarSettings({ barKerfMm: v });
               }}
             />
             mm
           </label>
 
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginLeft: 4 }}>
-            <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Faces:</span>
-            <button
-              className={`btn btn-sm ${faceView === 'all' ? 'active' : ''}`}
-              onClick={() => setFaceView('all')}
-            >
-              Todas (4)
-            </button>
-            {BAR_FACES.map((f) => (
-              <button
-                key={f.id}
-                className={`btn btn-sm ${faceView === f.id ? 'active' : ''}`}
-                onClick={() => setFaceView(f.id)}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
+          {!isTTrackGroup && (
+            <>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginLeft: 4 }}>
+                <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Faces:</span>
+                <button
+                  className={`btn btn-sm ${faceView === 'all' ? 'active' : ''}`}
+                  onClick={() => setFaceView('all')}
+                >
+                  Todas (4)
+                </button>
+                {BAR_FACES.map((f) => (
+                  <button
+                    key={f.id}
+                    className={`btn btn-sm ${faceView === f.id ? 'active' : ''}`}
+                    onClick={() => setFaceView(f.id)}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
 
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, marginLeft: 4 }}>
-            <input
-              type="checkbox"
-              checked={showBarMachining}
-              onChange={(e) => setShowBarMachining(e.target.checked)}
-            />
-            Furos & Marcações
-          </label>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, marginLeft: 4 }}>
+                <input
+                  type="checkbox"
+                  checked={showBarMachining}
+                  onChange={(e) => setShowBarMachining(e.target.checked)}
+                />
+                Furos & Marcações
+              </label>
+            </>
+          )}
         </div>
 
         <button
           className="btn btn-primary"
           onClick={() => printLinearCuttingPlan(projectName, allGroups)}
         >
-          <Printer size={13} /> Imprimir Barrotes / PDF
+          <Printer size={13} /> {isTTrackGroup ? 'Imprimir T-Track / PDF' : 'Imprimir Barrotes / PDF'}
         </button>
       </div>
 
@@ -217,7 +244,7 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
         </div>
       )}
 
-      {showBarMachining && (
+      {!isTTrackGroup && showBarMachining && (
         <div
           style={{
             display: 'flex',
@@ -265,7 +292,11 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
       {/* Diagrama Barra a Barra (com todas as faces ou face selecionada) */}
       <div className="panel-scroll" style={{ padding: 0, gap: 10 }}>
         {group.bars.map((bar) => {
-          const facesToShow = faceView === 'all' ? BAR_FACES : BAR_FACES.filter((f) => f.id === faceView);
+          const facesToShow = isTTrackGroup
+            ? [{ id: 'top' as const, label: 'Trilho' }]
+            : faceView === 'all'
+              ? BAR_FACES
+              : BAR_FACES.filter((f) => f.id === faceView);
           return (
             <div key={bar.barIndex} className="card" style={{ padding: 10, gap: 6 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>

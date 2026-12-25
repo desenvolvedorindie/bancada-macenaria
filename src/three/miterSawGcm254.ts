@@ -6,13 +6,16 @@ import * as THREE from 'three';
  * - Origem (0, 0, 0): centro da mesa giratória ao nível inferior da base (y = 0 apoiado no tampo).
  * - Frente da máquina voltada para +Z (braço de meia-esquadria e manopla frontal em +Z).
  * - Parâmetro `miterAngleDeg`: ângulo da meia-esquadria (-47° Esq. até +52° Dir.).
+ * - Parâmetro `bevelAngleDeg`: inclinação do bisel (-45° Esq. até +45° Dir.).
  */
-export function buildBoschMiterSaw254(miterAngleDeg = 0): THREE.Group {
+export function buildBoschMiterSaw254(miterAngleDeg = 0, bevelAngleDeg = 0): THREE.Group {
   const root = new THREE.Group();
   root.name = 'BoschMiterSaw254';
 
   const clampedMiter = Math.max(-47, Math.min(52, miterAngleDeg));
   const miterRad = THREE.MathUtils.degToRad(-clampedMiter);
+  const clampedBevel = Math.max(-45, Math.min(45, bevelAngleDeg));
+  const bevelRad = THREE.MathUtils.degToRad(clampedBevel);
 
   // Materiais Bosch Professional
   const boschBlueMat = new THREE.MeshStandardMaterial({
@@ -421,12 +424,12 @@ export function buildBoschMiterSaw254(miterAngleDeg = 0): THREE.Group {
   frontKnob.position.set(0, tableH - 0.02, 0.382);
   miterGroup.add(frontKnob);
 
-  // Pé ajustável preto sob a ponta do braço frontal
+  // Pé ajustável preto sob a ponta do braço frontal (recolhido acima do rebaixo de 50 mm para giro livre em ±52°)
   const frontArmFoot = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.014, 0.016, 0.056, 14),
+    new THREE.CylinderGeometry(0.014, 0.016, 0.006, 14),
     blackPlasticMat
   );
-  frontArmFoot.position.set(0, 0.028, 0.305);
+  frontArmFoot.position.set(0, 0.054, 0.305);
   miterGroup.add(frontArmFoot);
 
   // ============================================================================
@@ -440,13 +443,16 @@ export function buildBoschMiterSaw254(miterAngleDeg = 0): THREE.Group {
   rearNeck.position.set(0, tableH - 0.022, -0.155);
   miterGroup.add(rearNeck);
 
+  const bevelCenterY = tableH + 0.046;
+  const bevelCenterZ = -0.215;
+
   // Eixo/tambor de articulação do bisel (45° Esq / 45° Dir — item 21)
   const bevelDrum = new THREE.Mesh(
     new THREE.CylinderGeometry(0.054, 0.054, 0.085, 22),
     boschBlueMat
   );
   bevelDrum.rotation.x = Math.PI / 2;
-  bevelDrum.position.set(0, tableH + 0.046, -0.215);
+  bevelDrum.position.set(0, bevelCenterY, bevelCenterZ);
   miterGroup.add(bevelDrum);
 
   const bevelScaleFace = new THREE.Mesh(
@@ -454,15 +460,21 @@ export function buildBoschMiterSaw254(miterAngleDeg = 0): THREE.Group {
     aluMachinedMat
   );
   bevelScaleFace.rotation.x = Math.PI / 2;
-  bevelScaleFace.position.set(0, tableH + 0.046, -0.171);
+  bevelScaleFace.position.set(0, bevelCenterY, -0.171);
   miterGroup.add(bevelScaleFace);
+
+  // Grupo articulado de bisel (-45° Esq / +45° Dir em torno do eixo do tambor)
+  const bevelGroup = new THREE.Group();
+  bevelGroup.position.set(0, bevelCenterY, bevelCenterZ);
+  bevelGroup.rotation.z = -bevelRad;
+  miterGroup.add(bevelGroup);
 
   const bevelPointer = new THREE.Mesh(
     new THREE.BoxGeometry(0.008, 0.022, 0.01),
     redAccentMat
   );
-  bevelPointer.position.set(0, tableH + 0.082, -0.17);
-  miterGroup.add(bevelPointer);
+  bevelPointer.position.set(0, 0.036, 0.045);
+  bevelGroup.add(bevelPointer);
 
   // Manípulo traseiro de travamento do bisel
   const bevelLockHandle = new THREE.Mesh(
@@ -470,25 +482,25 @@ export function buildBoschMiterSaw254(miterAngleDeg = 0): THREE.Group {
     blackPlasticMat
   );
   bevelLockHandle.rotation.x = Math.PI / 2;
-  bevelLockHandle.position.set(0, tableH + 0.046, -0.295);
-  miterGroup.add(bevelLockHandle);
+  bevelLockHandle.position.set(0, 0, -0.08);
+  bevelGroup.add(bevelLockHandle);
 
   // Torre inclinada azul que sustenta o bloco das barras telescópicas
   const slideTower = new THREE.Mesh(
     new THREE.BoxGeometry(0.108, 0.165, 0.082),
     boschBlueMat
   );
-  slideTower.position.set(0, tableH + 0.125, -0.245);
+  slideTower.position.set(0, 0.079, -0.03);
   slideTower.rotation.x = -0.32;
-  miterGroup.add(slideTower);
+  bevelGroup.add(slideTower);
 
   // Bloco guia superior azul das barras telescópicas
   const slideHousing = new THREE.Mesh(
     new THREE.BoxGeometry(0.132, 0.068, 0.095),
     boschBlueMat
   );
-  slideHousing.position.set(0, tableH + 0.195, -0.265);
-  miterGroup.add(slideHousing);
+  slideHousing.position.set(0, 0.149, -0.05);
+  bevelGroup.add(slideHousing);
 
   // Botão vermelho de trava de deslizamento na lateral esquerda (item 1)
   const slideLockKnob = new THREE.Mesh(
@@ -496,14 +508,14 @@ export function buildBoschMiterSaw254(miterAngleDeg = 0): THREE.Group {
     redAccentMat
   );
   slideLockKnob.rotation.z = Math.PI / 2;
-  slideLockKnob.position.set(-0.078, tableH + 0.195, -0.265);
-  miterGroup.add(slideLockKnob);
+  slideLockKnob.position.set(-0.078, 0.149, -0.05);
+  bevelGroup.add(slideLockKnob);
 
   // Duas barras telescópicas cromadas paralelas (item 2 — curso de 310 mm)
   const railTilt = 0.09; // leve inclinação natural das guias
   const railLen = 0.34;
-  const railCenterZ = -0.21;
-  const railCenterY = tableH + 0.192;
+  const railRelZ = 0.005;
+  const railRelY = 0.146;
 
   for (const rx of [-0.048, 0.048]) {
     const rod = new THREE.Mesh(
@@ -511,8 +523,8 @@ export function buildBoschMiterSaw254(miterAngleDeg = 0): THREE.Group {
       chromeRodMat
     );
     rod.rotation.x = Math.PI / 2 - railTilt;
-    rod.position.set(rx, railCenterY, railCenterZ);
-    miterGroup.add(rod);
+    rod.position.set(rx, railRelY, railRelZ);
+    bevelGroup.add(rod);
   }
 
   // Ponte traseira preta conectando as duas barras cromadas
@@ -520,16 +532,16 @@ export function buildBoschMiterSaw254(miterAngleDeg = 0): THREE.Group {
     new THREE.BoxGeometry(0.128, 0.036, 0.024),
     blackPlasticMat
   );
-  rearRailCap.position.set(0, railCenterY + Math.sin(railTilt) * (railLen / 2), railCenterZ - railLen / 2);
-  miterGroup.add(rearRailCap);
+  rearRailCap.position.set(0, railRelY + Math.sin(railTilt) * (railLen / 2), railRelZ - railLen / 2);
+  bevelGroup.add(rearRailCap);
 
   // Suporte frontal em alumínio fundido onde articula o cabeçote da serra
   const pivotCarriage = new THREE.Mesh(
     new THREE.BoxGeometry(0.126, 0.056, 0.076),
     aluCastMat
   );
-  pivotCarriage.position.set(0, railCenterY - Math.sin(railTilt) * (railLen / 2) - 0.008, railCenterZ + railLen / 2 - 0.015);
-  miterGroup.add(pivotCarriage);
+  pivotCarriage.position.set(0, railRelY - Math.sin(railTilt) * (railLen / 2) - 0.008, railRelZ + railLen / 2 - 0.015);
+  bevelGroup.add(pivotCarriage);
 
   // Eixo pivô do cabeçote
   const headPivotPin = new THREE.Mesh(
@@ -537,18 +549,18 @@ export function buildBoschMiterSaw254(miterAngleDeg = 0): THREE.Group {
     aluMachinedMat
   );
   headPivotPin.rotation.z = Math.PI / 2;
-  headPivotPin.position.set(0, railCenterY - 0.01, -0.058);
-  miterGroup.add(headPivotPin);
+  headPivotPin.position.set(0, railRelY - 0.01, 0.157);
+  bevelGroup.add(headPivotPin);
 
   // ============================================================================
   // 5. CABEÇOTE DA SERRA: BRAÇO, MOTOR 1800W (3), ALÇA (4), D-HANDLE (5/6), DISCO E COIFA (7/8)
   // ============================================================================
   const headGroup = new THREE.Group();
   // Origem do headGroup no pivô de descida do cabeçote
-  headGroup.position.set(0, railCenterY - 0.01, -0.058);
+  headGroup.position.set(0, railRelY - 0.01, 0.157);
   // Posição de repouso erguida (~32°)
   headGroup.rotation.x = -0.34;
-  miterGroup.add(headGroup);
+  bevelGroup.add(headGroup);
 
   // Braço estrutural de alumínio fundido ligando o pivô ao eixo do disco
   const sawArm = new THREE.Mesh(

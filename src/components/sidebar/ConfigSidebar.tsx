@@ -5,18 +5,22 @@ import {
   CASTER_CATALOG,
   LEG_SECTIONS,
   SHEET_MATERIAL_CATALOG,
-  SHEET_STANDARDS,
   STRETCHER_SECTIONS,
   WOOD_SPECIES_CATALOG,
   WORKBENCH_PRESETS
 } from '../../data/catalogs';
 import { useWorkbench } from '../../context/WorkbenchContext';
-import { computeOptimalRouterPosition, computeOptimalTableSawPosition } from '../../utils/routerOptimizer';
+import {
+  MITER_CUT_DEPTH_MM,
+  MITER_EDGE_INSET_MM,
+  computeOptimalMiterSawPosition,
+  computeOptimalRouterPosition,
+  computeOptimalTableSawPosition
+} from '../../utils/routerOptimizer';
 import {
   CasterSizeId,
   RailJointType,
   SheetMaterial,
-  SheetStandardId,
   WoodSpecies
 } from '../../types/workbench';
 
@@ -58,11 +62,12 @@ const SliderField: React.FC<SliderFieldProps> = ({
 );
 
 export const ConfigSidebar: React.FC<{ visible: boolean }> = ({ visible }) => {
-  const { currentProject, updateConfig, updateCuttingSettings, applyPreset, model, cutting } =
+  const { currentProject, updateConfig, applyPreset, model, cutting } =
     useWorkbench();
   const cfg = currentProject.config;
   const [routerOptNote, setRouterOptNote] = useState<string | null>(null);
   const [sawOptNote, setSawOptNote] = useState<string | null>(null);
+  const [miterOptNote, setMiterOptNote] = useState<string | null>(null);
 
   const [panelWidth, setPanelWidth] = useState<number>(() => {
     const saved = Number(localStorage.getItem('bancada_left_panel_width'));
@@ -182,12 +187,29 @@ export const ConfigSidebar: React.FC<{ visible: boolean }> = ({ visible }) => {
           </div>
           <SliderField
             label="Beiral do Tampo"
-            value={Math.max(10, cfg.overhangMm)}
-            min={10}
+            value={Math.max(0, cfg.overhangMm)}
+            min={0}
             max={80}
             step={5}
             onChange={(v) => updateConfig({ overhangMm: v })}
           />
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginTop: -2 }}>
+            {(
+              [
+                ['all_sides', '4 Lados (Perímetro)'],
+                ['back_only', 'Só na Traseira']
+              ] as const
+            ).map(([mode, label]) => (
+              <button
+                key={mode}
+                className={`btn ${(cfg.overhangMode ?? 'all_sides') === mode ? 'active' : ''}`}
+                style={{ fontSize: 11, padding: '5px 6px' }}
+                onClick={() => updateConfig({ overhangMode: mode })}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Tampo & Caixa Estrutural */}
@@ -199,23 +221,6 @@ export const ConfigSidebar: React.FC<{ visible: boolean }> = ({ visible }) => {
             <span className={`badge ${cutting.totalSheets > 1 ? 'badge-warn' : 'badge-ok'}`}>
               {cutting.totalSheets} folha{cutting.totalSheets > 1 ? 's' : ''}
             </span>
-          </div>
-
-          <div className="field-row">
-            <label className="field-label">Formato da Folha Comercial</label>
-            <select
-              className="select"
-              value={currentProject.cuttingSettings.sheetStandard}
-              onChange={(e) =>
-                updateCuttingSettings({ sheetStandard: e.target.value as SheetStandardId })
-              }
-            >
-              {SHEET_STANDARDS.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
           </div>
 
           <div className="field-row">
@@ -235,8 +240,8 @@ export const ConfigSidebar: React.FC<{ visible: boolean }> = ({ visible }) => {
 
           <div className="field-row">
             <label className="field-label">Espessura do Tampo Principal</label>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
-              {[15, 18, 25].map((th) => (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
+              {[15, 18, 25, 30].map((th) => (
                 <button
                   key={th}
                   className={`btn ${cfg.topThicknessMm === th ? 'active' : ''}`}
@@ -266,8 +271,8 @@ export const ConfigSidebar: React.FC<{ visible: boolean }> = ({ visible }) => {
           {cfg.doubleTop && (
             <div className="field-row">
               <label className="field-label">Espessura da 2ª Chapa Colada (mm)</label>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 4 }}>
-                {[6, 10, 15, 18, 25].map((th) => (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 4 }}>
+                {[6, 10, 15, 18, 25, 30].map((th) => (
                   <button
                     key={th}
                     className={`btn ${(cfg.secondTopThicknessMm ?? cfg.topThicknessMm) === th ? 'active' : ''}`}
@@ -303,6 +308,120 @@ export const ConfigSidebar: React.FC<{ visible: boolean }> = ({ visible }) => {
                   </button>
                 ))}
               </div>
+              <label className="toggle-row" style={{ marginTop: 6 }}>
+                <span>Dog Holes no Quadro Frontal e Lateral</span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(cfg.includeFrontApronDogHoles)}
+                  onChange={(e) => updateConfig({ includeFrontApronDogHoles: e.target.checked })}
+                />
+              </label>
+              <SliderField
+                label="Margem da Borda (Dog Holes)"
+                value={cfg.dogHoleMarginMm ?? 55}
+                min={0}
+                max={150}
+                step={5}
+                onChange={(v) => updateConfig({ dogHoleMarginMm: v })}
+              />
+              {(() => {
+                const rDog = (cfg.dogHoleDiameterMm ?? 20) / 2;
+                const dogMargin = cfg.dogHoleMarginMm ?? 55;
+                const spacing = 100;
+                const usableHalfX = Math.max(0, model.dims.frameL / 2 - model.dims.apronT - rDog - dogMargin);
+                const usableHalfZ = Math.max(0, model.dims.frameD / 2 - model.dims.apronT - rDog - dogMargin);
+                const countX = Math.max(2, Math.floor((usableHalfX - spacing / 2) / spacing) * 2 + 2);
+                const countZ = Math.max(1, Math.floor((2 * usableHalfZ) / spacing) + 1);
+                const frameOffsetZ = cfg.overhangMode === 'back_only' ? cfg.overhangMm / 2 : 0;
+                const startZ = -((countZ - 1) * spacing) / 2 + frameOffsetZ;
+                const lastZ = startZ + (countZ - 1) * spacing;
+                const distLatEdge = Math.round(cfg.tableLengthMm / 2 - ((countX - 1) * spacing) / 2 - rDog);
+                const distBackEdge = Math.round(cfg.tableDepthMm / 2 + startZ - rDog);
+                const distFrontEdge = Math.round(cfg.tableDepthMm / 2 - lastZ - rDog);
+                return (
+                  <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                    Distância efetiva (borda do furo → tampo): Lat.{' '}
+                    <strong>{distLatEdge} mm</strong> • Frente{' '}
+                    <strong>{distFrontEdge} mm</strong> • Trás{' '}
+                    <strong>{distBackEdge} mm</strong> ({countX}×{countZ})
+                  </span>
+                );
+              })()}
+            </div>
+          )}
+
+          <label className="toggle-row">
+            <span>Trilhos T-Track Fresados Rente ao Tampo</span>
+            <input
+              type="checkbox"
+              checked={Boolean(cfg.includeTTrack)}
+              onChange={(e) => updateConfig({ includeTTrack: e.target.checked })}
+            />
+          </label>
+
+          {cfg.includeTTrack && (
+            <div className="field-row">
+              <label className="field-label">Disposição dos T-Tracks (19 × 9,5 mm)</label>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5 }}>
+                {(
+                  [
+                    ['double_long', '2 Longitud.'],
+                    ['l_shape', 'Long.+Transv.'],
+                    ['zoned', 'Por Zona']
+                  ] as const
+                ).map(([layout, label]) => (
+                  <button
+                    key={layout}
+                    className={`btn ${(cfg.tTrackLayout ?? 'double_long') === layout ? 'active' : ''}`}
+                    style={{ fontSize: 11, padding: '5px 4px' }}
+                    onClick={() => updateConfig({ tTrackLayout: layout })}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <label className="field-label" style={{ marginTop: 6 }}>
+                Cor do Alumínio (T-Track)
+              </label>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+                {(
+                  [
+                    ['white', 'Branco', '#e2e8f0'],
+                    ['blue', 'Azul', '#2563eb'],
+                    ['red', 'Vermelho', '#dc2626']
+                  ] as const
+                ).map(([colorKey, label, swatch]) => (
+                  <button
+                    key={colorKey}
+                    className={`btn ${(cfg.tTrackColor ?? 'white') === colorKey ? 'active' : ''}`}
+                    style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}
+                    onClick={() => updateConfig({ tTrackColor: colorKey })}
+                  >
+                    <span
+                      style={{
+                        width: 9,
+                        height: 9,
+                        borderRadius: '50%',
+                        background: swatch,
+                        border: '1px solid rgba(255,255,255,0.45)',
+                        flexShrink: 0
+                      }}
+                    />
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                Junção em quina 90° + faixa frontal livre longe da serra e tupia
+              </span>
+              <label className="toggle-row" style={{ marginTop: 6 }}>
+                <span>Trilho T-Track no Quadro Frontal e Lateral</span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(cfg.includeFrontApronTTrack)}
+                  onChange={(e) => updateConfig({ includeFrontApronTTrack: e.target.checked })}
+                />
+              </label>
             </div>
           )}
 
@@ -802,7 +921,7 @@ export const ConfigSidebar: React.FC<{ visible: boolean }> = ({ visible }) => {
             <div className="field-row">
               {(() => {
                 const hingeAbsXTopMm = model.dims.frameL / 2 - model.dims.apronT - model.dims.legW;
-                const maxInnerHalfXMm = Math.max(690 / 2, hingeAbsXTopMm - 55);
+                const maxInnerHalfXMm = Math.max(690 / 2, hingeAbsXTopMm);
                 const maxSawTravelMm = Math.max(0, Math.floor((maxInnerHalfXMm * 2 - 690) / 5) * 5);
                 const currentPosMm =
                   cfg.tableSawOffsetMm !== undefined
@@ -833,7 +952,20 @@ export const ConfigSidebar: React.FC<{ visible: boolean }> = ({ visible }) => {
                 style={{ marginTop: 4, width: '100%', justifyContent: 'center', fontSize: 11.5 }}
                 onClick={() => {
                   const res = computeOptimalTableSawPosition(cfg, model.dims);
-                  updateConfig({ tableSawOffsetMm: res.offsetMm });
+                  if (cfg.includeRouterTable) {
+                    const nextCfg = { ...cfg, tableSawOffsetMm: res.offsetMm };
+                    const routerRes = computeOptimalRouterPosition(nextCfg, model.dims);
+                    updateConfig({
+                      tableSawOffsetMm: res.offsetMm,
+                      routerOffsetXMm: routerRes.offsetXMm,
+                      routerOffsetZMm: routerRes.offsetZMm
+                    });
+                    setRouterOptNote(
+                      `${routerRes.reason} (X=${routerRes.offsetXMm} mm, Z=${routerRes.offsetZMm} mm)`
+                    );
+                  } else {
+                    updateConfig({ tableSawOffsetMm: res.offsetMm });
+                  }
                   setSawOptNote(`${res.reason} (X=${res.offsetMm} mm)`);
                 }}
               >
@@ -859,10 +991,35 @@ export const ConfigSidebar: React.FC<{ visible: boolean }> = ({ visible }) => {
 
           {cfg.includeRouterTable && (
             <div className="field-row">
+              <label className="field-label">Kit / Base da Tupia Invertida</label>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginBottom: 4 }}>
+                {(
+                  [
+                    ['plate_205x164', 'Placa 205×164 mm'],
+                    ['fnicel_c8_240x200', 'FNICEL C8 240×200']
+                  ] as const
+                ).map(([kitId, label]) => (
+                  <button
+                    key={kitId}
+                    className={`btn ${(cfg.routerKitId ?? 'plate_205x164') === kitId ? 'active' : ''}`}
+                    style={{ fontSize: 11, padding: '5px 6px' }}
+                    onClick={() => updateConfig({ routerKitId: kitId })}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
               {(() => {
+                const isFnicelC8 = (cfg.routerKitId ?? 'plate_205x164') === 'fnicel_c8_240x200';
+                const rRotDeg = cfg.routerRotationDeg ?? 0;
+                const rIsRot90 = rRotDeg === 90 || rRotDeg === 270;
+                const baseW = isFnicelC8 ? 240 : 205;
+                const baseD = isFnicelC8 ? 200 : 164;
+                const rPlateW = rIsRot90 ? baseD : baseW;
+                const rPlateD = rIsRot90 ? baseW : baseD;
                 const hingeAbsXTopMm = model.dims.frameL / 2 - model.dims.apronT - model.dims.legW;
-                const maxInnerHalfXMm = Math.max(205 / 2, hingeAbsXTopMm - 20);
-                const maxRouterXMm = Math.max(0, Math.floor((maxInnerHalfXMm * 2 - 205) / 5) * 5);
+                const maxInnerHalfXMm = Math.max(690 / 2, hingeAbsXTopMm - 55);
+                const maxRouterXMm = Math.max(0, Math.floor((maxInnerHalfXMm * 2 - rPlateW) / 5) * 5);
                 const defaultRouterXMm = Math.round(maxRouterXMm * 0.15 / 5) * 5;
                 const currentRouterXMm =
                   cfg.routerOffsetXMm !== undefined
@@ -871,7 +1028,7 @@ export const ConfigSidebar: React.FC<{ visible: boolean }> = ({ visible }) => {
 
                 const maxRouterZMm = Math.max(
                   0,
-                  Math.floor((model.dims.innerFrameD - 164 - 20) / 5) * 5
+                  Math.floor((model.dims.innerFrameD - rPlateD - 20) / 5) * 5
                 );
                 const defaultRouterZMm = Math.round((maxRouterZMm * 0.5) / 5) * 5;
                 const currentRouterZMm =
@@ -915,11 +1072,27 @@ export const ConfigSidebar: React.FC<{ visible: boolean }> = ({ visible }) => {
                     {routerOptNote && (
                       <span style={{ fontSize: 10.5, color: 'var(--success)' }}>{routerOptNote}</span>
                     )}
+                    <label className="field-label" style={{ marginTop: 4 }}>
+                      Orientação da Tupia na Bancada
+                    </label>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4 }}>
+                      {([0, 90, 180, 270] as const).map((deg) => (
+                        <button
+                          key={deg}
+                          className={`btn ${(cfg.routerRotationDeg ?? 0) === deg ? 'active' : ''}`}
+                          onClick={() => updateConfig({ routerRotationDeg: deg })}
+                        >
+                          {deg}°
+                        </button>
+                      ))}
+                    </div>
                   </>
                 );
               })()}
               <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                Rebaixo 205 × 164 × 5 mm • Furo 136 × 136 mm • Makita RT0700CX3 (2,8 kg)
+                {(cfg.routerKitId ?? 'plate_205x164') === 'fnicel_c8_240x200'
+                  ? 'FNICEL C8 (Conjunto A): Rebaixo 240 × 200 × 5 mm • Furo 170 × 140 mm • Encosto alumínio 60 mm + goniômetro + base transparente Ø 65 mm (3,2 kg)'
+                  : 'Rebaixo 205 × 164 × 5 mm • Furo 136 × 136 mm • Makita RT0700CX3 (2,8 kg)'}
               </span>
             </div>
           )}
@@ -938,40 +1111,221 @@ export const ConfigSidebar: React.FC<{ visible: boolean }> = ({ visible }) => {
               {(() => {
                 const rotDeg = cfg.miterSawRotationDeg ?? 0;
                 const isRot90 = rotDeg === 90 || rotDeg === 270;
-                const cutWMm = isRot90 ? 660 : 620;
-                const cutDMm = isRot90 ? 620 : 660;
-                const maxXMm = Math.max(0, Math.floor((cfg.tableLengthMm + 520 - cutWMm) / 5) * 5);
-                const maxZMm = Math.max(0, Math.floor((cfg.tableDepthMm + 520 - cutDMm) / 5) * 5);
-                const curXMm =
-                  cfg.miterSawOffsetXMm !== undefined
-                    ? Math.min(cfg.miterSawOffsetXMm, maxXMm)
-                    : Math.round((maxXMm * 0.62) / 5) * 5;
-                const curZMm =
-                  cfg.miterSawOffsetZMm !== undefined
-                    ? Math.min(cfg.miterSawOffsetZMm, maxZMm)
-                    : Math.round((maxZMm * 0.45) / 5) * 5;
+                const cutWMm = isRot90 ? 640 : 620;
+                const cutDMm = isRot90 ? 620 : 640;
+                const isBackOnlyOv = cfg.overhangMode === 'back_only';
+                const sideOv = isBackOnlyOv ? 0 : cfg.overhangMm;
+                const frontOv = isBackOnlyOv ? 0 : cfg.overhangMm;
+                const frameOffsetZ = isBackOnlyOv ? cfg.overhangMm / 2 : 0;
+                const apronT = model.dims.apronT;
+                const frontInnerZ = cfg.tableDepthMm / 2 - frontOv - apronT;
+                const backInnerZ = -cfg.tableDepthMm / 2 + cfg.overhangMm + apronT;
+                const leftInnerX = -cfg.tableLengthMm / 2 + sideOv + apronT;
+                const rightInnerX = cfg.tableLengthMm / 2 - sideOv - apronT;
+
+                const maxXMm = Math.max(0, Math.round(cfg.tableLengthMm + 520 - cutWMm));
+                const maxZMm = Math.max(0, Math.round(cfg.tableDepthMm + 520 - cutDMm));
+                const hingeAbsXTopMm = model.dims.frameL / 2 - apronT - model.dims.legW;
+                const miterInnerHalfXMm = Math.max(cutWMm / 2, hingeAbsXTopMm - 55);
+                const miterInnerHalfZMm = Math.max(
+                  cutDMm / 2,
+                  model.dims.frameD / 2 - apronT - model.dims.legD - 15
+                );
+                const edgeSlideXMin = Math.max(
+                  0,
+                  Math.round(cfg.tableLengthMm / 2 + 260 - miterInnerHalfXMm)
+                );
+                const edgeSlideXMax = Math.max(
+                  edgeSlideXMin,
+                  Math.round(cfg.tableLengthMm / 2 + 260 + miterInnerHalfXMm - cutWMm)
+                );
+                const edgeSlideZMin = Math.max(
+                  0,
+                  Math.round(cfg.tableDepthMm / 2 + 260 + frameOffsetZ - miterInnerHalfZMm)
+                );
+                const edgeSlideZMax = Math.max(
+                  edgeSlideZMin,
+                  Math.round(cfg.tableDepthMm / 2 + 260 + frameOffsetZ + miterInnerHalfZMm - cutDMm)
+                );
+
+                // Posição na borda: recua o recorte 15 mm para dentro da face interna da longarina (sem cortar o quadro estrutural)
+                const calcEdgeOffset = (side: 'front' | 'left' | 'right' | 'back') => {
+                  if (side === 'front') {
+                    return Math.max(
+                      0,
+                      Math.min(
+                        maxZMm,
+                        Math.round(
+                          frontInnerZ - MITER_EDGE_INSET_MM - MITER_CUT_DEPTH_MM / 2 + cfg.tableDepthMm / 2 + 260
+                        )
+                      )
+                    );
+                  }
+                  if (side === 'back') {
+                    return Math.max(
+                      0,
+                      Math.min(
+                        maxZMm,
+                        Math.round(
+                          backInnerZ + MITER_EDGE_INSET_MM - MITER_CUT_DEPTH_MM / 2 + cfg.tableDepthMm / 2 + 260
+                        )
+                      )
+                    );
+                  }
+                  if (side === 'left') {
+                    return Math.max(
+                      0,
+                      Math.min(
+                        maxXMm,
+                        Math.round(
+                          leftInnerX + MITER_EDGE_INSET_MM - MITER_CUT_DEPTH_MM / 2 + cfg.tableLengthMm / 2 + 260
+                        )
+                      )
+                    );
+                  }
+                  return Math.max(
+                    0,
+                    Math.min(
+                      maxXMm,
+                      Math.round(
+                        rightInnerX - MITER_EDGE_INSET_MM - MITER_CUT_DEPTH_MM / 2 + cfg.tableLengthMm / 2 + 260
+                      )
+                    )
+                  );
+                };
+
+                const edgeFrontZ = calcEdgeOffset('front');
+                const edgeBackZ = calcEdgeOffset('back');
+                const edgeLeftX = calcEdgeOffset('left');
+                const edgeRightX = calcEdgeOffset('right');
+
+                const activeSide: 'front' | 'left' | 'right' | 'back' =
+                  rotDeg === 270 ? 'left' : rotDeg === 90 ? 'right' : rotDeg === 180 ? 'back' : 'front';
+                const curXMm = Math.max(
+                  edgeSlideXMin,
+                  Math.min(
+                    edgeSlideXMax,
+                    cfg.miterSawOffsetXMm !== undefined
+                      ? cfg.miterSawOffsetXMm
+                      : Math.round(((edgeSlideXMin + edgeSlideXMax) * 0.5) / 5) * 5
+                  )
+                );
+                const curZMm = Math.max(
+                  edgeSlideZMin,
+                  Math.min(
+                    edgeSlideZMax,
+                    cfg.miterSawOffsetZMm !== undefined
+                      ? cfg.miterSawOffsetZMm
+                      : Math.round(((edgeSlideZMin + edgeSlideZMax) * 0.5) / 5) * 5
+                  )
+                );
                 const shelfTopBelowTopMm = Math.round(
                   cfg.workingHeightMm - cfg.stretcherHeightFromFloorMm - model.dims.strH / 2 - cfg.shelfThicknessMm
                 );
-                const standHMm = Math.max(40, shelfTopBelowTopMm - 95);
+                const standHMm = Math.max(40, shelfTopBelowTopMm - 100);
+
+                const selectSide = (side: 'front' | 'left' | 'right' | 'back') => {
+                  const nextRot = side === 'left' ? 270 : side === 'right' ? 90 : side === 'back' ? 180 : 0;
+                  const nextIsRot90 = nextRot === 90 || nextRot === 270;
+                  const nextCutW = nextIsRot90 ? 640 : 620;
+                  const nextCutD = nextIsRot90 ? 620 : 640;
+                  const nextInnerHalfX = Math.max(nextCutW / 2, hingeAbsXTopMm - 55);
+                  const nextInnerHalfZ = Math.max(
+                    nextCutD / 2,
+                    model.dims.frameD / 2 - apronT - model.dims.legD - 15
+                  );
+                  const nextSlideXMin = Math.max(0, Math.round(cfg.tableLengthMm / 2 + 260 - nextInnerHalfX));
+                  const nextSlideXMax = Math.max(
+                    nextSlideXMin,
+                    Math.round(cfg.tableLengthMm / 2 + 260 + nextInnerHalfX - nextCutW)
+                  );
+                  const nextSlideZMin = Math.max(
+                    0,
+                    Math.round(cfg.tableDepthMm / 2 + 260 + frameOffsetZ - nextInnerHalfZ)
+                  );
+                  const nextSlideZMax = Math.max(
+                    nextSlideZMin,
+                    Math.round(cfg.tableDepthMm / 2 + 260 + frameOffsetZ + nextInnerHalfZ - nextCutD)
+                  );
+                  if (side === 'front') {
+                    updateConfig({
+                      miterSawRotationDeg: nextRot,
+                      miterSawOffsetZMm: edgeFrontZ,
+                      miterSawOffsetXMm: Math.max(nextSlideXMin, Math.min(nextSlideXMax, curXMm))
+                    });
+                  } else if (side === 'back') {
+                    updateConfig({
+                      miterSawRotationDeg: nextRot,
+                      miterSawOffsetZMm: edgeBackZ,
+                      miterSawOffsetXMm: Math.max(nextSlideXMin, Math.min(nextSlideXMax, curXMm))
+                    });
+                  } else if (side === 'left') {
+                    updateConfig({
+                      miterSawRotationDeg: nextRot,
+                      miterSawOffsetXMm: edgeLeftX,
+                      miterSawOffsetZMm: Math.max(nextSlideZMin, Math.min(nextSlideZMax, curZMm))
+                    });
+                  } else {
+                    updateConfig({
+                      miterSawRotationDeg: nextRot,
+                      miterSawOffsetXMm: edgeRightX,
+                      miterSawOffsetZMm: Math.max(nextSlideZMin, Math.min(nextSlideZMax, curZMm))
+                    });
+                  }
+                };
+
                 return (
                   <>
-                    <SliderField
-                      label="Posição X Esquadria (Esq. → Dir.)"
-                      value={curXMm}
-                      min={0}
-                      max={maxXMm}
-                      step={5}
-                      onChange={(v) => updateConfig({ miterSawOffsetXMm: v })}
-                    />
-                    <SliderField
-                      label="Posição Z Esquadria (Trás → Frente)"
-                      value={curZMm}
-                      min={0}
-                      max={maxZMm}
-                      step={5}
-                      onChange={(v) => updateConfig({ miterSawOffsetZMm: v })}
-                    />
+                    <label className="field-label">Lado / Borda da Bancada</label>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4 }}>
+                      {(
+                        [
+                          ['front', 'Frente'],
+                          ['left', 'Esquerda'],
+                          ['right', 'Direita'],
+                          ['back', 'Trás']
+                        ] as const
+                      ).map(([side, label]) => (
+                        <button
+                          key={side}
+                          type="button"
+                          className={`btn ${activeSide === side ? 'active' : ''}`}
+                          style={{ fontSize: 11, padding: '5px 4px' }}
+                          onClick={() => selectSide(side)}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    {activeSide === 'front' || activeSide === 'back' ? (
+                      <SliderField
+                        label="Deslizar na Borda (Esq. → Dir.)"
+                        value={curXMm}
+                        min={edgeSlideXMin}
+                        max={edgeSlideXMax}
+                        step={5}
+                        onChange={(v) =>
+                          updateConfig({
+                            miterSawOffsetXMm: v,
+                            miterSawOffsetZMm: activeSide === 'front' ? edgeFrontZ : edgeBackZ
+                          })
+                        }
+                      />
+                    ) : (
+                      <SliderField
+                        label="Deslizar na Borda (Trás → Frente)"
+                        value={curZMm}
+                        min={edgeSlideZMin}
+                        max={edgeSlideZMax}
+                        step={5}
+                        onChange={(v) =>
+                          updateConfig({
+                            miterSawOffsetZMm: v,
+                            miterSawOffsetXMm: activeSide === 'right' ? edgeRightX : edgeLeftX
+                          })
+                        }
+                      />
+                    )}
                     <SliderField
                       label="Ângulo Meia-Esquadria (-47° / +52°)"
                       value={cfg.miterSawAngleDeg ?? 0}
@@ -981,6 +1335,33 @@ export const ConfigSidebar: React.FC<{ visible: boolean }> = ({ visible }) => {
                       unit="°"
                       onChange={(v) => updateConfig({ miterSawAngleDeg: v })}
                     />
+                    <SliderField
+                      label="Inclinação Bisel (-45° / +45°)"
+                      value={cfg.miterSawBevelDeg ?? 0}
+                      min={-45}
+                      max={45}
+                      step={1}
+                      unit="°"
+                      onChange={(v) => updateConfig({ miterSawBevelDeg: v })}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      style={{ marginTop: 4, width: '100%', justifyContent: 'center', fontSize: 11.5 }}
+                      onClick={() => {
+                        const res = computeOptimalMiterSawPosition(cfg, model.dims);
+                        updateConfig({
+                          miterSawOffsetXMm: res.offsetXMm,
+                          miterSawOffsetZMm: res.offsetZMm
+                        });
+                        setMiterOptNote(`${res.reason} (X=${res.offsetXMm} mm, Z=${res.offsetZMm} mm)`);
+                      }}
+                    >
+                      <Sparkles size={13} /> Otimizar Posição (Batente / Dog Holes)
+                    </button>
+                    {miterOptNote && (
+                      <span style={{ fontSize: 10.5, color: 'var(--success)' }}>{miterOptNote}</span>
+                    )}
                     <span style={{ fontSize: 10.5, color: 'var(--accent)' }}>
                       Recorte no tampo: {cutWMm} × {cutDMm} mm •{' '}
                       {cfg.includeLowerShelf
@@ -990,89 +1371,8 @@ export const ConfigSidebar: React.FC<{ visible: boolean }> = ({ visible }) => {
                   </>
                 );
               })()}
-              <label className="field-label" style={{ marginTop: 4 }}>
-                Orientação na Bancada
-              </label>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4 }}>
-                {([0, 90, 180, 270] as const).map((deg) => (
-                  <button
-                    key={deg}
-                    className={`btn ${(cfg.miterSawRotationDeg ?? 0) === deg ? 'active' : ''}`}
-                    onClick={() => updateConfig({ miterSawRotationDeg: deg })}
-                  >
-                    {deg}°
-                  </button>
-                ))}
-              </div>
               <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
                 1.800 W • Disco 254 mm • Corte 0°: 90 × 310 mm • 574 × 779 × 645 mm (17,9 kg)
-              </span>
-            </div>
-          )}
-
-          <label className="toggle-row" style={{ marginTop: 6 }}>
-            <span>Trilhos T-Track Fresados Rente ao Tampo</span>
-            <input
-              type="checkbox"
-              checked={Boolean(cfg.includeTTrack)}
-              onChange={(e) => updateConfig({ includeTTrack: e.target.checked })}
-            />
-          </label>
-
-          {cfg.includeTTrack && (
-            <div className="field-row">
-              <label className="field-label">Disposição dos T-Tracks (19 × 9,5 mm)</label>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5 }}>
-                {(
-                  [
-                    ['double_long', '2 Longitud.'],
-                    ['l_shape', 'Long.+Transv.'],
-                    ['zoned', 'Por Zona']
-                  ] as const
-                ).map(([layout, label]) => (
-                  <button
-                    key={layout}
-                    className={`btn ${(cfg.tTrackLayout ?? 'double_long') === layout ? 'active' : ''}`}
-                    style={{ fontSize: 11, padding: '5px 4px' }}
-                    onClick={() => updateConfig({ tTrackLayout: layout })}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <label className="field-label" style={{ marginTop: 6 }}>
-                Cor do Alumínio (T-Track)
-              </label>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
-                {(
-                  [
-                    ['white', 'Branco', '#e2e8f0'],
-                    ['blue', 'Azul', '#2563eb'],
-                    ['red', 'Vermelho', '#dc2626']
-                  ] as const
-                ).map(([colorKey, label, swatch]) => (
-                  <button
-                    key={colorKey}
-                    className={`btn ${(cfg.tTrackColor ?? 'white') === colorKey ? 'active' : ''}`}
-                    style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}
-                    onClick={() => updateConfig({ tTrackColor: colorKey })}
-                  >
-                    <span
-                      style={{
-                        width: 9,
-                        height: 9,
-                        borderRadius: '50%',
-                        background: swatch,
-                        border: '1px solid rgba(255,255,255,0.45)',
-                        flexShrink: 0
-                      }}
-                    />
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                Junção em quina 90° + faixa frontal livre longe da serra e tupia
               </span>
             </div>
           )}

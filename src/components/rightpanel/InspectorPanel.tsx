@@ -28,6 +28,8 @@ export const InspectorPanel: React.FC<{ visible: boolean }> = ({ visible }) => {
     setShowHuman,
     showDimensions,
     setShowDimensions,
+    stressMap,
+    setStressMap,
     groupVisibility,
     toggleGroupVisibility,
     resetGroupVisibility
@@ -157,6 +159,10 @@ export const InspectorPanel: React.FC<{ visible: boolean }> = ({ visible }) => {
             Capacidade dos 4 rodízios: <strong>{model.weight.castersTotalCapacityKg} kg</strong> (carga útil livre:{' '}
             <strong>{Math.max(0, Math.round(model.weight.castersTotalCapacityKg - model.weight.totalBenchKg))} kg</strong>)
           </div>
+          <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+            Suporte na parede (6× chumbador S12): <strong>450 kg</strong> (folga:{' '}
+            <strong>{Math.max(0, Math.round(450 - model.weight.wallMountedKg))} kg</strong>)
+          </div>
         </div>
 
         {/* Controles de Visualização 3D */}
@@ -197,6 +203,14 @@ export const InspectorPanel: React.FC<{ visible: boolean }> = ({ visible }) => {
               type="checkbox"
               checked={showDimensions}
               onChange={(e) => setShowDimensions(e.target.checked)}
+            />
+          </label>
+          <label className="toggle-row">
+            <span>Mapa de Deformidade / Esforço 3D</span>
+            <input
+              type="checkbox"
+              checked={stressMap}
+              onChange={(e) => setStressMap(e.target.checked)}
             />
           </label>
         </div>

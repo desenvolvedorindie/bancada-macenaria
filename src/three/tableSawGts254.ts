@@ -221,7 +221,7 @@ export function buildBoschGts254(extensionMm = 0): THREE.Group {
   }
 
   // Aba lateral da mesa extensível de alumínio (largura total 555 + 135 = 690 mm rente em 0 mm e desliza até +265 mm)
-  const extWingW = 0.135;
+  const extWingW = 0.133;
   const extWing = new THREE.Mesh(
     new THREE.BoxGeometry(extWingW, 0.032, tableD),
     aluTopMat
@@ -229,12 +229,12 @@ export function buildBoschGts254(extensionMm = 0): THREE.Group {
   extWing.position.set(tableW / 2 + extM + extWingW / 2, -0.016, 0);
   root.add(extWing);
 
-  // Friso lateral preto na borda externa da extensão
+  // Friso lateral preto na borda externa da extensão (sem coplanaridade com extWing)
   const extEdgeTrim = new THREE.Mesh(
-    new THREE.BoxGeometry(0.008, 0.035, tableD + 0.006),
+    new THREE.BoxGeometry(0.006, 0.035, tableD + 0.006),
     blackPlasticMat
   );
-  extEdgeTrim.position.set(tableW / 2 + extM + extWingW - 0.004, -0.0175, 0);
+  extEdgeTrim.position.set(tableW / 2 + extM + 0.132, -0.0175, 0);
   root.add(extEdgeTrim);
 
   // Trilho frontal com régua graduada (690 mm + extensão telescópica)

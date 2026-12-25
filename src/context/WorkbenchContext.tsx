@@ -74,6 +74,8 @@ interface WorkbenchContextValue {
   setShowHuman: (v: boolean) => void;
   showDimensions: boolean;
   setShowDimensions: (v: boolean) => void;
+  stressMap: boolean;
+  setStressMap: (v: boolean) => void;
   groupVisibility: WorkbenchGroupVisibility;
   toggleGroupVisibility: (key: WorkbenchGroupKey) => void;
   resetGroupVisibility: () => void;
@@ -145,19 +147,54 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   });
 
-  // Estado 3D
+  // Estado 3D (persistido no localStorage)
+  const [initial3DPrefs] = useState(() => {
+    try {
+      const raw = window.localStorage.getItem('bancada_3d_view_settings');
+      return raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+    } catch {
+      return {};
+    }
+  });
   const [selectedPartKey, setSelectedPartKey] = useState<string | null>(null);
   const [animationProgress, setAnimationProgress] = useState<number>(1.0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
-  const [explodedView, setExplodedView] = useState<boolean>(false);
-  const [xrayTop, setXrayTop] = useState<boolean>(false);
-  const [showWallAndFloor, setShowWallAndFloor] = useState<boolean>(true);
-  const [showHuman, setShowHuman] = useState<boolean>(true);
-  const [showDimensions, setShowDimensions] = useState<boolean>(true);
-  const [groupVisibility, setGroupVisibility] = useState<WorkbenchGroupVisibility>(
-    DEFAULT_GROUP_VISIBILITY
+  const [explodedView, setExplodedView] = useState<boolean>(Boolean(initial3DPrefs.explodedView));
+  const [xrayTop, setXrayTop] = useState<boolean>(Boolean(initial3DPrefs.xrayTop));
+  const [showWallAndFloor, setShowWallAndFloor] = useState<boolean>(
+    initial3DPrefs.showWallAndFloor !== undefined ? Boolean(initial3DPrefs.showWallAndFloor) : true
   );
+  const [showHuman, setShowHuman] = useState<boolean>(
+    initial3DPrefs.showHuman !== undefined ? Boolean(initial3DPrefs.showHuman) : true
+  );
+  const [showDimensions, setShowDimensions] = useState<boolean>(
+    initial3DPrefs.showDimensions !== undefined ? Boolean(initial3DPrefs.showDimensions) : true
+  );
+  const [stressMap, setStressMap] = useState<boolean>(Boolean(initial3DPrefs.stressMap));
+  const [groupVisibility, setGroupVisibility] = useState<WorkbenchGroupVisibility>(() => ({
+    ...DEFAULT_GROUP_VISIBILITY,
+    ...((initial3DPrefs.groupVisibility as Partial<WorkbenchGroupVisibility>) ?? {})
+  }));
   const [cameraRequest, setCameraRequest] = useState<{ preset: CameraPreset; seq: number } | null>(null);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        'bancada_3d_view_settings',
+        JSON.stringify({
+          explodedView,
+          xrayTop,
+          showWallAndFloor,
+          showHuman,
+          showDimensions,
+          stressMap,
+          groupVisibility
+        })
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [explodedView, xrayTop, showWallAndFloor, showHuman, showDimensions, stressMap, groupVisibility]);
 
   const toggleGroupVisibility = useCallback((key: WorkbenchGroupKey) => {
     setGroupVisibility((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -481,6 +518,8 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setShowHuman,
     showDimensions,
     setShowDimensions,
+    stressMap,
+    setStressMap,
     groupVisibility,
     toggleGroupVisibility,
     resetGroupVisibility,

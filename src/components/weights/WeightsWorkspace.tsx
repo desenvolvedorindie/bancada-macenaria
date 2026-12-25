@@ -83,7 +83,20 @@ export const WeightsWorkspace: React.FC = () => {
             {report.wallMountedKg.toFixed(1)} kg
           </span>
           <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-            ~{report.shearPerBoltKg.toFixed(1)} kg por chumbador ({report.wallLedgerBolts} no barrote)
+            ~{report.shearPerBoltKg.toFixed(1)} kg/un ({report.wallLedgerBolts} no barrote • suportam até{' '}
+            <strong
+              style={{
+                color:
+                  report.wallBoltStatus === 'overload'
+                    ? 'var(--danger)'
+                    : report.wallBoltStatus === 'warning'
+                      ? 'var(--accent)'
+                      : 'var(--success)'
+              }}
+            >
+              {report.wallLedgerTotalCapacityKg} kg
+            </strong>
+            )
           </span>
         </div>
 
@@ -254,7 +267,16 @@ export const WeightsWorkspace: React.FC = () => {
             <strong>Fixação na Parede:</strong> barrote + batente + trincos pesam{' '}
             <strong>{report.wallFixedKg.toFixed(1)} kg</strong> (fixos na alvenaria). Quando
             dobrada, a bancada transfere <strong>{report.wallMountedKg.toFixed(1)} kg</strong> ao
-            barrote ({report.shearPerBoltKg.toFixed(1)} kg de cisalhamento por bucha S12/Parabolt).
+            barrote ({report.shearPerBoltKg.toFixed(1)} kg por chumbador). Os{' '}
+            <strong>{report.wallLedgerBolts} parafusos 10 × 100 mm + bucha S12</strong> suportam
+            até{' '}
+            <strong>
+              {report.wallLedgerTotalCapacityKg} kg
+            </strong>{' '}
+            ({report.wallBoltCapacityEachKg} kg/un em alvenaria • uso de{' '}
+            <strong>{report.wallBoltUtilizationPct.toFixed(0)}%</strong> • folga de{' '}
+            <strong>{Math.max(0, Math.round(report.wallLedgerTotalCapacityKg - report.wallMountedKg))} kg</strong>
+            ).
           </div>
         </div>
       </div>

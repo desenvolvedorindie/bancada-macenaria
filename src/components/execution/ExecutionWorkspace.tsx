@@ -253,10 +253,15 @@ export const ExecutionWorkspace: React.FC = () => {
         steps: [
           {
             id: 'f3-0',
-            title: 'Passar tupia de arredondamento nas bordas e quinas (R3 / R6 mm)',
-            detail: 'Arredondar bordas do tampo, prateleiras, sarrafo batente frontal da parede e quinas expostas das pernas/travessas antes do lixamento final.',
+            title: 'Usinar arredondamento assimétrico no batente (R14/R4 mm) e quebra-quina no tampo (R2–R3 mm)',
+            detail:
+              'No topo do Sarrafo Batente Frontal da parede, fazer perfil assimétrico: R12–R14 mm na aresta frontal externa (rampa suave para bascular a mesa) e apenas R3–R4 mm na aresta interna do canal (mantém retenção). No tampo, fazer somente quebra-quina discreto (R2–R3 mm) nas bordas — preservando apoio plano traseiro sobre o barrote — e chanfro leve (1–1,5 mm) na boca dos Dog Holes.',
             estimatedHours: 1,
-            tools: ['Tupia laminadora', 'Fresa de arredondamento c/ rolamento (R3/R6 mm)']
+            tools: [
+              'Tupia laminadora',
+              'Fresa roundover R3 mm (tampo/interno)',
+              'Fresa roundover R12,7 mm / ½" (topo externo do batente)'
+            ]
           },
           {
             id: 'f3-1',
@@ -267,10 +272,11 @@ export const ExecutionWorkspace: React.FC = () => {
           },
           {
             id: 'f3-2',
-            title: 'Aplicar seladora / verniz / óleo protetor',
-            detail: 'Selar bem os topos do compensado e o verso do painel de parede contra umidade.',
+            title: 'Aplicar seladora / verniz e cera na área de giro',
+            detail:
+              'Selar bem os topos do compensado (especialmente a borda traseira do tampo) e o verso do painel de parede contra umidade; passar cera em pasta ou fita UHMW na crista arredondada do batente para reduzir atrito ao dobrar.',
             estimatedHours: 2,
-            tools: ['Pincel / Rolo', 'Seladora / Verniz']
+            tools: ['Pincel / Rolo', 'Seladora / Verniz', 'Cera em pasta (ou fita UHMW)']
           }
         ]
       },

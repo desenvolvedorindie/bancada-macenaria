@@ -32,9 +32,9 @@ function buildAnimStages(cfg: {
   const raw: Array<{ name: string; value: number }> = [{ name: 'Guardada', value: 0 }];
 
   if (hasShelf) {
-    raw.push({ name: 'Tirar Prat. 1', value: hasBottom ? 0.105 : 0.14 });
+    raw.push({ name: 'Tirar Prateleira 1', value: hasBottom ? 0.105 : 0.14 });
     if (hasBottom) {
-      raw.push({ name: 'Tirar Prat. 2', value: 0.21 });
+      raw.push({ name: 'Tirar Prateleira 2', value: 0.21 });
     }
   }
 
@@ -49,11 +49,11 @@ function buildAnimStages(cfg: {
 
   if (hasShelf) {
     if (hasBottom) {
-      raw.push({ name: 'Pôr Prat. 2', value: hasFlip ? 0.88 : 0.9 });
+      raw.push({ name: 'Pôr Prateleira 2', value: hasFlip ? 0.88 : 0.9 });
     }
     if (hasEquip || hasFlip) {
       raw.push({
-        name: 'Pôr Prat. 1',
+        name: 'Pôr Prateleira 1',
         value: hasFlip ? (hasBottom ? 0.915 : 0.9) : hasBottom ? 0.95 : 0.92
       });
     }
@@ -87,6 +87,7 @@ export const CanvasViewport: React.FC = () => {
     showWallAndFloor,
     showHuman,
     showDimensions,
+    stressMap,
     groupVisibility,
     cameraRequest,
     requestCamera
@@ -208,6 +209,10 @@ export const CanvasViewport: React.FC = () => {
   }, [showDimensions]);
 
   useEffect(() => {
+    managerRef.current?.setStressMap(stressMap);
+  }, [stressMap]);
+
+  useEffect(() => {
     managerRef.current?.setGroupVisibility(groupVisibility);
   }, [groupVisibility]);
 
@@ -257,6 +262,53 @@ export const CanvasViewport: React.FC = () => {
           </button>
         ))}
       </div>
+
+      {stressMap && (
+        <div
+          style={{
+            position: 'absolute',
+            top: 52,
+            left: 14,
+            zIndex: 12,
+            background: 'rgba(15, 23, 42, 0.88)',
+            border: '1px solid rgba(148, 163, 184, 0.28)',
+            borderRadius: 8,
+            padding: '7px 10px',
+            color: '#e2e8f0',
+            fontSize: 11,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 4,
+            backdropFilter: 'blur(6px)',
+            pointerEvents: 'none'
+          }}
+        >
+          <div style={{ fontWeight: 600, fontSize: 11 }}>
+            Mapa de Deformidade / Esforço (FEA)
+          </div>
+          <div
+            style={{
+              width: 190,
+              height: 8,
+              borderRadius: 999,
+              background:
+                'linear-gradient(90deg, #2563eb 0%, #06b6d4 25%, #22c55e 50%, #f59e0b 75%, #ef4444 100%)'
+            }}
+          />
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              fontSize: 10,
+              color: '#94a3b8'
+            }}
+          >
+            <span>Baixo (Apoio)</span>
+            <span>Médio</span>
+            <span style={{ color: '#fca5a5', fontWeight: 600 }}>Máx. Esforço</span>
+          </div>
+        </div>
+      )}
 
       {/* Régua 3D Interativa */}
       <WorkbenchRulerHUD

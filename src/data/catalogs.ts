@@ -151,6 +151,8 @@ export const SHEET_STANDARDS = [
 ];
 
 export const BAR_STANDARDS = [
+  { id: 'bar_1000' as const, label: 'Barra 1,0 m (1000 mm)', lengthMm: 1000 },
+  { id: 'bar_1200' as const, label: 'Barra 1,2 m (1200 mm)', lengthMm: 1200 },
   { id: 'bar_2000' as const, label: 'Barra 2,0 m (2000 mm)', lengthMm: 2000 },
   { id: 'bar_2500' as const, label: 'Barra 2,5 m (2500 mm)', lengthMm: 2500 },
   { id: 'bar_3000' as const, label: 'Barra 3,0 m (3000 mm)', lengthMm: 3000 },

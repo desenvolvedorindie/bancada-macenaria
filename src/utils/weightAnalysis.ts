@@ -38,6 +38,10 @@ export interface WeightAnalysisReport {
   liftEffortWithoutStretchersKgf: number;
   liftErgonomics: 'light' | 'moderate' | 'heavy';
   wallLedgerBolts: number;
+  wallBoltCapacityEachKg: number;
+  wallLedgerTotalCapacityKg: number;
+  wallBoltUtilizationPct: number;
+  wallBoltStatus: 'ok' | 'warning' | 'overload';
   shearPerBoltKg: number;
   castersTotalCapacityKg: number;
   simulatedWorkLoadKg: number;
@@ -213,6 +217,12 @@ export function computeWeightAnalysis(
         : 'heavy';
 
   const wallLedgerBolts = 6;
+  const wallBoltCapacityEachKg = 75; // carga de cisalhamento segura por bucha S12 + parafuso 10x100 mm em alvenaria
+  const wallLedgerTotalCapacityKg = wallLedgerBolts * wallBoltCapacityEachKg;
+  const wallBoltUtilizationPct =
+    wallLedgerTotalCapacityKg > 0 ? round1((wallMountedKg / wallLedgerTotalCapacityKg) * 100) : 0;
+  const wallBoltStatus: 'ok' | 'warning' | 'overload' =
+    wallBoltUtilizationPct > 100 ? 'overload' : wallBoltUtilizationPct > 75 ? 'warning' : 'ok';
   const shearPerBoltKg = round1(wallMountedKg / wallLedgerBolts);
 
   // Rodízios e carga útil
@@ -238,6 +248,10 @@ export function computeWeightAnalysis(
     liftEffortWithoutStretchersKgf,
     liftErgonomics,
     wallLedgerBolts,
+    wallBoltCapacityEachKg,
+    wallLedgerTotalCapacityKg,
+    wallBoltUtilizationPct,
+    wallBoltStatus,
     shearPerBoltKg,
     castersTotalCapacityKg,
     simulatedWorkLoadKg: safeWorkLoad,

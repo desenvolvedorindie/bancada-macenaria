@@ -30,7 +30,7 @@ export type PartModule =
 
 export type SheetStandardId = 'plywood_2440' | 'mdf_2750' | 'sheet_2200' | 'custom';
 
-export type BarLengthStandardId = 'bar_2000' | 'bar_2500' | 'bar_3000' | 'bar_4000' | 'custom';
+export type BarLengthStandardId = 'bar_1000' | 'bar_1200' | 'bar_2000' | 'bar_2500' | 'bar_3000' | 'bar_4000' | 'custom';
 
 export type PurchaseCategory =
   | 'Chapas'
@@ -68,18 +68,22 @@ export interface WorkbenchConfig {
   tableDepthMm: number;
   workingHeightMm: number;
   overhangMm: number;
+  overhangMode?: 'all_sides' | 'back_only';
   /** @deprecated Calculado automaticamente pela altura da bancada */
   wallLedgerHeightMm?: number;
   stretcherHeightFromFloorMm: number;
 
   // Tampo
   topMaterial: SheetMaterial;
-  topThicknessMm: number; // 15, 18, 25
+  topThicknessMm: number; // 15, 18, 25, 30
   doubleTop: boolean;
-  secondTopThicknessMm?: number; // 6, 10, 15, 18, 25 (padrão = topThicknessMm)
+  secondTopThicknessMm?: number; // 6, 10, 15, 18, 25, 30 (padrão = topThicknessMm)
   includeDogHoles?: boolean;
   dogHoleDiameterMm?: 19 | 20;
+  dogHoleMarginMm?: number;
+  includeFrontApronDogHoles?: boolean;
   includeTTrack?: boolean;
+  includeFrontApronTTrack?: boolean;
   tTrackLayout?: 'double_long' | 'l_shape' | 'zoned';
   tTrackColor?: 'white' | 'blue' | 'red';
   includeVise?: boolean;
@@ -119,6 +123,8 @@ export interface WorkbenchConfig {
   tableSawOffsetMm?: number;
   tableSawExtensionMm?: number;
   includeRouterTable?: boolean;
+  routerKitId?: 'plate_205x164' | 'fnicel_c8_240x200';
+  routerRotationDeg?: 0 | 90 | 180 | 270;
   routerOffsetXMm?: number;
   routerOffsetZMm?: number;
   includeMiterSaw?: boolean;
@@ -126,6 +132,7 @@ export interface WorkbenchConfig {
   miterSawOffsetZMm?: number;
   miterSawRotationDeg?: 0 | 90 | 180 | 270;
   miterSawAngleDeg?: number;
+  miterSawBevelDeg?: number;
 }
 
 export interface BenchPart {
@@ -227,15 +234,31 @@ export interface BenchGeometryModel {
   hasWarnings: boolean;
 }
 
+export interface SheetGroupOverride {
+  sheetStandard?: SheetStandardId;
+  customSheetW?: number;
+  customSheetH?: number;
+  sheetKerfMm?: number;
+  sheetMarginMm?: number;
+}
+
+export interface BarGroupOverride {
+  barStandard?: BarLengthStandardId;
+  customBarLengthMm?: number;
+  barKerfMm?: number;
+}
+
 export interface CuttingSettings {
   sheetStandard: SheetStandardId;
   customSheetW: number;
   customSheetH: number;
   sheetKerfMm: number;
   sheetMarginMm: number;
+  sheetGroupOverrides?: Record<string, SheetGroupOverride>;
   barStandard: BarLengthStandardId;
   customBarLengthMm: number;
   barKerfMm: number;
+  barGroupOverrides?: Record<string, BarGroupOverride>;
 }
 
 export interface PurchaseItem {

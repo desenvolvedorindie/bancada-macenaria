@@ -4,7 +4,13 @@ import { computeBenchTiltPose } from '../utils/tiltKinematics';
 
 function createLabelSprite(text: string, bgColor = '#0f172a', textColor = '#38bdf8'): THREE.Sprite {
   const canvas = document.createElement('canvas');
-  canvas.width = 288;
+  const font = 'bold 22px "JetBrains Mono", monospace';
+  const measureCtx = canvas.getContext('2d')!;
+  measureCtx.font = font;
+  const textW = measureCtx.measureText(text).width;
+  const canvasW = Math.max(288, Math.ceil(textW + 48));
+
+  canvas.width = canvasW;
   canvas.height = 64;
   const ctx = canvas.getContext('2d')!;
 
@@ -12,21 +18,21 @@ function createLabelSprite(text: string, bgColor = '#0f172a', textColor = '#38bd
   ctx.strokeStyle = textColor;
   ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.roundRect(6, 8, 276, 48, 12);
+  ctx.roundRect(6, 8, canvasW - 12, 48, 12);
   ctx.fill();
   ctx.stroke();
 
   ctx.fillStyle = textColor;
-  ctx.font = 'bold 22px "JetBrains Mono", monospace';
+  ctx.font = font;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, 144, 33);
+  ctx.fillText(text, canvasW / 2, 33);
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   const mat = new THREE.SpriteMaterial({ map: texture, depthTest: false, transparent: true });
   const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(0.4, 0.09, 1);
+  sprite.scale.set(0.4 * (canvasW / 288), 0.09, 1);
   sprite.renderOrder = 10;
   return sprite;
 }
@@ -171,7 +177,7 @@ export function buildDimensionsGroup(
         group,
         new THREE.Vector3(-shelfL / 2, shelfTopY + 0.03, zCenter + shelfD / 2 + 0.08),
         new THREE.Vector3(+shelfL / 2, shelfTopY + 0.03, zCenter + shelfD / 2 + 0.08),
-        `Prat. C = ${model.dims.lowerShelfLength} mm`,
+        `Prateleira C = ${model.dims.lowerShelfLength} mm`,
         0xa78bfa,
         '#c4b5fd'
       );
@@ -181,7 +187,7 @@ export function buildDimensionsGroup(
         group,
         new THREE.Vector3(-L / 2 - 0.14, shelfTopY + 0.02, zCenter - shelfD / 2),
         new THREE.Vector3(-L / 2 - 0.14, shelfTopY + 0.02, zCenter + shelfD / 2),
-        `Prat. P = ${model.dims.lowerShelfDepth} mm`,
+        `Prateleira P = ${model.dims.lowerShelfDepth} mm`,
         0x2dd4bf,
         '#5eead4'
       );
@@ -191,7 +197,7 @@ export function buildDimensionsGroup(
         group,
         new THREE.Vector3(L / 2 + 0.38, 0, zFront),
         new THREE.Vector3(L / 2 + 0.38, shelfTopY, zFront),
-        `Prat. 1 = ${shelfTopMm} mm`,
+        `Prateleira 1 = ${shelfTopMm} mm`,
         0xf472b6,
         '#f9a8d4'
       );
@@ -217,7 +223,7 @@ export function buildDimensionsGroup(
           group,
           new THREE.Vector3(L / 2 + 0.54, 0, zFront),
           new THREE.Vector3(L / 2 + 0.54, bottomShelfTopY, zFront),
-          `Prat. 2 = ${bottomShelfTopMm} mm`,
+          `Prateleira 2 = ${bottomShelfTopMm} mm`,
           0xfb923c,
           '#fdba74'
         );

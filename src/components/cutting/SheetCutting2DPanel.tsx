@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Printer, RefreshCw, RotateCw } from 'lucide-react';
 import { SHEET_STANDARDS } from '../../data/catalogs';
-import { CuttingSettings, SheetStandardId } from '../../types/workbench';
+import { CuttingSettings, SheetGroupOverride, SheetStandardId } from '../../types/workbench';
+import { resolveSheetSettingsForGroup } from '../../utils/cuttingGroups';
 import {
   checkPiecePlacement,
   CuttingResult2D,
@@ -49,8 +50,31 @@ export const SheetCutting2DPanel: React.FC<SheetCutting2DPanelProps> = ({
   const [localPlan, setLocalPlan] = useState<CuttingResult2D>(plan);
   const [activeSheetIdx, setActiveSheetIdx] = useState(0);
   const [selectedPlacedId, setSelectedPlacedId] = useState<string | null>(null);
-  const [showMachining, setShowMachining] = useState(true);
-  const [showCutLines, setShowCutLines] = useState(true);
+  const [showMachiningByGroup, setShowMachiningByGroup] = useState<Record<string, boolean>>({});
+  const [showCutLinesByGroup, setShowCutLinesByGroup] = useState<Record<string, boolean>>({});
+  const showMachining = showMachiningByGroup[plan.groupKey] ?? true;
+  const showCutLines = showCutLinesByGroup[plan.groupKey] ?? true;
+  const setShowMachining = (v: boolean) =>
+    setShowMachiningByGroup((prev) => ({ ...prev, [plan.groupKey]: v }));
+  const setShowCutLines = (v: boolean) =>
+    setShowCutLinesByGroup((prev) => ({ ...prev, [plan.groupKey]: v }));
+
+  const groupSheet = useMemo(
+    () => resolveSheetSettingsForGroup(settings, plan.groupKey),
+    [settings, plan.groupKey]
+  );
+
+  const updateGroupSheetSettings = (patch: Partial<SheetGroupOverride>) => {
+    onUpdateSettings({
+      sheetGroupOverrides: {
+        ...(settings.sheetGroupOverrides ?? {}),
+        [plan.groupKey]: {
+          ...(settings.sheetGroupOverrides?.[plan.groupKey] ?? {}),
+          ...patch
+        }
+      }
+    });
+  };
   const [visibleCategories, setVisibleCategories] = useState<Record<MachiningCategory, boolean>>({
     box: true,
     dogHoles: true,
@@ -267,8 +291,10 @@ export const SheetCutting2DPanel: React.FC<SheetCutting2DPanelProps> = ({
           <select
             className="select"
             style={{ width: 'auto', minWidth: 270 }}
-            value={settings.sheetStandard}
-            onChange={(e) => onUpdateSettings({ sheetStandard: e.target.value as SheetStandardId })}
+            value={groupSheet.sheetStandard}
+            onChange={(e) =>
+              updateGroupSheetSettings({ sheetStandard: e.target.value as SheetStandardId })
+            }
           >
             {SHEET_STANDARDS.map((s) => (
               <option key={s.id} value={s.id}>
@@ -277,14 +303,14 @@ export const SheetCutting2DPanel: React.FC<SheetCutting2DPanelProps> = ({
             ))}
           </select>
 
-          {settings.sheetStandard === 'custom' && (
+          {groupSheet.sheetStandard === 'custom' && (
             <>
               <input
                 type="number"
                 className="input"
                 style={{ width: 78 }}
-                value={settings.customSheetW}
-                onChange={(e) => onUpdateSettings({ customSheetW: Number(e.target.value) })}
+                value={groupSheet.customSheetW}
+                onChange={(e) => updateGroupSheetSettings({ customSheetW: Number(e.target.value) })}
                 title="Largura da chapa (mm)"
               />
               <span>×</span>
@@ -292,8 +318,8 @@ export const SheetCutting2DPanel: React.FC<SheetCutting2DPanelProps> = ({
                 type="number"
                 className="input"
                 style={{ width: 78 }}
-                value={settings.customSheetH}
-                onChange={(e) => onUpdateSettings({ customSheetH: Number(e.target.value) })}
+                value={groupSheet.customSheetH}
+                onChange={(e) => updateGroupSheetSettings({ customSheetH: Number(e.target.value) })}
                 title="Altura da chapa (mm)"
               />
             </>
@@ -308,10 +334,10 @@ export const SheetCutting2DPanel: React.FC<SheetCutting2DPanelProps> = ({
               min={0}
               max={10}
               step={0.1}
-              value={settings.sheetKerfMm}
+              value={groupSheet.sheetKerfMm}
               onChange={(e) => {
                 const v = Number(e.target.value);
-                if (Number.isFinite(v) && v >= 0) onUpdateSettings({ sheetKerfMm: v });
+                if (Number.isFinite(v) && v >= 0) updateGroupSheetSettings({ sheetKerfMm: v });
               }}
             />
             mm
@@ -325,8 +351,8 @@ export const SheetCutting2DPanel: React.FC<SheetCutting2DPanelProps> = ({
               style={{ width: 54 }}
               min={0}
               max={50}
-              value={settings.sheetMarginMm}
-              onChange={(e) => onUpdateSettings({ sheetMarginMm: Number(e.target.value) })}
+              value={groupSheet.sheetMarginMm}
+              onChange={(e) => updateGroupSheetSettings({ sheetMarginMm: Number(e.target.value) })}
             />
             mm
           </label>
