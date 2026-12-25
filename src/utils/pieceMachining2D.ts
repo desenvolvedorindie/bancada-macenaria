@@ -263,13 +263,27 @@ export function getPieceMachining2D(
     const spacing = 100;
     const usableHalfX = Math.max(0, frameL / 2 - dims.apronT - r - 15);
     const usableHalfY = Math.max(0, frameD / 2 - dims.apronT - r - 15);
-    const countX = Math.max(1, Math.floor((2 * usableHalfX) / spacing) + 1);
+    const countX = Math.max(2, Math.floor((usableHalfX - spacing / 2) / spacing) * 2 + 2);
     const countY = Math.max(1, Math.floor((2 * usableHalfY) / spacing) + 1);
     const startX = L / 2 - ((countX - 1) * spacing) / 2;
     const startY = D / 2 - ((countY - 1) * spacing) / 2;
 
     const tTrackLayout = config.tTrackLayout ?? 'double_long';
-    const tTrackBackY = countY >= 2 ? startY + spacing * 0.5 : ov + dims.apronT + 65;
+    const isZoned = tTrackLayout === 'zoned';
+    const defaultBackY = countY >= 2 ? startY + spacing * 0.5 : ov + dims.apronT + 65;
+    const miterRotRad = (miterRotDeg * Math.PI) / 180;
+    const mCenterX = mCutCX - Math.sin(miterRotRad) * 100;
+    const mCenterY = mCutCY - Math.cos(miterRotRad) * 100;
+    const miterFenceX = mCenterX - Math.sin(miterRotRad) * 72;
+    const miterFenceY = mCenterY - Math.cos(miterRotRad) * 72;
+    const tTrackBackY =
+      isZoned && hasMiter && !miterIsRot90
+        ? Math.max(ov + dims.apronT + 50, Math.min(D - ov - dims.apronT - 50, miterFenceY))
+        : defaultBackY;
+    const miterVerticalFenceX =
+      isZoned && hasMiter && miterIsRot90
+        ? Math.max(ov + dims.apronT + 50, Math.min(L - ov - dims.apronT - 50, miterFenceX))
+        : null;
     let tTrackMidY = countY >= 2 ? D - startY - spacing * 0.5 : D - ov - dims.apronT - 65;
     if (hasSaw && countY >= 2) {
       let bestMidY = tTrackBackY + spacing;
@@ -302,6 +316,64 @@ export function getPieceMachining2D(
           ? D - startY - 20
           : D - ov - dims.apronT - 60
     );
+
+    const zonedTransTracks: Array<{ x: number; y0: number; y1: number; label: string }> = [];
+    if (isZoned) {
+      if (hasRouter) {
+        const snapLeftMid = (limitX: number) => {
+          if (!config.includeDogHoles || countX < 2) return limitX;
+          const k = Math.floor((limitX - startX) / spacing - 0.5);
+          return startX + (k + 0.5) * spacing;
+        };
+        const snapRightMid = (limitX: number) => {
+          if (!config.includeDogHoles || countX < 2) return limitX;
+          const k = Math.ceil((limitX - startX) / spacing - 0.5);
+          return startX + (k + 0.5) * spacing;
+        };
+        const snapTopMid = (limitY: number) => {
+          if (!config.includeDogHoles || countY < 2) return limitY;
+          const k = Math.floor((limitY - startY) / spacing - 0.5);
+          return startY + (k + 0.5) * spacing;
+        };
+        const snapBotMid = (limitY: number) => {
+          if (!config.includeDogHoles || countY < 2) return limitY;
+          const k = Math.ceil((limitY - startY) / spacing - 0.5);
+          return startY + (k + 0.5) * spacing;
+        };
+        const rLeft = Math.max(ov + dims.apronT + 50, snapLeftMid(routerCX - routerPlateW / 2 - 45));
+        const rMaxX = routerCX + routerPlateW / 2;
+        const rRight =
+          hasSaw && cutX0 > rMaxX + 50 && cutX0 - rMaxX <= 280
+            ? (rMaxX + cutX0) / 2
+            : Math.min(L - ov - dims.apronT - 50, snapRightMid(rMaxX + 45));
+        const showBack = !hasMiter || !miterIsRot90;
+        const ry0 = showBack ? tTrackBackY + 45 : defaultBackY;
+        const ry1 = hasFrontLine ? tTrackFrontY - 45 : (countY >= 2 ? D - startY - 20 : D - ov - dims.apronT - 60);
+        zonedTransTracks.push(
+          { x: rLeft, y0: ry0, y1: ry1, label: 'Canal T-Track (Guia Esq. Tupia)' },
+          { x: rRight, y0: ry0, y1: ry1, label: 'Canal T-Track (Guia Dir. Tupia)' }
+        );
+      }
+      if (miterVerticalFenceX !== null && !zonedTransTracks.some((t) => Math.abs(t.x - miterVerticalFenceX) < 80)) {
+        zonedTransTracks.push({
+          x: miterVerticalFenceX,
+          y0: Math.max(ov + dims.apronT + 50, mCutY0 - 550),
+          y1: Math.min(D - ov - dims.apronT - 50, mCutY1 + 550),
+          label: 'Canal T-Track (Batente Esquadria)'
+        });
+      }
+      const freeSideX = hasSaw && cutCenterX > L / 2 ? transLeftX : transRightX;
+      const routerCoversFreeSide = hasRouter && Math.abs(routerCX - freeSideX) < 650;
+      if (!routerCoversFreeSide && !zonedTransTracks.some((t) => Math.abs(t.x - freeSideX) < 80)) {
+        const showBack = !hasMiter || !miterIsRot90;
+        zonedTransTracks.push({
+          x: freeSideX,
+          y0: showBack ? tTrackBackY + 45 : defaultBackY,
+          y1: hasFrontLine ? tTrackFrontY - 45 : (countY >= 2 ? D - startY - 20 : D - ov - dims.apronT - 60),
+          label: 'Canal T-Track (Área Livre)'
+        });
+      }
+    }
 
     if (config.includeTTrack) {
       const subtractRange2D = (
@@ -347,7 +419,8 @@ export function getPieceMachining2D(
         return res.filter(([a, b]) => b - a >= 120);
       };
 
-      const backSegs2D = filterTrackX2D(tTrackBackY, [[tTrackLeftX, tTrackRightX]]);
+      const showBackTrack2D = !isZoned || !hasMiter || !miterIsRot90;
+      const backSegs2D = showBackTrack2D ? filterTrackX2D(tTrackBackY, [[tTrackLeftX, tTrackRightX]]) : [];
       for (const [x0, x1] of backSegs2D) {
         shapes.push({
           kind: 'rect',
@@ -358,7 +431,7 @@ export function getPieceMachining2D(
           h: 19,
           color: '#38bdf8',
           fill: 'rgba(56, 189, 248, 0.28)',
-          label: 'Canal T-Track',
+          label: isZoned && hasMiter ? 'Canal T-Track (Batente Esquadria)' : 'Canal T-Track',
           sizeLabel: `${Math.round(x1 - x0)} × 19 mm (prof. 9,5 mm)`
         });
       }
@@ -392,6 +465,24 @@ export function getPieceMachining2D(
             label: 'Canal T-Track',
             sizeLabel: `${Math.round(x1 - x0)} × 19 mm (prof. 9,5 mm)`
           });
+        }
+      } else if (isZoned) {
+        for (const tr of zonedTransTracks) {
+          const transSegs2D = filterTrackY2D(tr.x, [[tr.y0, tr.y1]]);
+          for (const [y0, y1] of transSegs2D) {
+            shapes.push({
+              kind: 'rect',
+              category: 'tTrack',
+              x: tr.x - 9.5,
+              y: y0,
+              w: 19,
+              h: y1 - y0,
+              color: '#38bdf8',
+              fill: 'rgba(56, 189, 248, 0.28)',
+              label: tr.label,
+              sizeLabel: `19 × ${Math.round(y1 - y0)} mm (prof. 9,5 mm)`
+            });
+          }
         }
       } else {
         const endFrontY = hasFrontLine
@@ -457,11 +548,11 @@ export function getPieceMachining2D(
     }
 
     if (config.includeDogHoles) {
-      const ttMargin = r + 20;
+      const ttMargin = isZoned ? Math.max(r + 35, 45) : r + 20;
 
       for (let ix = 0; ix < countX; ix++) {
         const hx = startX + ix * spacing;
-        if (Math.abs(hx - L / 2) <= dims.strT / 2 + r + 15) {
+        if (Math.abs(hx - L / 2) < dims.strT / 2 + r + 2) {
           continue; // evita furar sobre o barrote central sob o tampo
         }
         for (let iz = 0; iz < countY; iz++) {
@@ -490,13 +581,20 @@ export function getPieceMachining2D(
           if (config.includeTTrack) {
             const backMinX = isLShape ? transLeftX - 15 : tTrackLeftX;
             const backMaxX = isLShape ? transRightX + 15 : tTrackRightX;
-            if (Math.abs(hy - tTrackBackY) < ttMargin && hx >= backMinX - ttMargin && hx <= backMaxX + ttMargin) continue;
+            const hasBackLine2D = !isZoned || !hasMiter || !miterIsRot90;
+            if (hasBackLine2D && Math.abs(hy - tTrackBackY) < ttMargin && hx >= backMinX - ttMargin && hx <= backMaxX + ttMargin) continue;
             if (tTrackLayout === 'double_long' && Math.abs(hy - tTrackMidY) < ttMargin && hx >= tTrackLeftX - ttMargin && hx <= tTrackRightX + ttMargin) continue;
             if (
               isLShape &&
               (Math.abs(hx - transLeftX) < ttMargin || Math.abs(hx - transRightX) < ttMargin) &&
               hy >= tTrackBackY - ttMargin &&
               hy <= (hasFrontLine ? tTrackFrontY : tTrackTransY1) + ttMargin
+            ) continue;
+            if (
+              isZoned &&
+              zonedTransTracks.some(
+                (t) => Math.abs(hx - t.x) < ttMargin && hy >= t.y0 - ttMargin && hy <= t.y1 + ttMargin
+              )
             ) continue;
             if (
               hasFrontLine &&
@@ -1035,7 +1133,50 @@ export function getPieceMachining2D(
     }
   }
 
-  // 7. CAIXA DE APOIO DA SERRA DE ESQUADRIA: Pocket Holes em todas as chapas de sustentação
+  // 6b. PEGBOARD PERFURADO DE PAREDE (wall_pegboard) — grade Ø 6 mm passo 32 mm
+  if (pieceKey === 'wall_pegboard') {
+    const holeStep = 32;
+    const cols = Math.max(1, Math.floor((origL - 60) / holeStep) + 1);
+    const rows = Math.max(1, Math.floor((origW - 60) / holeStep) + 1);
+    const startHX = origL / 2 - ((cols - 1) * holeStep) / 2;
+    const startHY = origW / 2 - ((rows - 1) * holeStep) / 2;
+    for (let c = 0; c < cols; c++) {
+      for (let r = 0; r < rows; r++) {
+        shapes.push({
+          kind: 'circle',
+          category: 'wallHoles',
+          cx: startHX + c * holeStep,
+          cy: startHY + r * holeStep,
+          r: 3,
+          color: '#d97706',
+          fill: 'rgba(217, 119, 6, 0.35)',
+          label: 'Furo Pegboard',
+          sizeLabel: 'Ø 6 mm (passo 32 mm)'
+        });
+      }
+    }
+  }
+
+  // 7. CAIXA DE APOIO DA SERRA DE ESQUADRIA: Furos na base superior + Pocket Holes nas laterais/traseira
+  if (pieceKey === 'miter_stand_top') {
+    for (const bx of [origL / 2 - 190, origL / 2 + 190]) {
+      for (const by of [origW / 2 - 223, origW / 2 + 33]) {
+        if (bx >= 15 && bx <= origL - 15 && by >= 15 && by <= origW - 15) {
+          shapes.push({
+            kind: 'circle',
+            category: 'miterSaw',
+            cx: bx,
+            cy: by,
+            r: 4,
+            color: '#3b82f6',
+            fill: 'rgba(59, 130, 246, 0.35)',
+            label: 'Furo Fixação Serra Esquadria',
+            sizeLabel: 'Ø 8 mm (passante p/ M8 + borboleta)'
+          });
+        }
+      }
+    }
+  }
   if (pieceKey === 'miter_stand_side' || pieceKey === 'miter_stand_back' || pieceKey === 'miter_stand_front') {
     const slotLen = 36;
     const slotW = 9;
@@ -1071,9 +1212,6 @@ export function getPieceMachining2D(
     if (pieceKey === 'miter_stand_side') {
       for (const uFrac of [0.16, 0.5, 0.84]) {
         addVertPocket(origL * uFrac, false, 'Pocket Hole (Base Apoio)');
-        if (origW > slotLen * 2 + 20) {
-          addVertPocket(origL * uFrac, true, 'Pocket Hole (Prateleira)');
-        }
       }
     } else if (pieceKey === 'miter_stand_back') {
       for (const yFrac of [0.25, 0.75]) {
@@ -1082,9 +1220,6 @@ export function getPieceMachining2D(
       }
       for (const uFrac of [0.24, 0.5, 0.76]) {
         addVertPocket(origL * uFrac, false, 'Pocket Hole (Base Apoio)');
-        if (origW > slotLen * 2 + 20) {
-          addVertPocket(origL * uFrac, true, 'Pocket Hole (Prateleira)');
-        }
       }
     } else {
       addHorizPocket(false, origW * 0.5, 'Pocket Hole (Lateral Apoio)');

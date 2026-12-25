@@ -41,9 +41,10 @@ function buildAnimStages(cfg: {
   raw.push({ name: 'Pernas 90°', value: hasShelf ? 0.36 : 0.3 });
   raw.push({ name: 'Travessas', value: 0.55 });
   raw.push({ name: 'Descida', value: 0.78 });
+  raw.push({ name: 'Parafusar', value: 0.84 });
 
   if (hasShelf || hasEquip || hasFlip) {
-    raw.push({ name: 'No Lugar', value: 0.84 });
+    raw.push({ name: 'No Lugar', value: 0.845 });
   }
 
   if (hasShelf) {

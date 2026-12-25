@@ -71,6 +71,11 @@ export class WorkbenchSceneManager {
   private latchLevers: THREE.Object3D[] = [];
   private shelfLatchBars: THREE.Object3D[] = [];
   private flipCasterPivots: Array<{ pivot: THREE.Group; inwardDir: number }> = [];
+  private topPocketScrews: Array<{
+    mesh: THREE.Object3D;
+    basePos: THREE.Vector3;
+    retractOffset: THREE.Vector3;
+  }> = [];
   private benchRoot: THREE.Group;
   private topGroup: THREE.Group;
   private apronGroup: THREE.Group;
@@ -551,6 +556,7 @@ export class WorkbenchSceneManager {
     this.latchLevers = [];
     this.shelfLatchBars = [];
     this.flipCasterPivots = [];
+    this.topPocketScrews = [];
     this.explodedItems = [];
 
     this.clearGroup(this.wallMountGroup);
@@ -734,15 +740,26 @@ export class WorkbenchSceneManager {
     const spacing = 0.1;
     const usableHalfX = Math.max(0, frameL / 2 - apronT - dogHoleR - 0.015);
     const usableHalfZ = Math.max(0, frameD / 2 - apronT - dogHoleR - 0.015);
-    const countX = Math.max(1, Math.floor((2 * usableHalfX) / spacing) + 1);
+    const countX = Math.max(2, Math.floor((usableHalfX - spacing / 2) / spacing) * 2 + 2);
     const countZ = Math.max(1, Math.floor((2 * usableHalfZ) / spacing) + 1);
     const startX = -((countX - 1) * spacing) / 2;
     const startZ = -((countZ - 1) * spacing) / 2;
 
     // Trilhos T-Track (19 × 9,5 mm) posicionados exatamente no ponto médio entre as linhas/colunas de Dog Holes
     const tTrackLayout = config.tTrackLayout ?? 'double_long';
+    const isZoned = tTrackLayout === 'zoned';
     const ovM = config.overhangMm / 1000;
-    const tTrackBackZ = countZ >= 2 ? startZ + spacing * 0.5 : -D / 2 + ovM + apronT + 0.065;
+    const defaultBackZ = countZ >= 2 ? startZ + spacing * 0.5 : -D / 2 + ovM + apronT + 0.065;
+    const miterFenceWorldX = miterCenterX - Math.sin(miterRotRad) * 0.072;
+    const miterFenceWorldZ = miterCenterZ - Math.cos(miterRotRad) * 0.072;
+    const tTrackBackZ =
+      isZoned && hasMiterCutout && !miterIsRot90
+        ? Math.max(-D / 2 + ovM + apronT + 0.05, Math.min(D / 2 - ovM - apronT - 0.05, miterFenceWorldZ))
+        : defaultBackZ;
+    const miterVerticalFenceX =
+      isZoned && hasMiterCutout && miterIsRot90
+        ? Math.max(-L / 2 + ovM + apronT + 0.05, Math.min(L / 2 - ovM - apronT - 0.05, miterFenceWorldX))
+        : null;
     let tTrackMidZ = countZ >= 2 ? -startZ - spacing * 0.5 : D / 2 - ovM - apronT - 0.065;
     if (hasSawCutout && countZ >= 2) {
       let bestMidZ = tTrackBackZ + spacing;
@@ -784,11 +801,71 @@ export class WorkbenchSceneManager {
     const tTrackTransCenterZ = isLShape ? (tTrackTransZ0 + tTrackTransZ1) / 2 : 0;
     const tTrackTransLenZ = Math.max(0.2, tTrackTransZ1 - tTrackTransZ0);
 
+    // Lista de trilhos transversais para o layout "Por Zona (Máquinas)" — cada trilho acompanha X e Z da sua ferramenta
+    const zonedTransTracks: Array<{ x: number; z0: number; z1: number; label: string; module: string }> = [];
+    if (isZoned) {
+      if (hasRouterCutout) {
+        const snapLeftMid = (limitX: number) => {
+          if (!config.includeDogHoles || countX < 2) return limitX;
+          const k = Math.floor((limitX - startX) / spacing - 0.5);
+          return startX + (k + 0.5) * spacing;
+        };
+        const snapRightMid = (limitX: number) => {
+          if (!config.includeDogHoles || countX < 2) return limitX;
+          const k = Math.ceil((limitX - startX) / spacing - 0.5);
+          return startX + (k + 0.5) * spacing;
+        };
+        const snapTopMid = (limitZ: number) => {
+          if (!config.includeDogHoles || countZ < 2) return limitZ;
+          const k = Math.floor((limitZ - startZ) / spacing - 0.5);
+          return startZ + (k + 0.5) * spacing;
+        };
+        const snapBotMid = (limitZ: number) => {
+          if (!config.includeDogHoles || countZ < 2) return limitZ;
+          const k = Math.ceil((limitZ - startZ) / spacing - 0.5);
+          return startZ + (k + 0.5) * spacing;
+        };
+        const rLeft = Math.max(-L / 2 + ovM + apronT + 0.05, snapLeftMid(rMinX - 0.045));
+        const rRight =
+          hasSawCutout && cutMinX > rMaxX + 0.05 && cutMinX - rMaxX <= 0.28
+            ? (rMaxX + cutMinX) / 2
+            : Math.min(L / 2 - ovM - apronT - 0.05, snapRightMid(rMaxX + 0.045));
+        const showBack = !hasMiterCutout || !miterIsRot90;
+        const rz0 = showBack ? tTrackBackZ + 0.045 : defaultBackZ;
+        const rz1 = hasFrontLine ? tTrackFrontZ - 0.045 : (countZ >= 2 ? -startZ - 0.02 : D / 2 - ovM - apronT - 0.06);
+        zonedTransTracks.push(
+          { x: rLeft, z0: rz0, z1: rz1, label: 'Trilho T-Track (Guia Esq. Tupia)', module: 'Zona Tupia Invertida' },
+          { x: rRight, z0: rz0, z1: rz1, label: 'Trilho T-Track (Guia Dir. Tupia)', module: 'Zona Tupia Invertida' }
+        );
+      }
+      if (miterVerticalFenceX !== null && !zonedTransTracks.some((t) => Math.abs(t.x - miterVerticalFenceX) < 0.08)) {
+        zonedTransTracks.push({
+          x: miterVerticalFenceX,
+          z0: Math.max(-D / 2 + ovM + apronT + 0.05, mCutMinZ - 0.55),
+          z1: Math.min(D / 2 - ovM - apronT - 0.05, mCutMaxZ + 0.55),
+          label: 'Trilho T-Track (Batente Esquadria)',
+          module: 'Zona Serra de Esquadria'
+        });
+      }
+      const freeSideX = hasSawCutout && cutCenterX > 0 ? transLeftX : transRightX;
+      const routerCoversFreeSide = hasRouterCutout && Math.abs(routerCenterX - freeSideX) < 0.65;
+      if (!routerCoversFreeSide && !zonedTransTracks.some((t) => Math.abs(t.x - freeSideX) < 0.08)) {
+        const showBack = !hasMiterCutout || !miterIsRot90;
+        zonedTransTracks.push({
+          x: freeSideX,
+          z0: showBack ? tTrackBackZ + 0.045 : defaultBackZ,
+          z1: hasFrontLine ? tTrackFrontZ - 0.045 : (countZ >= 2 ? -startZ - 0.02 : D / 2 - ovM - apronT - 0.06),
+          label: 'Trilho T-Track (Área Livre / Montagem)',
+          module: 'Acessórios do Tampo'
+        });
+      }
+    }
+
     const dogHolePoints: Array<{ x: number; z: number; r: number }> = [];
     if (config.includeDogHoles) {
       for (let ix = 0; ix < countX; ix++) {
         const hx = startX + ix * spacing;
-        if (Math.abs(hx) <= strT / 2 + dogHoleR + 0.015) {
+        if (Math.abs(hx) < strT / 2 + dogHoleR + 0.002) {
           continue; // evita furar sobre o barrote central sob o tampo
         }
         for (let iz = 0; iz < countZ; iz++) {
@@ -820,10 +897,11 @@ export class WorkbenchSceneManager {
             continue;
           }
           if (config.includeTTrack) {
-            const ttMargin = dogHoleR + 0.02;
+            const ttMargin = isZoned ? Math.max(dogHoleR + 0.035, 0.045) : dogHoleR + 0.02;
             const totalBackStart = isLShape ? transLeftX - 0.015 : tTrackLeftBound;
             const totalBackEnd = isLShape ? transRightX + 0.015 : tTrackRightBound;
-            if (Math.abs(hz - tTrackBackZ) < ttMargin && hx >= totalBackStart - ttMargin && hx <= totalBackEnd + ttMargin) {
+            const hasBackLine = !isZoned || !hasMiterCutout || !miterIsRot90;
+            if (hasBackLine && Math.abs(hz - tTrackBackZ) < ttMargin && hx >= totalBackStart - ttMargin && hx <= totalBackEnd + ttMargin) {
               continue;
             }
             if (
@@ -839,6 +917,14 @@ export class WorkbenchSceneManager {
               (Math.abs(hx - transLeftX) < ttMargin || Math.abs(hx - transRightX) < ttMargin) &&
               hz >= tTrackBackZ - ttMargin &&
               hz <= (hasFrontLine ? tTrackFrontZ : tTrackTransZ1) + ttMargin
+            ) {
+              continue;
+            }
+            if (
+              isZoned &&
+              zonedTransTracks.some(
+                (t) => Math.abs(hx - t.x) < ttMargin && hz >= t.z0 - ttMargin && hz <= t.z1 + ttMargin
+              )
             ) {
               continue;
             }
@@ -1020,7 +1106,14 @@ export class WorkbenchSceneManager {
         roughness: 0.75
       });
 
-      const addTTrackBar = (lenM: number, cx: number, cz: number, alongZ: boolean, slotLenOverride?: number, slotCenterOverride?: number) => {
+      const addTTrackBar = (
+        lenM: number,
+        cx: number,
+        cz: number,
+        alongZ: boolean,
+        customLabel = 'Trilho T-Track Alumínio Anodizado',
+        customModule = 'Acessórios do Tampo'
+      ) => {
         const w = alongZ ? 0.019 : lenM;
         const d = alongZ ? lenM : 0.019;
         const h = 0.0095;
@@ -1036,24 +1129,23 @@ export class WorkbenchSceneManager {
         this.tagPart(
           rail,
           'hw_ttrack',
-          'Trilho T-Track Alumínio Anodizado',
-          'Acessórios do Tampo',
+          customLabel,
+          customModule,
           dimLabel,
           colorLabel
         );
         this.registerExplode(rail, 0, 0.07, 0);
         this.topGroup.add(rail);
 
-        const effSlotLen = slotLenOverride ?? lenM;
-        const slotW = alongZ ? 0.0085 : effSlotLen;
-        const slotD = alongZ ? effSlotLen : 0.0085;
+        const slotW = alongZ ? 0.0085 : lenM;
+        const slotD = alongZ ? lenM : 0.0085;
         const slot = new THREE.Mesh(new THREE.BoxGeometry(slotW, 0.002, slotD), slotMat.clone());
-        slot.position.set(alongZ ? cx : (slotCenterOverride ?? cx), effTopTM - 0.0002, alongZ ? (slotCenterOverride ?? cz) : cz);
+        slot.position.set(cx, effTopTM - 0.0002, cz);
         this.tagPart(
           slot,
           'hw_ttrack',
-          'Trilho T-Track Alumínio Anodizado',
-          'Acessórios do Tampo',
+          customLabel,
+          customModule,
           dimLabel,
           colorLabel
         );
@@ -1170,22 +1262,44 @@ export class WorkbenchSceneManager {
         return res.filter(([a, b]) => b - a >= 0.12);
       };
 
-      const backSegs = filterTrackX(tTrackBackZ, [[tTrackLeftBound, tTrackRightBound]]);
+      const showBackTrack = !isZoned || !hasMiterCutout || !miterIsRot90;
+      const backSegs = showBackTrack ? filterTrackX(tTrackBackZ, [[tTrackLeftBound, tTrackRightBound]]) : [];
       for (const [x0, x1] of backSegs) {
-        addTTrackBar(x1 - x0, (x0 + x1) / 2, tTrackBackZ, false);
+        addTTrackBar(
+          x1 - x0,
+          (x0 + x1) / 2,
+          tTrackBackZ,
+          false,
+          isZoned && hasMiterCutout ? 'Trilho T-Track (Batente Esquadria)' : 'Trilho T-Track Alumínio Anodizado',
+          isZoned && hasMiterCutout ? 'Zona Serra de Esquadria' : 'Acessórios do Tampo'
+        );
       }
 
       const frontSegs = hasFrontLine
         ? filterTrackX(tTrackFrontZ, [[tTrackLeftBound, tTrackRightBound]])
         : [];
       for (const [x0, x1] of frontSegs) {
-        addTTrackBar(x1 - x0, (x0 + x1) / 2, tTrackFrontZ, false);
+        addTTrackBar(
+          x1 - x0,
+          (x0 + x1) / 2,
+          tTrackFrontZ,
+          false,
+          isZoned ? 'Trilho T-Track (Fixação Frontal)' : 'Trilho T-Track Alumínio Anodizado',
+          'Acessórios do Tampo'
+        );
       }
 
       if (tTrackLayout === 'double_long') {
         const midSegs = filterTrackX(tTrackMidZ, [[tTrackLeftBound, tTrackRightBound]]);
         for (const [x0, x1] of midSegs) {
           addTTrackBar(x1 - x0, (x0 + x1) / 2, tTrackMidZ, false);
+        }
+      } else if (isZoned) {
+        for (const tr of zonedTransTracks) {
+          const transSegs = filterTrackZ(tr.x, [[tr.z0, tr.z1]]);
+          for (const [z0, z1] of transSegs) {
+            addTTrackBar(z1 - z0, tr.x, (z0 + z1) / 2, true, tr.label, tr.module);
+          }
         }
       } else {
         const endFrontZ = hasFrontLine
@@ -1471,16 +1585,104 @@ export class WorkbenchSceneManager {
           );
           standGroup.add(standTop);
 
+          // 4 Furos Ø 8 mm + Parafusos Sextavados com Porca Borboleta nas sapatas da Serra de Esquadria
+          const miterBoltMat = new THREE.MeshStandardMaterial({
+            color: 0xcbd5e1,
+            metalness: 0.85,
+            roughness: 0.25
+          });
+          const miterHoleMat = new THREE.MeshStandardMaterial({
+            color: 0x0f172a,
+            roughness: 0.9
+          });
+          const cosR = Math.cos(miterRotRad);
+          const sinR = Math.sin(miterRotRad);
+          const standCenterX = (standX0 + standX1) / 2;
+          const standCenterZ = (standZ0 + standZ1) / 2;
+          for (const [lx, lz] of [
+            [-0.19, -0.153],
+            [0.19, -0.153],
+            [-0.19, 0.103],
+            [0.19, 0.103]
+          ]) {
+            const wx = miterCenterX + lx * cosR + lz * sinR;
+            const wz = miterCenterZ - lx * sinR + lz * cosR;
+            if (
+              wx >= standX0 + 0.015 &&
+              wx <= standX1 - 0.015 &&
+              wz >= standZ0 + 0.015 &&
+              wz <= standZ1 - 0.015
+            ) {
+              // Coordenada local dentro de standGroup (já rotacionado por miterRotRad)
+              const dx = wx - standCenterX;
+              const dz = wz - standCenterZ;
+              const sxLocal = dx * cosR - dz * sinR;
+              const szLocal = dx * sinR + dz * cosR;
+
+              const mHole = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.0045, 0.0045, pedT + 0.001, 12),
+                miterHoleMat
+              );
+              mHole.position.set(sxLocal, miterBaseY - pedT / 2, szLocal);
+              standGroup.add(mHole);
+
+              const mStudLen = pedT + 0.032;
+              const mStud = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.004, 0.004, mStudLen, 10),
+                miterBoltMat
+              );
+              mStud.position.set(sxLocal, miterBaseY - pedT / 2 + 0.004, szLocal);
+              this.tagHardware(mStud, 'hw_miter_bolts');
+              standGroup.add(mStud);
+
+              const mTopWasher = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.009, 0.009, 0.002, 14),
+                miterBoltMat
+              );
+              mTopWasher.position.set(sxLocal, miterBaseY + 0.017, szLocal);
+              this.tagHardware(mTopWasher, 'hw_miter_bolts');
+              standGroup.add(mTopWasher);
+
+              const mHexHead = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.007, 0.007, 0.006, 6),
+                miterBoltMat
+              );
+              mHexHead.position.set(sxLocal, miterBaseY + 0.021, szLocal);
+              this.tagHardware(mHexHead, 'hw_miter_bolts');
+              standGroup.add(mHexHead);
+
+              const mBotWasher = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.009, 0.009, 0.002, 14),
+                miterBoltMat
+              );
+              mBotWasher.position.set(sxLocal, miterBaseY - pedT - 0.001, szLocal);
+              this.tagHardware(mBotWasher, 'hw_miter_bolts');
+              standGroup.add(mBotWasher);
+
+              const mNutBody = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.007, 0.007, 0.007, 12),
+                miterBoltMat
+              );
+              mNutBody.position.set(sxLocal, miterBaseY - pedT - 0.0055, szLocal);
+              this.tagHardware(mNutBody, 'hw_miter_bolts');
+              standGroup.add(mNutBody);
+
+              const mWingBar = new THREE.Mesh(
+                new THREE.BoxGeometry(0.028, 0.009, 0.004),
+                miterBoltMat
+              );
+              mWingBar.position.set(sxLocal, miterBaseY - pedT - 0.0095, szLocal);
+              this.tagHardware(mWingBar, 'hw_miter_bolts');
+              standGroup.add(mWingBar);
+            }
+          }
+
           if (config.includeLowerShelf) {
             const topV = sideH / 2 - stSlotLen / 2 - 0.002;
-            const botV = -sideH / 2 + stSlotLen / 2 + 0.002;
             for (const sx of [-1, 1]) {
               const sideCuts: Array<{ u: number; v: number; horiz: boolean }> = [];
               for (const u of [-boxD * 0.34, 0, boxD * 0.34]) {
                 sideCuts.push({ u, v: topV, horiz: false });
-                if (sideH > stSlotLen * 2 + 0.02) {
-                  sideCuts.push({ u, v: botV, horiz: false });
-                }
               }
               buildStandPanel({
                 w: boxD,
@@ -1504,9 +1706,6 @@ export class WorkbenchSceneManager {
             }
             for (const u of [-backW * 0.26, 0, backW * 0.26]) {
               backCuts.push({ u, v: topV, horiz: false });
-              if (sideH > stSlotLen * 2 + 0.02) {
-                backCuts.push({ u, v: botV, horiz: false });
-              }
             }
             buildStandPanel({
               w: backW,
@@ -1638,7 +1837,7 @@ export class WorkbenchSceneManager {
       } else {
         viseGroup.position.set(-L / 2 + ovM + apronT + 0.19, 0, D / 2);
       }
-      this.routerGroup.add(viseGroup);
+      this.topGroup.add(viseGroup);
     }
 
     // 2. QUADRO ESTRUTURAL (y = -apronH até 0) — em chapa (Compensado Naval)
@@ -1770,9 +1969,9 @@ export class WorkbenchSceneManager {
         ) {
           addStadiumHole(innerShape, cut.u, cut.v, cut.orientation);
 
-          // Cabeça do parafuso dentro do fundo do rasgo cortado na madeira
+          // Cabeça + haste do parafuso dentro do fundo do rasgo cortado na madeira
           const screw = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.0032, 0.0032, 0.003, 10),
+            new THREE.CylinderGeometry(0.0034, 0.0034, 0.006, 8),
             pocketScrewMat
           );
           const screwOffsetOut = inwardSign * (apronT / 2 - pocketDepth + 0.0015);
@@ -1791,6 +1990,17 @@ export class WorkbenchSceneManager {
             screw.rotation.z = Math.PI / 2;
             const sy = cut.v - (pocketSlotLen / 2 - pocketSlotW / 2);
             screw.position.set(panelCenterPos + screwOffsetOut, sy, -cut.u);
+          }
+          if (cut.orientation === 'vertical') {
+            this.topPocketScrews.push({
+              mesh: screw,
+              basePos: screw.position.clone(),
+              retractOffset: new THREE.Vector3(
+                axis === 'x' ? inwardSign * 0.014 : 0,
+                -0.042,
+                axis === 'z' ? inwardSign * 0.014 : 0
+              )
+            });
           }
           this.apronGroup.add(screw);
         }
@@ -3360,6 +3570,107 @@ export class WorkbenchSceneManager {
         config.topMaterial
       );
       this.wallMountGroup.add(topStrip);
+
+      // Organizador opcional entre a faixa inferior e a superior (Pegboard, French Cleat ou Placa Lisa)
+      const orgMode = config.wallCenterOrganizer ?? 'none';
+      const bottomTopY = wallY - wallLedgerH + bottomStripH;
+      const topBotY = wallY + D + 0.112 - topStripH;
+      const gapH = topBotY - bottomTopY - 0.02;
+      const gapCenterY = (bottomTopY + topBotY) / 2;
+
+      if (orgMode !== 'none' && gapH > 0.15) {
+        if (orgMode === 'pegboard') {
+          const pegT = Math.min(backT, 0.006);
+          const pegMat = new THREE.MeshStandardMaterial({
+            color: 0xcba678,
+            roughness: 0.72,
+            metalness: 0.04
+          });
+          const pegMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(backL, gapH, pegT),
+            pegMat
+          );
+          pegMesh.position.set(0, gapCenterY, pegT / 2);
+          this.tagPart(
+            pegMesh,
+            'wall_pegboard',
+            'Pegboard Perfurado de Parede',
+            'Fixação na Parede',
+            `${dims.backPanelLengthMm} × ${Math.round(gapH * 1000)} × ${Math.round(pegT * 1000)} mm (furos Ø 6 mm / 32 mm)`,
+            'Eucatex / MDF Perfurado'
+          );
+          this.wallMountGroup.add(pegMesh);
+
+          // Grade de furos Ø 6 mm instanciada (alta performance em 1 draw call)
+          const holeStep = 0.032;
+          const cols = Math.max(1, Math.floor((backL - 0.06) / holeStep) + 1);
+          const rows = Math.max(1, Math.floor((gapH - 0.06) / holeStep) + 1);
+          const holeCount = cols * rows;
+          const holeGeo = new THREE.CylinderGeometry(0.003, 0.003, 0.001, 10);
+          holeGeo.rotateX(Math.PI / 2);
+          const holeMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.9 });
+          const holeInst = new THREE.InstancedMesh(holeGeo, holeMat, holeCount);
+          const dummy = new THREE.Object3D();
+          const startHX = -((cols - 1) * holeStep) / 2;
+          const startHY = gapCenterY - ((rows - 1) * holeStep) / 2;
+          let idx = 0;
+          for (let c = 0; c < cols; c++) {
+            for (let r = 0; r < rows; r++) {
+              dummy.position.set(startHX + c * holeStep, startHY + r * holeStep, pegT + 0.0003);
+              dummy.updateMatrix();
+              holeInst.setMatrixAt(idx++, dummy.matrix);
+            }
+          }
+          holeInst.instanceMatrix.needsUpdate = true;
+          this.wallMountGroup.add(holeInst);
+        } else if (orgMode === 'french_cleat') {
+          const cleatH = 0.075;
+          const cleatStep = 0.16;
+          const cleatCount = Math.max(2, Math.floor((gapH - 0.04) / cleatStep) + 1);
+          const cleatStartY = gapCenterY - ((cleatCount - 1) * cleatStep) / 2;
+          for (let ci = 0; ci < cleatCount; ci++) {
+            const cy = cleatStartY + ci * cleatStep;
+            const cleatShape = new THREE.Shape();
+            cleatShape.moveTo(0, -cleatH / 2);
+            cleatShape.lineTo(backT, -cleatH / 2);
+            cleatShape.lineTo(backT, cleatH / 2 - backT);
+            cleatShape.lineTo(0, cleatH / 2);
+            cleatShape.closePath();
+            const cleatGeo = new THREE.ExtrudeGeometry(cleatShape, {
+              depth: backL,
+              bevelEnabled: false
+            });
+            cleatGeo.rotateY(Math.PI / 2);
+            cleatGeo.translate(-backL / 2, 0, 0);
+            const cleatMesh = new THREE.Mesh(cleatGeo, makeWoodMat(woodTexH));
+            cleatMesh.position.set(0, cy, 0);
+            this.tagPart(
+              cleatMesh,
+              'wall_french_cleat',
+              'Régua French Cleat (Mão Amiga 45°)',
+              'Fixação na Parede',
+              `${dims.backPanelLengthMm} × ${Math.round(cleatH * 1000)} × ${dims.backPanelThicknessMm} mm`,
+              config.topMaterial
+            );
+            this.wallMountGroup.add(cleatMesh);
+          }
+        } else if (orgMode === 'solid') {
+          const solidMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(backL, gapH, backT),
+            makeWoodMat(topTex)
+          );
+          solidMesh.position.set(0, gapCenterY, backT / 2);
+          this.tagPart(
+            solidMesh,
+            'wall_center_panel',
+            'Placa Organizadora Central (Parede)',
+            'Fixação na Parede',
+            `${dims.backPanelLengthMm} × ${Math.round(gapH * 1000)} × ${dims.backPanelThicknessMm} mm`,
+            config.topMaterial
+          );
+          this.wallMountGroup.add(solidMesh);
+        }
+      }
     } else {
       const backCenterY = wallY - wallLedgerH + backH / 2;
       const backHoles = [
@@ -3711,6 +4022,13 @@ export class WorkbenchSceneManager {
     this.currentFlipLiftY = flipLiftMax * flipDeployU;
     const flipDropY = config.flipCasters ? flipLiftMax * (1 - flipDeployU) * rollProg : 0;
     this.benchRoot.position.set(0, pose.benchY - flipDropY, pose.benchZ);
+
+    // 4b. Parafusar os parafusos Pocket Hole que fixam o tampo ao quadro (t: 0.785 -> 0.84)
+    const screwProg = smoothstep((t - 0.785) / 0.055);
+    for (const sc of this.topPocketScrews) {
+      sc.mesh.position.copy(sc.basePos).addScaledVector(sc.retractOffset, 1 - screwProg);
+      sc.mesh.rotation.y = (1 - screwProg) * Math.PI * 10;
+    }
 
     // 5. Prateleira inferior opcional: guardada na parte inferior quando fechada (t = 0) e encaixada sobre a travessa (t = 1)
     if (config.includeLowerShelf) {

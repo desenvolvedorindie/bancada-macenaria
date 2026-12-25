@@ -178,7 +178,8 @@ export function computeWorkbenchModel(
     thicknessMm: number,
     qty: number,
     notes?: string,
-    cutoutAreaM2Each = 0
+    cutoutAreaM2Each = 0,
+    materialOverride?: string
   ) => {
     const areaM2Each = (lengthMm * widthMm) / 1_000_000;
     const netAreaM2Each = Math.max(0.001, areaM2Each - cutoutAreaM2Each);
@@ -190,7 +191,7 @@ export function computeWorkbenchModel(
       label,
       module,
       kind: 'sheet',
-      material: config.topMaterial,
+      material: materialOverride ?? config.topMaterial,
       lengthMm: Math.round(lengthMm),
       widthMm: Math.round(widthMm),
       thicknessMm,
@@ -256,7 +257,13 @@ export function computeWorkbenchModel(
     ? ` • Grade de furos Dog Holes Ø ${config.dogHoleDiameterMm ?? 20} mm (malha 100 × 100 mm)`
     : '';
   const tTrackNote = config.includeTTrack
-    ? ` • Canais fresados 19 × 9,5 mm para Trilhos T-Track (${(config.tTrackLayout ?? 'double_long') === 'l_shape' ? '1 Longitudinal + 1 Transversal' : '2 Longitudinais'})`
+    ? ` • Canais fresados 19 × 9,5 mm para Trilhos T-Track (${
+        config.tTrackLayout === 'zoned'
+          ? 'Por Zona: Esquadria + Tupia + Área Livre'
+          : config.tTrackLayout === 'l_shape'
+            ? 'Longitudinal + Transversais c/ Quina'
+            : '2 Longitudinais'
+      })`
     : '';
   // Área descontada no tampo (quinas arredondadas R25, serra GTS 254, tupia RT0700CX3 e furos Dog Holes)
   const hingeAbsXTopMm = frameL / 2 - apronT - legW;
@@ -303,7 +310,7 @@ export function computeWorkbenchModel(
     const spacingMm = 100;
     const usableHalfXMm = Math.max(0, frameL / 2 - apronT - dogHoleRMm - 15);
     const usableHalfZMm = Math.max(0, frameD / 2 - apronT - dogHoleRMm - 15);
-    const countX = Math.max(1, Math.floor((2 * usableHalfXMm) / spacingMm) + 1);
+    const countX = Math.max(2, Math.floor((usableHalfXMm - spacingMm / 2) / spacingMm) * 2 + 2);
     const countZ = Math.max(1, Math.floor((2 * usableHalfZMm) / spacingMm) + 1);
     const startX = -((countX - 1) * spacingMm) / 2;
     const startZ = -((countZ - 1) * spacingMm) / 2;
@@ -356,11 +363,11 @@ export function computeWorkbenchModel(
       config.topThicknessMm,
       1,
       `Chapa superior de ${config.topThicknessMm} mm colada sobre ${secondTopT} mm (espessura final ${effectiveTopT} mm)` +
-        sawCutoutNote +
-        routerCutoutNote +
-        miterCutoutNote +
-        dogHolesNote +
-        tTrackNote,
+      sawCutoutNote +
+      routerCutoutNote +
+      miterCutoutNote +
+      dogHolesNote +
+      tTrackNote,
       baseTopCutoutM2 + topLayerRecessM2
     );
     addSheetPart(
@@ -372,10 +379,10 @@ export function computeWorkbenchModel(
       secondTopT,
       1,
       `Chapa inferior de ${secondTopT} mm colada sob o tampo de ${config.topThicknessMm} mm (espessura final ${effectiveTopT} mm)` +
-        sawCutoutNote +
-        (config.includeRouterTable ? ' • Furo passante 136 × 136 mm para Tupia' : '') +
-        miterCutoutNote +
-        dogHolesNote,
+      sawCutoutNote +
+      (config.includeRouterTable ? ' • Furo passante 136 × 136 mm para Tupia' : '') +
+      miterCutoutNote +
+      dogHolesNote,
       baseTopCutoutM2
     );
   } else {
@@ -390,11 +397,11 @@ export function computeWorkbenchModel(
       (config.doubleTop
         ? `2 chapas de ${config.topThicknessMm} mm coladas/parafusadas (espessura final ${effectiveTopT} mm)`
         : `Beiral de ${config.overhangMm} mm em todo o perímetro`) +
-        sawCutoutNote +
-        routerCutoutNote +
-        miterCutoutNote +
-        dogHolesNote +
-        tTrackNote,
+      sawCutoutNote +
+      routerCutoutNote +
+      miterCutoutNote +
+      dogHolesNote +
+      tTrackNote,
       baseTopCutoutM2 + avgRecessM2
     );
   }
@@ -569,6 +576,50 @@ export function computeWorkbenchModel(
       1,
       `Faixa de ${config.topMaterial} (${backPanelThicknessMm} mm) atrás da borda superior do tampo e dos trincos`
     );
+
+    const orgMode = config.wallCenterOrganizer ?? 'none';
+    const gapHMm = Math.round(backPanelHeightMm - bottomStripH - topStripH - 20);
+    if (orgMode !== 'none' && gapHMm > 150) {
+      if (orgMode === 'pegboard') {
+        const pegTMm = Math.min(backPanelThicknessMm, 6);
+        addSheetPart(
+          'wall_pegboard',
+          'Pegboard Perfurado de Parede',
+          'Fixação na Parede',
+          backPanelLengthMm,
+          gapHMm,
+          pegTMm,
+          1,
+          `Placa perfurada (furos Ø 6 mm / passo 32 mm) fixada na parede entre a faixa inferior e superior`,
+          0,
+          'Pegboard Perfurado'
+        );
+      } else if (orgMode === 'french_cleat') {
+        const cleatH = 75;
+        const cleatCount = Math.max(2, Math.floor((gapHMm - 40) / 160) + 1);
+        addSheetPart(
+          'wall_french_cleat',
+          'Régua French Cleat (Mão Amiga 45°)',
+          'Fixação na Parede',
+          backPanelLengthMm,
+          cleatH,
+          backPanelThicknessMm,
+          cleatCount,
+          `${cleatCount} réguas horizontais chanfradas a 45° no topo para pendurar suportes e ferramentas na parede`
+        );
+      } else if (orgMode === 'solid') {
+        addSheetPart(
+          'wall_center_panel',
+          'Placa Organizadora Central (Parede)',
+          'Fixação na Parede',
+          backPanelLengthMm,
+          gapHMm,
+          backPanelThicknessMm,
+          1,
+          `Placa lisa de ${config.topMaterial} (${backPanelThicknessMm} mm) fixada entre as faixas inferior e superior`
+        );
+      }
+    }
   } else {
     addSheetPart(
       'wall_ledger_back',
@@ -695,7 +746,7 @@ export function computeWorkbenchModel(
       sideH,
       pedT,
       2,
-      `2 paredes laterais de sustentação apoiadas sobre a prateleira inferior • c/ rasgos Pocket Hole internos p/ fixar na base superior e na prateleira`
+      `2 paredes laterais removíveis apoiadas sobre a prateleira inferior • c/ rasgos Pocket Hole internos p/ fixar na base superior`
     );
     addSheetPart(
       'miter_stand_back',
@@ -705,7 +756,7 @@ export function computeWorkbenchModel(
       sideH,
       pedT,
       1,
-      `Travamento traseiro contra balanço lateral da caixa de apoio • c/ rasgos Pocket Hole p/ laterais, base superior e prateleira`
+      `Travamento traseiro contra balanço lateral da caixa de apoio • c/ rasgos Pocket Hole p/ laterais e base superior`
     );
     addSheetPart(
       'miter_stand_front',
@@ -797,133 +848,143 @@ export function computeWorkbenchModel(
         },
         ...(config.includeTableSaw
           ? [
-              {
-                id: 'hw_saw_bolts',
-                name: 'Parafuso M8 × 70 mm + Porca Borboleta + Arruela (Serra GTS 254)',
-                category: 'Parafusos & Fixação' as const,
-                spec: 'Fixação removível dos 4 pés da Bosch GTS 254 na prateleira (cabeça hexagonal em baixo + borboleta em cima)',
-                qty: 4,
-                unit: 'conj',
-                unitWeightKg: 0.045,
-                defaultUnitPriceBRL: 5.5
-              }
-            ]
+            {
+              id: 'hw_saw_bolts',
+              name: 'Parafuso M8 × 70 mm + Porca Borboleta + Arruela (Serra GTS 254)',
+              category: 'Parafusos & Fixação' as const,
+              spec: 'Fixação removível dos 4 pés da Bosch GTS 254 na prateleira (cabeça hexagonal em baixo + borboleta em cima)',
+              qty: 4,
+              unit: 'conj',
+              unitWeightKg: 0.045,
+              defaultUnitPriceBRL: 5.5
+            }
+          ]
           : [])
       ]
       : []),
     ...(config.includeDogHoles
       ? [
-          {
-            id: 'hw_bench_dogs',
-            name: `Jogo de Bench Dogs Ø ${config.dogHoleDiameterMm ?? 20} mm (4 un)`,
-            category: 'Acessórios' as any,
-            spec: `Pinos batentes em alumínio/aço para furos Dog Holes Ø ${config.dogHoleDiameterMm ?? 20} mm`,
-            qty: 1,
-            unit: 'jg',
-            unitWeightKg: 0.45,
-            defaultUnitPriceBRL: 95
-          }
-        ]
+        {
+          id: 'hw_bench_dogs',
+          name: `Jogo de Bench Dogs Ø ${config.dogHoleDiameterMm ?? 20} mm (4 un)`,
+          category: 'Acessórios' as any,
+          spec: `Pinos batentes em alumínio/aço para furos Dog Holes Ø ${config.dogHoleDiameterMm ?? 20} mm`,
+          qty: 1,
+          unit: 'jg',
+          unitWeightKg: 0.45,
+          defaultUnitPriceBRL: 95
+        }
+      ]
       : []),
     ...(config.includeTTrack
       ? [
-          {
-            id: 'hw_ttrack',
-            name: 'Trilhos T-Track Alumínio Anodizado (19 × 9,5 mm)',
-            category: 'Acessórios' as any,
-            spec: `${
-              (config.tTrackLayout ?? 'double_long') === 'l_shape'
+        {
+          id: 'hw_ttrack',
+          name: 'Trilhos T-Track Alumínio Anodizado (19 × 9,5 mm)',
+          category: 'Acessórios' as any,
+          spec: `${
+            config.tTrackLayout === 'zoned'
+              ? 'Layout por Zona: trilho traseiro alinhado ao batente da esquadria + 2 transversais na tupia + frontal/direito na área livre'
+              : (config.tTrackLayout ?? 'double_long') === 'l_shape'
                 ? 'Trilhos com junção em quina 90° (longitudinal + transversal) fresados rente ao tampo'
                 : '2 trilhos longitudinais paralelos fresados rente ao tampo'
-            } • Cor: ${
-              (config.tTrackColor ?? 'white') === 'blue'
-                ? 'Azul Anodizado'
-                : (config.tTrackColor ?? 'white') === 'red'
-                  ? 'Vermelho Anodizado'
-                  : 'Branco / Prata'
+          } • Cor: ${(config.tTrackColor ?? 'white') === 'blue'
+              ? 'Azul Anodizado'
+              : (config.tTrackColor ?? 'white') === 'red'
+                ? 'Vermelho Anodizado'
+                : 'Branco / Prata'
             }`,
-            qty: 2,
-            unit: 'br',
-            unitWeightKg: 0.9,
-            defaultUnitPriceBRL: 110
-          },
-          ...((config.tTrackLayout ?? 'double_long') === 'l_shape'
-            ? [
-                {
-                  id: 'hw_ttrack_corner',
-                  name: 'Conectores de Quina T-Track 100 mm (Corte Duplo 45°)',
-                  category: 'Acessórios' as any,
-                  spec: `Perfil 19 × 9,5 mm com ponta em V 45° para encaixe em quina encostado nos trilhos • Cor: ${
-                    (config.tTrackColor ?? 'white') === 'blue'
-                      ? 'Azul'
-                      : (config.tTrackColor ?? 'white') === 'red'
-                        ? 'Vermelho'
-                        : 'Branco/Prata'
-                  }`,
-                  qty: 4,
-                  unit: 'un',
-                  unitWeightKg: 0.05,
-                  defaultUnitPriceBRL: 35
-                }
-              ]
-            : [])
-        ]
+          qty: 2,
+          unit: 'br',
+          unitWeightKg: 0.9,
+          defaultUnitPriceBRL: 110
+        },
+        ...((config.tTrackLayout ?? 'double_long') === 'l_shape'
+          ? [
+            {
+              id: 'hw_ttrack_corner',
+              name: 'Conectores de Quina T-Track 100 mm (Corte Duplo 45°)',
+              category: 'Acessórios' as any,
+              spec: `Perfil 19 × 9,5 mm com ponta em V 45° para encaixe em quina encostado nos trilhos • Cor: ${(config.tTrackColor ?? 'white') === 'blue'
+                ? 'Azul'
+                : (config.tTrackColor ?? 'white') === 'red'
+                  ? 'Vermelho'
+                  : 'Branco/Prata'
+                }`,
+              qty: 4,
+              unit: 'un',
+              unitWeightKg: 0.05,
+              defaultUnitPriceBRL: 35
+            }
+          ]
+          : [])
+      ]
       : []),
     ...(config.includeVise
       ? [
-          {
-            id: 'hw_vise',
-            name: 'Morsa de Bancada Removível / Engate Rápido',
-            category: 'Acessórios' as any,
-            spec: 'Mordentes 300 mm c/ guias cromadas, manípulo e placa de engate rápido sob o tampo',
-            qty: 1,
-            unit: 'un',
-            unitWeightKg: 6.5,
-            defaultUnitPriceBRL: 420
-          }
-        ]
+        {
+          id: 'hw_vise',
+          name: 'Morsa de Bancada Removível / Engate Rápido',
+          category: 'Acessórios' as any,
+          spec: 'Mordentes 300 mm c/ guias cromadas, manípulo e placa de engate rápido sob o tampo',
+          qty: 1,
+          unit: 'un',
+          unitWeightKg: 6.5,
+          defaultUnitPriceBRL: 420
+        }
+      ]
       : []),
     ...(config.includeTableSaw
       ? [
-          {
-            id: 'hw_table_saw',
-            name: 'Serra Circular de Bancada Bosch GTS 254 (sem pés)',
-            category: 'Equipamentos' as any,
-            spec: '1800W • Disco 254 mm • Mesa 555 × 555 mm • Alt. sem suporte 340 mm • Removida ao dobrar na parede',
-            qty: 1,
-            unit: 'un',
-            unitWeightKg: 19.6,
-            defaultUnitPriceBRL: 2290
-          }
-        ]
+        {
+          id: 'hw_table_saw',
+          name: 'Serra Circular de Bancada Bosch GTS 254 (sem pés)',
+          category: 'Equipamentos' as any,
+          spec: '1800W • Disco 254 mm • Mesa 555 × 555 mm • Alt. sem suporte 340 mm • Removida ao dobrar na parede',
+          qty: 1,
+          unit: 'un',
+          unitWeightKg: 19.6,
+          defaultUnitPriceBRL: 2290
+        }
+      ]
       : []),
     ...(config.includeRouterTable
       ? [
-          {
-            id: 'hw_router_rt0700',
-            name: 'Tupia Makita RT0700CX3 + Placa Elevatória 205 × 164 mm',
-            category: 'Equipamentos' as any,
-            spec: '710W • Corpo Ø 65 mm • Placa alumínio 205 × 164 × 5 mm + elevador 101 mm (2,8 kg)',
-            qty: 1,
-            unit: 'conj',
-            unitWeightKg: 2.8,
-            defaultUnitPriceBRL: 980
-          }
-        ]
+        {
+          id: 'hw_router_rt0700',
+          name: 'Tupia Makita RT0700CX3 + Placa Elevatória 205 × 164 mm',
+          category: 'Equipamentos' as any,
+          spec: '710W • Corpo Ø 65 mm • Placa alumínio 205 × 164 × 5 mm + elevador 101 mm (2,8 kg)',
+          qty: 1,
+          unit: 'conj',
+          unitWeightKg: 2.8,
+          defaultUnitPriceBRL: 980
+        }
+      ]
       : []),
     ...(config.includeMiterSaw
       ? [
-          {
-            id: 'hw_miter_saw',
-            name: 'Serra de Esquadria Telescópica Bosch 254 mm (1.800 W)',
-            category: 'Equipamentos' as any,
-            spec: '1.800 W • Disco 254 mm (furo 30 mm) • Corte 0°: 90 × 310 mm • Meia-esq. 47°/52° • Bisel 45°/45° • 574 × 779 × 645 mm • 17,9 kg',
-            qty: 1,
-            unit: 'un',
-            unitWeightKg: 17.9,
-            defaultUnitPriceBRL: 2390
-          }
-        ]
+        {
+          id: 'hw_miter_saw',
+          name: 'Serra de Esquadria Telescópica Bosch 254 mm (1.800 W)',
+          category: 'Equipamentos' as any,
+          spec: '1.800 W • Disco 254 mm (furo 30 mm) • Corte 0°: 90 × 310 mm • Meia-esq. 47°/52° • Bisel 45°/45° • 574 × 779 × 645 mm • 17,9 kg',
+          qty: 1,
+          unit: 'un',
+          unitWeightKg: 17.9,
+          defaultUnitPriceBRL: 2390
+        },
+        {
+          id: 'hw_miter_bolts',
+          name: 'Parafuso M8 × 60 mm + Porca Borboleta + Arruela (Serra Esquadria)',
+          category: 'Parafusos & Fixação' as const,
+          spec: 'Fixação das 4 sapatas da Serra de Esquadria na base do apoio (furos Ø 8 mm passantes)',
+          qty: 4,
+          unit: 'conj',
+          unitWeightKg: 0.04,
+          defaultUnitPriceBRL: 5.5
+        }
+      ]
       : []),
     {
       id: 'hw_screws_struct',
@@ -1003,7 +1064,15 @@ export function computeWorkbenchModel(
     )
     .reduce((acc, p) => acc + p.totalWeightKg, 0);
   const hardwareKg = hardware
-    .filter((h) => h.id === 'hw_casters' || h.id === 'hw_hinges' || h.id === 'hw_screws_struct' || h.id === 'hw_screws_top' || h.id === 'hw_caster_bolts')
+    .filter(
+      (h) =>
+        h.id === 'hw_casters' ||
+        h.id === 'hw_hinges' ||
+        h.id === 'hw_screws_struct' ||
+        h.id === 'hw_screws_top' ||
+        h.id === 'hw_caster_bolts' ||
+        h.id === 'hw_vise'
+    )
     .reduce((acc, h) => acc + h.qty * h.unitWeightKg, 0);
 
   const tableSawKg = config.includeTableSaw ? 19.6 : 0;

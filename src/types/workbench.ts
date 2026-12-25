@@ -80,7 +80,7 @@ export interface WorkbenchConfig {
   includeDogHoles?: boolean;
   dogHoleDiameterMm?: 19 | 20;
   includeTTrack?: boolean;
-  tTrackLayout?: 'double_long' | 'l_shape';
+  tTrackLayout?: 'double_long' | 'l_shape' | 'zoned';
   tTrackColor?: 'white' | 'blue' | 'red';
   includeVise?: boolean;
   visePosition?: 'front_left' | 'front_right' | 'side_right';
@@ -106,6 +106,7 @@ export interface WorkbenchConfig {
   bottomShelfThicknessMm?: number;
   bottomShelfHeightFromFloorMm?: number;
   wallBackMode?: 'full' | 'strips';
+  wallCenterOrganizer?: 'none' | 'pegboard' | 'french_cleat' | 'solid';
   wallBackThicknessMm?: number;
   wallLatchOffsetMm?: number;
   topRailThicknessMm?: number;

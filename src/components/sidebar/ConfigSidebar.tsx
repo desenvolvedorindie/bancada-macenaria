@@ -11,6 +11,7 @@ import {
   WORKBENCH_PRESETS
 } from '../../data/catalogs';
 import { useWorkbench } from '../../context/WorkbenchContext';
+import { computeOptimalRouterPosition, computeOptimalTableSawPosition } from '../../utils/routerOptimizer';
 import {
   CasterSizeId,
   RailJointType,
@@ -60,6 +61,8 @@ export const ConfigSidebar: React.FC<{ visible: boolean }> = ({ visible }) => {
   const { currentProject, updateConfig, updateCuttingSettings, applyPreset, model, cutting } =
     useWorkbench();
   const cfg = currentProject.config;
+  const [routerOptNote, setRouterOptNote] = useState<string | null>(null);
+  const [sawOptNote, setSawOptNote] = useState<string | null>(null);
 
   const [panelWidth, setPanelWidth] = useState<number>(() => {
     const saved = Number(localStorage.getItem('bancada_left_panel_width'));
@@ -491,6 +494,30 @@ export const ConfigSidebar: React.FC<{ visible: boolean }> = ({ visible }) => {
             </div>
           </div>
 
+          {(cfg.wallBackMode ?? 'full') === 'strips' && (
+            <div className="field-row">
+              <label className="field-label">Entre Faixas (Organizador na Parede)</label>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                {(
+                  [
+                    ['none', 'Nenhum'],
+                    ['pegboard', 'Pegboard Perfurado'],
+                    ['french_cleat', 'Placas French Cleat'],
+                    ['solid', 'Placa Lisa']
+                  ] as const
+                ).map(([org, label]) => (
+                  <button
+                    key={org}
+                    className={`btn ${(cfg.wallCenterOrganizer ?? 'none') === org ? 'active' : ''}`}
+                    onClick={() => updateConfig({ wallCenterOrganizer: org })}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="field-row">
             <label className="field-label">Espessura do Painel de Parede + Batente (mm)</label>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 4 }}>
@@ -800,6 +827,21 @@ export const ConfigSidebar: React.FC<{ visible: boolean }> = ({ visible }) => {
                 step={5}
                 onChange={(v) => updateConfig({ tableSawExtensionMm: v })}
               />
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ marginTop: 4, width: '100%', justifyContent: 'center', fontSize: 11.5 }}
+                onClick={() => {
+                  const res = computeOptimalTableSawPosition(cfg, model.dims);
+                  updateConfig({ tableSawOffsetMm: res.offsetMm });
+                  setSawOptNote(`${res.reason} (X=${res.offsetMm} mm)`);
+                }}
+              >
+                <Sparkles size={13} /> Otimizar Posição (Dog Holes / T-Track)
+              </button>
+              {sawOptNote && (
+                <span style={{ fontSize: 10.5, color: 'var(--success)' }}>{sawOptNote}</span>
+              )}
               <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
                 Recorte 690 × 690 mm (69 × 69 cm) rente à borda frontal da mesa (19,6 kg)
               </span>
@@ -844,7 +886,7 @@ export const ConfigSidebar: React.FC<{ visible: boolean }> = ({ visible }) => {
                       value={currentRouterXMm}
                       min={0}
                       max={maxRouterXMm}
-                      step={5}
+                      step={1}
                       onChange={(v) => updateConfig({ routerOffsetXMm: v })}
                     />
                     <SliderField
@@ -852,9 +894,27 @@ export const ConfigSidebar: React.FC<{ visible: boolean }> = ({ visible }) => {
                       value={currentRouterZMm}
                       min={0}
                       max={maxRouterZMm}
-                      step={5}
+                      step={1}
                       onChange={(v) => updateConfig({ routerOffsetZMm: v })}
                     />
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      style={{ marginTop: 4, width: '100%', justifyContent: 'center', fontSize: 11.5 }}
+                      onClick={() => {
+                        const res = computeOptimalRouterPosition(cfg, model.dims);
+                        updateConfig({
+                          routerOffsetXMm: res.offsetXMm,
+                          routerOffsetZMm: res.offsetZMm
+                        });
+                        setRouterOptNote(`${res.reason} (X=${res.offsetXMm} mm, Z=${res.offsetZMm} mm)`);
+                      }}
+                    >
+                      <Sparkles size={13} /> Otimizar Posição (T-Track / Dog Holes)
+                    </button>
+                    {routerOptNote && (
+                      <span style={{ fontSize: 10.5, color: 'var(--success)' }}>{routerOptNote}</span>
+                    )}
                   </>
                 );
               })()}
@@ -962,16 +1022,18 @@ export const ConfigSidebar: React.FC<{ visible: boolean }> = ({ visible }) => {
           {cfg.includeTTrack && (
             <div className="field-row">
               <label className="field-label">Disposição dos T-Tracks (19 × 9,5 mm)</label>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5 }}>
                 {(
                   [
-                    ['double_long', '2 Longitudinais'],
-                    ['l_shape', 'Long. + Transv.']
+                    ['double_long', '2 Longitud.'],
+                    ['l_shape', 'Long.+Transv.'],
+                    ['zoned', 'Por Zona']
                   ] as const
                 ).map(([layout, label]) => (
                   <button
                     key={layout}
                     className={`btn ${(cfg.tTrackLayout ?? 'double_long') === layout ? 'active' : ''}`}
+                    style={{ fontSize: 11, padding: '5px 4px' }}
                     onClick={() => updateConfig({ tTrackLayout: layout })}
                   >
                     {label}

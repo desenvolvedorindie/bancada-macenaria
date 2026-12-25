@@ -114,13 +114,13 @@ export function computeWeightAnalysis(
     'hw_screws_top',
     'hw_caster_bolts',
     'hw_ttrack',
-    'hw_ttrack_corner'
+    'hw_ttrack_corner',
+    'hw_vise'
   ]);
   const removableHardwareIds = new Set([
     'hw_table_saw',
     'hw_router_rt0700',
     'hw_miter_saw',
-    'hw_vise',
     'hw_bench_dogs'
   ]);
   const wallHardwareIds = new Set(['hw_latches', 'hw_wall_anchors']);
@@ -137,7 +137,7 @@ export function computeWeightAnalysis(
         ? 'Fixação na Parede'
         : hw.id === 'hw_table_saw' || hw.id === 'hw_router_rt0700' || hw.id === 'hw_miter_saw'
           ? 'Equipamentos Embutidos'
-          : isRemovable
+          : isRemovable || hw.id === 'hw_vise'
             ? 'Acessórios do Tampo'
             : 'Rodízios & Ferragens',
       material: hw.category,
