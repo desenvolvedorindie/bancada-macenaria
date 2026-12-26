@@ -134,6 +134,25 @@ export function appendWallMountMachining2D(
         sizeLabel: 'Ø 12 mm (passante)'
       });
     }
+    const minWallLatchMm = Math.ceil((dims.railH / 2 + 25) / 5) * 5;
+    const maxWallLatchSpanMm = Math.min(dims.backPanelLengthMm, origL);
+    const maxWallLatchMm = Math.max(minWallLatchMm, Math.floor((maxWallLatchSpanMm / 2 - dims.railH / 2 - 15) / 5) * 5);
+    const rawWallLatchMm = Math.round(origL * 0.36);
+    const wallLatchOff = Math.max(minWallLatchMm, Math.min(maxWallLatchMm, rawWallLatchMm));
+    const topExtraAboveMm = Math.max(0, Math.round((origW - 200) / 2));
+    for (const lx of [-wallLatchOff, wallLatchOff]) {
+      shapes.push({
+        kind: 'circle',
+        category: 'wallHoles',
+        cx: origL / 2 + lx,
+        cy: 26 + topExtraAboveMm,
+        r: 6,
+        color: '#f43f5e',
+        fill: 'rgba(244, 63, 94, 0.45)',
+        label: 'Furo Parafuso Escareado (Calço do Trinco)',
+        sizeLabel: 'Ø 12 mm (passante c/ calço)'
+      });
+    }
   }
 
   if (pieceKey === 'wall_ledger_back_bottom') {

@@ -1,4 +1,5 @@
 import type { SceneBuildContext } from './sceneBuildTypes';
+import { computeOverhangsMm, computeWallLatchOffsetMm } from '../../utils/engine/dimensions';
 import { computeTopLayoutData } from './topLayoutComputed';
 import { buildTopPanelSection } from './topPanelBuilder';
 import { buildTopTTracksSection } from './topTTracksBuilder';
@@ -36,18 +37,12 @@ export function assembleWorkbenchModel(ctx: SceneBuildContext) {
   const wallLedgerT = dims.wallLedgerT / 1000;
   const wallLedgerH = dims.wallLedgerH / 1000;
 
-  const ovM = config.overhangMm / 1000;
-  const frameOffsetZ = config.overhangMode === 'back_only' ? ovM / 2 : 0;
+  const ovData = computeOverhangsMm(config, dims.wallLedgerH);
+  const ovM = ovData.backOv / 1000;
+  const frameOffsetZ = ovData.frameOffsetZMm / 1000;
   const hingeAbsX = frameL / 2 - apronT - legW;
 
-  const minWallLatchMm = Math.ceil((dims.railH / 2 + 25) / 5) * 5;
-  const maxWallLatchSpanMm = Math.min(dims.backPanelLengthMm, config.tableLengthMm);
-  const maxWallLatchMm = Math.max(
-    minWallLatchMm,
-    Math.floor((maxWallLatchSpanMm / 2 - dims.railH / 2 - 15) / 5) * 5
-  );
-  const rawWallLatchMm = config.wallLatchOffsetMm ?? Math.round(config.tableLengthMm * 0.36);
-  const wallLatchOffsetM = Math.max(minWallLatchMm, Math.min(maxWallLatchMm, rawWallLatchMm)) / 1000;
+  const wallLatchOffsetM = computeWallLatchOffsetMm(config, dims) / 1000;
 
   // 1. Tampo, T-Tracks, Equipamentos, Serra de Esquadria e Morsa
   const layout = computeTopLayoutData(ctx.model);

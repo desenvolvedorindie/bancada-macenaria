@@ -23,6 +23,7 @@ export function resolveSheetSettingsForGroup(
   heightMm: number;
   sheetKerfMm: number;
   sheetMarginMm: number;
+  allowRotation: boolean;
 } {
   const ov = groupKey ? settings.sheetGroupOverrides?.[groupKey] : undefined;
   const sheetStandard = ov?.sheetStandard ?? settings.sheetStandard;
@@ -30,6 +31,7 @@ export function resolveSheetSettingsForGroup(
   const customSheetH = ov?.customSheetH ?? settings.customSheetH;
   const sheetKerfMm = ov?.sheetKerfMm ?? settings.sheetKerfMm;
   const sheetMarginMm = ov?.sheetMarginMm ?? settings.sheetMarginMm;
+  const allowRotation = ov?.allowRotation ?? true;
 
   let widthMm = 2440;
   let heightMm = 1220;
@@ -51,7 +53,8 @@ export function resolveSheetSettingsForGroup(
     widthMm,
     heightMm,
     sheetKerfMm,
-    sheetMarginMm
+    sheetMarginMm,
+    allowRotation
   };
 }
 
@@ -76,7 +79,9 @@ export function resolveBarSettingsForGroup(
   const ov = groupKey ? settings.barGroupOverrides?.[groupKey] : undefined;
   const defaultStd: BarLengthStandardId = groupKey?.startsWith('ttrack::')
     ? 'bar_1000'
-    : settings.barStandard;
+    : groupKey
+      ? 'bar_3000'
+      : settings.barStandard;
   const barStandard = ov?.barStandard ?? defaultStd;
   const customBarLengthMm = ov?.customBarLengthMm ?? settings.customBarLengthMm;
   const barKerfMm = ov?.barKerfMm ?? settings.barKerfMm;
@@ -151,8 +156,12 @@ export function computeAllCuttingPlans(
         });
       }
     } else {
+      const isPineBoard200 =
+        part.key === 'wall_ledger_back_bottom' || part.key === 'wall_ledger_back_top';
+      const isPineBoard100 =
+        part.key === 'wall_ledger_lip' && Math.max(part.thicknessMm, part.widthMm) <= 100;
       const secW = Math.min(part.thicknessMm, part.widthMm);
-      const secH = Math.max(part.thicknessMm, part.widthMm);
+      const secH = isPineBoard200 ? 200 : isPineBoard100 ? 100 : Math.max(part.thicknessMm, part.widthMm);
       const sectionLabel = `${secW}×${secH} mm`;
       const key = `lumber::${part.material}::${secW}x${secH}`;
       if (!barMap.has(key)) {
@@ -171,7 +180,8 @@ export function computeAllCuttingPlans(
           pieceKey: part.key,
           label: part.label,
           module: part.module,
-          lengthMm: part.lengthMm
+          lengthMm: part.lengthMm,
+          widthMm: part.widthMm
         });
       }
     }
@@ -186,7 +196,7 @@ export function computeAllCuttingPlans(
         sheetHeightMm: groupSheet.heightMm,
         kerfMm: groupSheet.sheetKerfMm,
         marginMm: groupSheet.sheetMarginMm,
-        allowRotation: true
+        allowRotation: groupSheet.allowRotation
       })
     );
   }
@@ -223,7 +233,12 @@ export function computeAllCuttingPlans(
       const shapes = getPieceMachining2D(pieceKey, instIdx, pL, pW, model.config, model.dims);
       let idx = 0;
       for (const sh of shapes) {
-        if (sh.kind === 'rect' && sh.category === 'tTrack') {
+        if (
+          sh.kind === 'rect' &&
+          sh.category === 'tTrack' &&
+          !sh.dashed &&
+          !sh.label?.includes('Interseção T-Track')
+        ) {
           const lenMm = Math.round(sh.cutLengthMm ?? Math.max(sh.w, sh.h));
           if (lenMm >= 40) {
             if (lenMm <= tTrackBarLen) {
@@ -268,12 +283,12 @@ export function computeAllCuttingPlans(
       addTTrackFromPiece(
         'apron_long',
         0,
-        model.dims.innerFrameL,
+        model.dims.frameL,
         model.dims.apronH,
         'Quadro Estrutural'
       );
-      addTTrackFromPiece('apron_side', 0, model.dims.frameD, model.dims.apronH, 'Quadro Estrutural');
-      addTTrackFromPiece('apron_side', 1, model.dims.frameD, model.dims.apronH, 'Quadro Estrutural');
+      addTTrackFromPiece('apron_side', 0, model.dims.frameD - model.dims.apronT, model.dims.apronH, 'Quadro Estrutural');
+      addTTrackFromPiece('apron_side', 1, model.dims.frameD - model.dims.apronT, model.dims.apronH, 'Quadro Estrutural');
     }
 
     if (tTrackSegs.length > 0) {

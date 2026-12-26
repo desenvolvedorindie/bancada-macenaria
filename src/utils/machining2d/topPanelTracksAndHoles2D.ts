@@ -1,4 +1,5 @@
 import { DerivedDimensions, WorkbenchConfig } from '../../types/workbench';
+import { computeDogHoleGridMm } from '../engine/dimensions';
 import { MachiningShape2D } from './types';
 
 export interface TopTracksAndHolesContext {
@@ -26,7 +27,7 @@ export interface TopTracksAndHolesContext {
   mCutX1: number;
   mCutY0: number;
   mCutY1: number;
-  ribXsMm: [number, number];
+  ribXsMm: number[];
 }
 
 export function appendTopTracksAndDogHoles2D(
@@ -36,43 +37,21 @@ export function appendTopTracksAndDogHoles2D(
   ctx: TopTracksAndHolesContext
 ): void {
   const {
-    L,
-    D,
-    ov,
-    frontOv,
-    sideOv,
-    frameOffsetZ,
-    hasSaw,
-    cutCenterX,
-    cutX0,
-    cutX1,
-    cutY0,
-    hasRouter,
-    routerCX,
-    routerCY,
-    routerPlateW,
-    routerPlateD,
-    hasMiter,
-    miterIsRot90,
-    miterRotDeg,
-    mCutCX,
-    mCutX0,
-    mCutX1,
-    mCutY0,
-    mCutY1,
+    L, D, ov, frontOv, sideOv, frameOffsetZ,
+    hasSaw, cutCenterX, cutX0, cutX1, cutY0,
+    hasRouter, routerCX, routerCY, routerPlateW, routerPlateD,
+    hasMiter, miterIsRot90, miterRotDeg, mCutCX, mCutX0, mCutX1, mCutY0, mCutY1,
     ribXsMm
   } = ctx;
 
-  const r = (config.dogHoleDiameterMm ?? 20) / 2;
-  const dogMargin = config.dogHoleMarginMm ?? 55;
-  const spacing = 100;
-  const usableHalfX = Math.max(0, dims.frameL / 2 - dims.apronT - r - dogMargin);
-  const usableHalfY = Math.max(0, dims.frameD / 2 - dims.apronT - r - dogMargin);
-  const countX = Math.max(2, Math.floor((usableHalfX - spacing / 2) / spacing) * 2 + 2);
-  const countY = Math.max(1, Math.floor((2 * usableHalfY) / spacing) + 1);
-  const startX = L / 2 - ((countX - 1) * spacing) / 2;
-  const startY = D / 2 + frameOffsetZ - ((countY - 1) * spacing) / 2;
-  const lastY = startY + (countY - 1) * spacing;
+  const dogGrid = computeDogHoleGridMm(config, dims, frameOffsetZ);
+  const r = dogGrid.rDog;
+  const spacing = dogGrid.spacing;
+  const countX = dogGrid.countX;
+  const countY = dogGrid.countZ;
+  const startX = L / 2 + dogGrid.startXMm;
+  const startY = D / 2 + dogGrid.startZMm;
+  const lastY = D / 2 + dogGrid.lastZMm;
 
   const tTrackLayout = config.tTrackLayout ?? 'double_long';
   const isZoned = tTrackLayout === 'zoned';
@@ -86,24 +65,17 @@ export function appendTopTracksAndDogHoles2D(
       : null;
 
   let tTrackMidY = countY >= 2 ? lastY - spacing * 0.5 : D - frontOv - dims.apronT - 65;
-  if (hasSaw && countY >= 2) {
-    let bestMidY = tTrackBackY + spacing;
-    for (let iy = 0; iy < countY - 1; iy++) {
-      const candMidY = startY + (iy + 0.5) * spacing;
-      if (candMidY < cutY0 - 25) {
-        bestMidY = candMidY;
-      }
-    }
-    tTrackMidY = bestMidY;
+  if (hasSaw) {
+    tTrackMidY = D - 510;
   }
 
   const transRightX = countX >= 2 ? L - startX - spacing * 0.5 : L - sideOv - dims.apronT - 65;
   const transLeftX = L - transRightX;
   const cornerLen = 100;
-  const cornerGap = 1;
+  const cornerGap = 0;
   const isLShape = tTrackLayout === 'l_shape' && countX >= 2;
-  const tTrackLeftX = isLShape ? transLeftX + cornerLen + cornerGap : 0;
-  const tTrackRightX = isLShape ? transRightX - cornerLen - cornerGap : L;
+  const tTrackLeftX = isLShape ? transLeftX + 9.5 : 0;
+  const tTrackRightX = isLShape ? transRightX - 9.5 : L;
   const tTrackFrontY = countY >= 2 ? lastY - spacing * 0.5 : D - frontOv - dims.apronT - 65;
   const hasFrontLine =
     config.includeTTrack &&
@@ -122,32 +94,32 @@ export function appendTopTracksAndDogHoles2D(
         const k = Math.ceil((limitX - startX) / spacing - 0.5);
         return startX + (k + 0.5) * spacing;
       };
-      const rLeft = Math.max(ov + dims.apronT + 50, snapLeftMid(routerCX - routerPlateW / 2 - 45));
+      const routerRotDeg2D = config.routerRotationDeg ?? 0;
+      const routerIsRot90_2D = routerRotDeg2D === 90 || routerRotDeg2D === 270;
+      const fenceOffsetMm = (config.routerKitId ?? 'plate_205x164') === 'fnicel_c8_240x200' ? 62 : 68;
+      const rLeft = routerIsRot90_2D && routerRotDeg2D === 90
+        ? routerCX - fenceOffsetMm
+        : Math.max(ov + dims.apronT + 50, snapLeftMid(routerCX - routerPlateW / 2 - 45));
       const rMaxX = routerCX + routerPlateW / 2;
-      const rRight =
-        hasSaw && cutX0 > rMaxX + 50 && cutX0 - rMaxX <= 280
+      const rRight = routerIsRot90_2D && routerRotDeg2D === 270
+        ? routerCX + fenceOffsetMm
+        : hasSaw && cutX0 > rMaxX + 50 && cutX0 - rMaxX <= 280
           ? (rMaxX + cutX0) / 2
           : Math.min(L - ov - dims.apronT - 50, snapRightMid(rMaxX + 45));
       const showBack = !hasMiter || !miterIsRot90;
-      const baseY0 = showBack ? tTrackBackY + 15 : 0;
-      const baseY1 = hasFrontLine ? tTrackFrontY - 15 : D;
-      const rMinY2D = routerCY - routerPlateD / 2;
-      const rMaxY2D = routerCY + routerPlateD / 2;
-      const routerInFrontZone = hasFrontLine && rMinY2D >= tTrackFrontY - 20;
-      const routerCrossesFront = hasFrontLine && rMinY2D < tTrackFrontY - 20 && rMaxY2D > tTrackFrontY + 20;
-      const routerInBackZone = showBack && rMaxY2D <= tTrackBackY + 20;
-      const routerSegs2D: Array<[number, number]> = routerInFrontZone
-        ? [[tTrackFrontY + 15, D]]
-        : routerInBackZone
-          ? [[0, tTrackBackY - 15]]
-          : routerCrossesFront
-            ? [
-                [baseY0, tTrackFrontY - 15],
-                [tTrackFrontY + 15, D]
-              ]
-            : [[baseY0, baseY1]];
+      const yBreaks: number[] = [];
+      if (showBack) yBreaks.push(tTrackBackY);
+      if (hasFrontLine) yBreaks.push(tTrackFrontY);
+      yBreaks.sort((a, b) => a - b);
+      const routerSegs2D: Array<[number, number]> = [];
+      let curY = 0;
+      for (const yb of yBreaks) {
+        if (yb - 50 - curY >= 40) routerSegs2D.push([curY, yb - 50]);
+        curY = yb + 50;
+      }
+      if (D - curY >= 40) routerSegs2D.push([curY, D]);
       for (const [ry0, ry1] of routerSegs2D) {
-        if (ry1 - ry0 >= 120) {
+        if (ry1 - ry0 >= 40) {
           zonedTransTracks.push(
             { x: rLeft, y0: ry0, y1: ry1, label: 'Canal T-Track (Guia Esq. Tupia)' },
             { x: rRight, y0: ry0, y1: ry1, label: 'Canal T-Track (Guia Dir. Tupia)' }
@@ -174,8 +146,8 @@ export function appendTopTracksAndDogHoles2D(
       const showBack = !hasMiter || !miterIsRot90;
       zonedTransTracks.push({
         x: freeSideX,
-        y0: showBack ? tTrackBackY + 45 : defaultBackY,
-        y1: hasFrontLine ? tTrackFrontY - 45 : countY >= 2 ? D - startY - 20 : D - ov - dims.apronT - 60,
+        y0: showBack ? tTrackBackY + 50 : defaultBackY,
+        y1: hasFrontLine ? tTrackFrontY - 50 : countY >= 2 ? D - startY - 20 : D - ov - dims.apronT - 60,
         label: 'Canal T-Track (Área Livre)'
       });
     }
@@ -214,7 +186,7 @@ export function appendTopTracksAndDogHoles2D(
       if (hasMiter && yPos >= mCutY0 - 35 && yPos <= mCutY1 + 35) {
         res = subtractRange2D(res, mCutX0, mCutX1);
       }
-      return res.filter(([a, b]) => b - a >= 120);
+      return res.filter(([a, b]) => b - a >= 150);
     };
     const filterTrackY2D = (xPos: number, baseIntervals: Array<[number, number]>) => {
       let res = baseIntervals;
@@ -227,7 +199,7 @@ export function appendTopTracksAndDogHoles2D(
       if (hasMiter && xPos >= mCutX0 - 35 && xPos <= mCutX1 + 35) {
         res = subtractRange2D(res, mCutY0, mCutY1);
       }
-      return res.filter(([a, b]) => b - a >= 120);
+      return res.filter(([a, b]) => b - a >= 40);
     };
 
     const showBackTrack2D = !isZoned || !hasMiter || !miterIsRot90;
@@ -325,6 +297,34 @@ export function appendTopTracksAndDogHoles2D(
             label: tr.label,
             sizeLabel: `19 × ${Math.round(y1 - y0)} mm (prof. 9,5 mm)`
           });
+          const addInter2D = (ix: number, iy: number) => {
+            shapes.push({
+              kind: 'rect',
+              category: 'tTrack',
+              x: ix - 9.5,
+              y: iy - cornerLen / 2,
+              w: 19,
+              h: cornerLen,
+              color: '#0ea5e9',
+              fill: 'rgba(14, 165, 233, 0.4)',
+              label: 'Interseção T-Track 100 mm',
+              sizeLabel: '100 × 19 mm (Junção 90°)'
+            });
+          };
+          if (
+            showBackTrack2D &&
+            (Math.abs(y0 - (tTrackBackY + 50)) < 5 || Math.abs(y1 - (tTrackBackY - 50)) < 5) &&
+            backSegs2D.some(([a, b]) => a <= tr.x + 10 && b >= tr.x - 10)
+          ) {
+            addInter2D(tr.x, tTrackBackY);
+          }
+          if (
+            hasFrontLine &&
+            (Math.abs(y0 - (tTrackFrontY + 50)) < 5 || Math.abs(y1 - (tTrackFrontY - 50)) < 5) &&
+            frontSegs2D.some(([a, b]) => a <= tr.x + 10 && b >= tr.x - 10)
+          ) {
+            addInter2D(tr.x, tTrackFrontY);
+          }
         }
       }
     } else {
@@ -351,8 +351,8 @@ export function appendTopTracksAndDogHoles2D(
           frontSegs2D.some(([a, b]) =>
             isRight ? Math.abs(b - tTrackRightX) < 5 : Math.abs(a - tTrackLeftX) < 5
           );
-        const sideY0 = isLShape && backTouchesCorner ? tTrackBackY + cornerLen + cornerGap : tTrackBackY - 9.5;
-        const sideY1 = isLShape && frontTouchesCorner ? tTrackFrontY - cornerLen - cornerGap : endFrontY;
+        const sideY0 = isLShape && backTouchesCorner ? tTrackBackY + 50 : tTrackBackY - 9.5;
+        const sideY1 = isLShape && frontTouchesCorner ? tTrackFrontY - 50 : endFrontY;
         const transSegs2D = filterTrackY2D(sideX, [[sideY0, sideY1]]);
         for (const [y0, y1] of transSegs2D) {
           activeTransSegs2D.push({ x: sideX, y0, y1 });
@@ -370,29 +370,27 @@ export function appendTopTracksAndDogHoles2D(
           });
         }
         if (isLShape) {
-          const addCorner2D = (cx: number, cy: number, dirX: number, dirY: number) => {
+          const addIntersection2D = (cx: number, cy: number) => {
             shapes.push({
               kind: 'rect',
               category: 'tTrack',
-              x: dirX !== 0 ? (dirX < 0 ? cx - cornerLen : cx) : cx - 9.5,
-              y: dirY !== 0 ? (dirY < 0 ? cy - cornerLen : cy) : cy - 9.5,
-              w: dirX !== 0 ? cornerLen : 19,
-              h: dirY !== 0 ? cornerLen : 19,
+              x: cx - 9.5,
+              y: cy - cornerLen / 2,
+              w: 19,
+              h: cornerLen,
               color: '#0ea5e9',
               fill: 'rgba(14, 165, 233, 0.4)',
-              label: 'Conector Quina T-Track 100 mm',
-              sizeLabel: '100 × 19 mm (Corte Duplo 45°)'
+              label: 'Interseção T-Track 100 mm',
+              sizeLabel: '100 × 19 mm (Junção 90°)'
             });
           };
           const transTouchesBack = transSegs2D.some(([a]) => Math.abs(a - sideY0) < 5);
           if (backTouchesCorner && transTouchesBack) {
-            addCorner2D(sideX, tTrackBackY, isRight ? -1 : 1, 0);
-            addCorner2D(sideX, tTrackBackY, 0, 1);
+            addIntersection2D(sideX, tTrackBackY);
           }
           const transTouchesFront = transSegs2D.some(([, b]) => Math.abs(b - sideY1) < 5);
           if (frontTouchesCorner && transTouchesFront) {
-            addCorner2D(sideX, tTrackFrontY, isRight ? -1 : 1, 0);
-            addCorner2D(sideX, tTrackFrontY, 0, -1);
+            addIntersection2D(sideX, tTrackFrontY);
           }
         }
       }
@@ -400,7 +398,7 @@ export function appendTopTracksAndDogHoles2D(
   }
 
   if (config.includeDogHoles) {
-    const ttMargin = isZoned ? Math.max(r + 35, 45) : r + 20;
+    const ttMargin = r + 16;
 
     for (let ix = 0; ix < countX; ix++) {
       const hx = startX + ix * spacing;

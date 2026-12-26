@@ -230,6 +230,62 @@ export const LinearSegmentMachiningSvg: React.FC<LinearSegmentMachiningSvgProps>
         </g>
       )}
 
+      {barFilters.joints && seg.pieceKey === 'caster_flip_bar' && isSideFace && (
+        <g>
+          {[Math.max(2, model.dims.legD / 2 - 25), seg.lengthMm - Math.min(seg.lengthMm - 2, model.dims.legD / 2 + 25)].map(
+            (rx, ci) => (
+              <rect
+                key={`cb-hinge-${ci}`}
+                x={rx}
+                y={0}
+                width={50}
+                height={20}
+                fill="rgba(245, 158, 11, 0.3)"
+                stroke="#f59e0b"
+                strokeWidth={1.6}
+                strokeDasharray="10 6"
+                {...hoverProps(rx, rx + 50, 10)}
+              >
+                <title>{`Cava Dobradiça 5 cm (50 × 45 × 2,5 mm)`}</title>
+              </rect>
+            )
+          )}
+        </g>
+      )}
+
+      {barFilters.joints && (seg.pieceKey === 'leg_left' || seg.pieceKey === 'leg_right') && isSideFace && (
+        <g>
+          <rect
+            x={0}
+            y={0}
+            width={50}
+            height={10}
+            fill="rgba(245, 158, 11, 0.3)"
+            stroke="#f59e0b"
+            strokeWidth={1.6}
+            strokeDasharray="10 6"
+            {...hoverProps(0, 50, 5)}
+          >
+            <title>{`Cava Dobradiça Superior 5 cm (50 × 50 × 2,5 mm)`}</title>
+          </rect>
+          {model.config.flipCasters && (
+            <rect
+              x={seg.lengthMm - 45}
+              y={38}
+              width={45}
+              height={10}
+              fill="rgba(245, 158, 11, 0.3)"
+              stroke="#f59e0b"
+              strokeWidth={1.6}
+              strokeDasharray="10 6"
+              {...hoverProps(seg.lengthMm - 45, seg.lengthMm, 43)}
+            >
+              <title>{`Cava Dobradiça Rodízio Retrátil 5 cm (50 × 45 × 2,5 mm)`}</title>
+            </rect>
+          )}
+        </g>
+      )}
+
       {barFilters.holes && seg.pieceKey === 'caster_flip_bar' && isSideFace && (
         <g>
           {[28, 48, seg.lengthMm - 48, seg.lengthMm - 28].map((cx, ci) => (
@@ -243,7 +299,7 @@ export const LinearSegmentMachiningSvg: React.FC<LinearSegmentMachiningSvgProps>
               strokeWidth={1.5}
               {...hoverProps(cx, cx, 24)}
             >
-              <title>{`Furo Dobradiça Externa 4" (X=${Math.round(cx)} mm)`}</title>
+              <title>{`Furo Dobradiça Externa 5 cm (X=${Math.round(cx)} mm)`}</title>
             </circle>
           ))}
         </g>

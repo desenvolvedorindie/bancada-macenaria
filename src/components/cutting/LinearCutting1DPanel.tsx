@@ -324,56 +324,35 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
                         const fill = SEG_COLORS[idx % SEG_COLORS.length];
                         const isSel = selectedPartKey === seg.pieceKey;
                         const showText = seg.lengthMm >= bar.barLengthMm * 0.08;
+                        const hasRipCut = !isTTrackGroup && seg.widthMm != null && seg.widthMm > 0 && seg.widthMm < group.widthMm - 1;
+                        const segH = hasRipCut ? Math.max(18, Math.round(48 * (seg.widthMm! / group.widthMm))) : 48;
+                        const ripRemMm = hasRipCut ? Math.max(0, group.widthMm - seg.widthMm! - group.kerfMm) : 0;
                         return (
-                          <g
-                            key={seg.id}
-                            transform={`translate(${x}, 5)`}
-                            style={{ cursor: 'pointer' }}
-                            onClick={() => onSelectPartKey(isSel ? null : seg.pieceKey)}
-                          >
-                            <title>{`${seg.label} (${face.label}) — ${seg.lengthMm} mm (${group.sectionLabel} • ${seg.module})`}</title>
-                            <rect
-                              width={seg.lengthMm}
-                              height={48}
-                              rx={4}
-                              fill={fill}
-                              stroke={isSel ? '#ffffff' : 'rgba(15,23,42,0.5)'}
-                              strokeWidth={isSel ? 5 : 2}
-                            />
-                            <LinearSegmentMachiningSvg
-                              seg={seg}
-                              segStartMm={x}
-                              barIndex={bar.barIndex}
-                              faceId={face.id}
-                              model={model}
-                              jointType={jointType}
-                              jointLen={jointLen}
-                              showBarMachining={showBarMachining}
-                              barFilters={barFilters}
-                              onHoverFeature={setHoveredBarFeature}
-                            />
+                          <g key={seg.id} transform={`translate(${x}, 5)`} style={{ cursor: 'pointer' }} onClick={() => onSelectPartKey(isSel ? null : seg.pieceKey)}>
+                            <title>{`${seg.label} (${face.label}) — ${seg.lengthMm}${hasRipCut ? ` × ${seg.widthMm}` : ''} mm (${group.sectionLabel} • ${seg.module})`}</title>
+                            <rect width={seg.lengthMm} height={segH} rx={4} fill={fill} stroke={isSel ? '#ffffff' : 'rgba(15,23,42,0.5)'} strokeWidth={isSel ? 5 : 2} />
+                            {hasRipCut && (
+                              <>
+                                <rect x={0} y={segH} width={seg.lengthMm} height={48 - segH} rx={2} fill="rgba(148, 163, 184, 0.14)" stroke="rgba(148, 163, 184, 0.35)" strokeWidth={1.5} strokeDasharray="16 10" />
+                                <line x1={0} y1={segH} x2={seg.lengthMm} y2={segH} stroke="#fb923c" strokeWidth={3} strokeDasharray="18 10" />
+                                {showText && 48 - segH >= 14 && (
+                                  <text x={seg.lengthMm / 2} y={segH + (48 - segH) / 2 + 4} textAnchor="middle" fill="#cbd5e1" fontSize={12} fontWeight={600}>
+                                    Desdobro: {seg.widthMm} mm (sobra {ripRemMm} × {seg.lengthMm} mm)
+                                  </text>
+                                )}
+                              </>
+                            )}
+                            <LinearSegmentMachiningSvg seg={seg} segStartMm={x} barIndex={bar.barIndex} faceId={face.id} model={model} jointType={jointType} jointLen={jointLen} showBarMachining={showBarMachining} barFilters={barFilters} onHoverFeature={setHoveredBarFeature} />
                             {showText && (
                               <>
-                                <text
-                                  x={seg.lengthMm / 2}
-                                  y={22}
-                                  textAnchor="middle"
-                                  fill="#ffffff"
-                                  fontSize={22}
-                                  fontWeight={800}
-                                  fontFamily="JetBrains Mono, monospace"
-                                >
-                                  {seg.lengthMm} mm
+                                <text x={seg.lengthMm / 2} y={hasRipCut ? Math.max(14, segH * 0.56) : 22} textAnchor="middle" fill="#ffffff" fontSize={hasRipCut ? 16 : 22} fontWeight={800} fontFamily="JetBrains Mono, monospace">
+                                  {seg.lengthMm}{hasRipCut ? ` × ${seg.widthMm}` : ''} mm
                                 </text>
-                                <text
-                                  x={seg.lengthMm / 2}
-                                  y={40}
-                                  textAnchor="middle"
-                                  fill="rgba(255,255,255,0.88)"
-                                  fontSize={14}
-                                >
-                                  {seg.label.slice(0, 24)}
-                                </text>
+                                {!hasRipCut && (
+                                  <text x={seg.lengthMm / 2} y={40} textAnchor="middle" fill="rgba(255,255,255,0.88)" fontSize={14}>
+                                    {seg.label.slice(0, 24)}
+                                  </text>
+                                )}
                               </>
                             )}
                           </g>

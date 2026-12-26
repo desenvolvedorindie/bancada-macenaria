@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SceneBuildContext } from './sceneBuildTypes';
+import { computeMiterCleatLocalZ } from '../../utils/engine/dimensions';
 import { addChromeShelfHandle, addShelfClasp } from './shelfLatchesHelper';
 
 export interface ShelfBuildParams {
@@ -223,10 +224,47 @@ export function buildShelvesSection(ctx: SceneBuildContext, p: ShelfBuildParams)
     roughness: 0.9,
     metalness: 0.1
   });
+  const miterCleatInfo = (() => {
+    if (!hasMiterCutout) return null;
+    const pedT = shelfT;
+    const rawHalfW = miterIsRot90 ? 0.17 : 0.25;
+    const rawHalfD = miterIsRot90 ? 0.25 : 0.17;
+    const pedCenterX = miterCenterX - Math.sin(miterRotRad) * 0.03;
+    const pedCenterZ = miterCenterZ - Math.cos(miterRotRad) * 0.03;
+    const minBoundX = -frameL / 2 + apronT;
+    const maxBoundX = frameL / 2 - apronT;
+    const minBoundZ = frameOffsetZ - (frameD / 2 - apronT);
+    const maxBoundZ = frameOffsetZ + (frameD / 2 - apronT);
+    let standX0 = Math.max(minBoundX, pedCenterX - rawHalfW);
+    let standX1 = Math.min(maxBoundX, pedCenterX + rawHalfW);
+    let standZ0 = Math.max(minBoundZ, pedCenterZ - rawHalfD);
+    let standZ1 = Math.min(maxBoundZ, pedCenterZ + rawHalfD);
+    if (miterOpenLeft || standX0 - minBoundX < 0.045) standX0 = minBoundX;
+    if (miterOpenRight || maxBoundX - standX1 < 0.045) standX1 = maxBoundX;
+    if (miterOpenBack || standZ0 - minBoundZ < 0.045) standZ0 = minBoundZ;
+    if (miterOpenFront || frameOffsetZ + (frameD / 2 - apronT) - standZ1 < 0.045) standZ1 = maxBoundZ;
+    const pedW = standX1 - standX0;
+    const pedD = standZ1 - standZ0;
+    const boxW = miterIsRot90 ? pedD : pedW;
+    const boxD = miterIsRot90 ? pedW : pedD;
+    const backW = boxW - 2 * pedT;
+    const bottomCleatD = Math.min(0.08, boxD * 0.25);
+    const standCX = (standX0 + standX1) / 2;
+    const standCZ = (standZ0 + standZ1) / 2;
+    const maxLocalZOnShelf =
+      miterRotDeg === 90 ? shelfL / 2 - standCX : miterRotDeg === 270 ? standCX + shelfL / 2 : miterRotDeg === 180 ? standCZ - (frameOffsetZ - shelfD / 2) : frameOffsetZ + shelfD / 2 - standCZ;
+    const { bottomCleatZ, alignedStretcherZ } = computeMiterCleatLocalZ({
+      miterRotDeg, boxD, pedT, bottomCleatD, maxLocalZOnShelf, standCZ, frameOffsetZ, strCount, strPairZ
+    });
+    return { backW, standCX, standCZ, bottomCleatZ, alignedStretcherZ };
+  })();
+  const alignedMiterSideSign = miterCleatInfo ? Math.sign(miterCleatInfo.standCX) : 0;
+  const alignedMiterLocalZ = miterCleatInfo?.alignedStretcherZ !== null && miterCleatInfo?.alignedStretcherZ !== undefined ? miterCleatInfo.alignedStretcherZ - frameOffsetZ : null;
   const wingBoltX = shelfL * 0.28;
   const wingBoltZs = strCount === 2 ? [-strPairZ, strPairZ] : [0];
   for (const bx of [-wingBoltX, wingBoltX]) {
     for (const bz of wingBoltZs) {
+      if (alignedMiterLocalZ !== null && Math.sign(bx) === alignedMiterSideSign && Math.abs(bz - alignedMiterLocalZ) < 0.015) continue;
       const hole = new THREE.Mesh(
         new THREE.CylinderGeometry(0.0045, 0.0045, shelfT + 0.001, 12),
         boltHoleMat
@@ -313,49 +351,11 @@ export function buildShelvesSection(ctx: SceneBuildContext, p: ShelfBuildParams)
     }
   }
 
-  if (hasMiterCutout) {
-    const pedT = shelfT;
-    const rawHalfW = miterIsRot90 ? 0.17 : 0.25;
-    const rawHalfD = miterIsRot90 ? 0.25 : 0.17;
-    const pedCenterX = miterCenterX - Math.sin(miterRotRad) * 0.03;
-    const pedCenterZ = miterCenterZ - Math.cos(miterRotRad) * 0.03;
-    const minBoundX = -frameL / 2 + apronT;
-    const maxBoundX = frameL / 2 - apronT;
-    const minBoundZ = frameOffsetZ - (frameD / 2 - apronT);
-    const maxBoundZ = frameOffsetZ + (frameD / 2 - apronT);
-    let standX0 = Math.max(minBoundX, pedCenterX - rawHalfW);
-    let standX1 = Math.min(maxBoundX, pedCenterX + rawHalfW);
-    let standZ0 = Math.max(minBoundZ, pedCenterZ - rawHalfD);
-    let standZ1 = Math.min(maxBoundZ, pedCenterZ + rawHalfD);
-    if (miterOpenLeft || standX0 - minBoundX < 0.045) standX0 = minBoundX;
-    if (miterOpenRight || maxBoundX - standX1 < 0.045) standX1 = maxBoundX;
-    if (miterOpenBack || standZ0 - minBoundZ < 0.045) standZ0 = minBoundZ;
-    if (miterOpenFront || maxBoundZ - standZ1 < 0.045) standZ1 = maxBoundZ;
-    const pedW = standX1 - standX0;
-    const pedD = standZ1 - standZ0;
-    const boxW = miterIsRot90 ? pedD : pedW;
-    const boxD = miterIsRot90 ? pedW : pedD;
-    const backW = boxW - 2 * pedT;
-    const bottomCleatD = Math.min(0.08, boxD * 0.25);
-    const standCX = (standX0 + standX1) / 2;
-    const standCZ = (standZ0 + standZ1) / 2;
-    const maxLocalZOnShelf =
-      miterRotDeg === 90
-        ? shelfL / 2 - standCX
-        : miterRotDeg === 270
-          ? standCX + shelfL / 2
-          : miterRotDeg === 180
-            ? standCZ - (frameOffsetZ - shelfD / 2)
-            : frameOffsetZ + shelfD / 2 - standCZ;
-    const bottomCleatFrontZ = Math.max(
-      -boxD / 2 + pedT + bottomCleatD,
-      Math.min(boxD / 2, maxLocalZOnShelf - 0.008)
-    );
-    const bottomCleatZ = bottomCleatFrontZ - bottomCleatD / 2;
+  if (miterCleatInfo && miterCleatInfo.backW > 0.08) {
+    const { backW, standCX, standCZ, bottomCleatZ } = miterCleatInfo;
     const cosR = Math.cos(miterRotRad);
     const sinR = Math.sin(miterRotRad);
-    if (backW > 0.08) {
-      for (const bx of [-backW * 0.32, backW * 0.32]) {
+    for (const bx of [-backW * 0.32, backW * 0.32]) {
         const wx = standCX + bx * cosR + bottomCleatZ * sinR;
         const wz = standCZ - bx * sinR + bottomCleatZ * cosR;
         const localX = wx;
@@ -369,7 +369,6 @@ export function buildShelvesSection(ctx: SceneBuildContext, p: ShelfBuildParams)
           lowerShelfGroup.add(mShelfHole);
         }
       }
-    }
   }
 
   if (hasBottomShelf) {

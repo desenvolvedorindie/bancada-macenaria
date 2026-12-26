@@ -272,7 +272,7 @@ export const SheetHoverGuidesSvg: React.FC<{ guide: NonNullable<HoveredMachining
           <line x1={0} y1={midY} x2={g.x1} y2={midY} stroke={lineColor} strokeWidth={2.5} strokeDasharray="8,5" />
           <line x1={0} y1={midY - 12} x2={0} y2={midY + 12} stroke={lineColor} strokeWidth={2.5} />
           <line x1={g.x1} y1={midY - 10} x2={g.x1} y2={midY + 10} stroke={lineColor} strokeWidth={2.5} />
-          {renderTag(g.x1 / 2, midY - 18, `${g.dL} mm`)}
+          {renderTag(g.x1 / 2, midY + 22, `${g.dL} mm`)}
         </>
       )}
       {g.x2 < g.pieceW && (
@@ -280,7 +280,7 @@ export const SheetHoverGuidesSvg: React.FC<{ guide: NonNullable<HoveredMachining
           <line x1={g.x2} y1={midY} x2={g.pieceW} y2={midY} stroke={lineColor} strokeWidth={2.5} strokeDasharray="8,5" />
           <line x1={g.x2} y1={midY - 10} x2={g.x2} y2={midY + 10} stroke={lineColor} strokeWidth={2.5} />
           <line x1={g.pieceW} y1={midY - 12} x2={g.pieceW} y2={midY + 12} stroke={lineColor} strokeWidth={2.5} />
-          {renderTag((g.x2 + g.pieceW) / 2, midY - 18, `${g.dR} mm`)}
+          {renderTag((g.x2 + g.pieceW) / 2, midY - 22, `${g.dR} mm`)}
         </>
       )}
       {g.y1 > 0 && (
@@ -288,7 +288,7 @@ export const SheetHoverGuidesSvg: React.FC<{ guide: NonNullable<HoveredMachining
           <line x1={midX} y1={0} x2={midX} y2={g.y1} stroke={lineColor} strokeWidth={2.5} strokeDasharray="8,5" />
           <line x1={midX - 12} y1={0} x2={midX + 12} y2={0} stroke={lineColor} strokeWidth={2.5} />
           <line x1={midX - 10} y1={g.y1} x2={midX + 10} y2={g.y1} stroke={lineColor} strokeWidth={2.5} />
-          {renderTag(midX + 42, g.y1 / 2, `${g.dT} mm`)}
+          {renderTag(midX - 48, g.y1 / 2, `${g.dT} mm`)}
         </>
       )}
       {g.y2 < g.pieceH && (
@@ -296,7 +296,7 @@ export const SheetHoverGuidesSvg: React.FC<{ guide: NonNullable<HoveredMachining
           <line x1={midX} y1={g.y2} x2={midX} y2={g.pieceH} stroke={lineColor} strokeWidth={2.5} strokeDasharray="8,5" />
           <line x1={midX - 10} y1={g.y2} x2={midX + 10} y2={g.y2} stroke={lineColor} strokeWidth={2.5} />
           <line x1={midX - 12} y1={g.pieceH} x2={midX + 12} y2={g.pieceH} stroke={lineColor} strokeWidth={2.5} />
-          {renderTag(midX + 42, (g.y2 + g.pieceH) / 2, `${g.dB} mm`)}
+          {renderTag(midX + 48, (g.y2 + g.pieceH) / 2, `${g.dB} mm`)}
         </>
       )}
     </g>

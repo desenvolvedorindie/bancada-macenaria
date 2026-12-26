@@ -1,4 +1,5 @@
 import { DerivedDimensions, WorkbenchConfig } from '../../types/workbench';
+import { computeDogHoleGridMm } from '../engine/dimensions';
 import {
   computeMiterCutoutBoundsMm,
   MITER_CUT_DEPTH_MM,
@@ -74,15 +75,14 @@ export function computeOptimalTableSawPosition(
   const mCutMaxX = miterB2.mCutMaxX;
   const mCutMaxZ = miterB2.mCutMaxZ;
 
-  const spacing = 100;
-  const rDog = (config.dogHoleDiameterMm ?? 20) / 2;
-  const dogMargin = config.dogHoleMarginMm ?? 55;
-  const usableHalfX = Math.max(0, frameL / 2 - apronT - rDog - dogMargin);
-  const usableHalfZ = Math.max(0, frameD / 2 - apronT - rDog - dogMargin);
-  const countX = Math.max(2, Math.floor((usableHalfX - spacing / 2) / spacing) * 2 + 2);
-  const countZ = Math.max(1, Math.floor((2 * usableHalfZ) / spacing) + 1);
-  const startX = -((countX - 1) * spacing) / 2;
-  const startZ = -((countZ - 1) * spacing) / 2;
+  const frameOffsetZ = config.overhangMode === 'back_only' ? config.overhangMm / 2 : 0;
+  const dogGrid = computeDogHoleGridMm(config, dims, frameOffsetZ);
+  const spacing = dogGrid.spacing;
+  const rDog = dogGrid.rDog;
+  const countX = dogGrid.countX;
+  const countZ = dogGrid.countZ;
+  const startX = dogGrid.startXMm;
+  const startZ = dogGrid.startZMm;
 
   const sawMinZ = D / 2 - 690;
   const transRightX = countX >= 2 ? -startX - spacing * 0.5 : L / 2 - ov - apronT - 65;
@@ -237,15 +237,13 @@ export function computeOptimalMiterSawPosition(
   const rMinZ = routerCZ - routerPlateD / 2;
   const rMaxZ = routerCZ + routerPlateD / 2;
 
-  const spacing = 100;
-  const rDog = (config.dogHoleDiameterMm ?? 20) / 2;
-  const dogMargin = config.dogHoleMarginMm ?? 55;
-  const usableHalfX = Math.max(0, frameL / 2 - apronT - rDog - dogMargin);
-  const usableHalfZ = Math.max(0, frameD / 2 - apronT - rDog - dogMargin);
-  const countX = Math.max(2, Math.floor((usableHalfX - spacing / 2) / spacing) * 2 + 2);
-  const countZ = Math.max(1, Math.floor((2 * usableHalfZ) / spacing) + 1);
-  const startX = -((countX - 1) * spacing) / 2;
-  const startZ = -((countZ - 1) * spacing) / 2 + frameOffsetZ;
+  const dogGrid2 = computeDogHoleGridMm(config, dims, frameOffsetZ);
+  const spacing = dogGrid2.spacing;
+  const rDog = dogGrid2.rDog;
+  const countX = dogGrid2.countX;
+  const countZ = dogGrid2.countZ;
+  const startX = dogGrid2.startXMm;
+  const startZ = dogGrid2.startZMm;
 
   const candX: number[] = [];
   const candZ: number[] = [];

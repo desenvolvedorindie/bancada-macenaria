@@ -26,9 +26,13 @@ export const CuttingWorkspace: React.FC = () => {
       kind: 'lumber' as const,
       label: lp.groupKey.startsWith('ttrack::')
         ? `Trilho T-Track ${lp.sectionLabel} (${lp.totalBars})`
-        : `Barrote ${lp.sectionLabel} (${lp.totalBars})`
+        : lp.thicknessMm <= 25 && lp.widthMm >= 70
+          ? `Tábua ${lp.sectionLabel} (${lp.totalBars})`
+          : `Barrote ${lp.sectionLabel} (${lp.totalBars})`
     }));
-    return [...sheets, ...bars];
+    return [...sheets, ...bars].sort((a, b) =>
+      a.label.localeCompare(b.label, 'pt-BR', { numeric: true })
+    );
   }, [cutting]);
 
   const [activeGroupKey, setActiveGroupKey] = useState<string>(groupTabs[0]?.key ?? '');
@@ -45,8 +49,12 @@ export const CuttingWorkspace: React.FC = () => {
       const key = `sheet::${part.material}::${part.thicknessMm}`;
       if (groupTabs.some((t) => t.key === key)) setActiveGroupKey(key);
     } else {
+      const isPineBoard200 =
+        part.key === 'wall_ledger_back_bottom' || part.key === 'wall_ledger_back_top';
+      const isPineBoard100 =
+        part.key === 'wall_ledger_lip' && Math.max(part.thicknessMm, part.widthMm) <= 100;
       const secW = Math.min(part.thicknessMm, part.widthMm);
-      const secH = Math.max(part.thicknessMm, part.widthMm);
+      const secH = isPineBoard200 ? 200 : isPineBoard100 ? 100 : Math.max(part.thicknessMm, part.widthMm);
       const key = `lumber::${part.material}::${secW}x${secH}`;
       if (groupTabs.some((t) => t.key === key)) setActiveGroupKey(key);
     }

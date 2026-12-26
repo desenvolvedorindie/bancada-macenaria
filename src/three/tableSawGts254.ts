@@ -60,20 +60,38 @@ export function buildBoschGts254(extensionMm = 0): THREE.Group {
   const tableT = 0.035; // 35 mm de altura da estrutura superior da mesa
   const bodyH = 0.34;
 
-  // 1. MESA PRINCIPAL DE ALUMÍNIO (555 × 555 mm, topo em y = 0)
-  const topMesh = new THREE.Mesh(new THREE.BoxGeometry(tableW, tableT, tableD), aluTopMat);
-  topMesh.position.set(0, -tableT / 2, 0);
-  root.add(topMesh);
+  // 1. MESA PRINCIPAL DE ALUMÍNIO (555 × 555 mm, topo em y = 0) com 2 canais cavados (19 × 9,5 mm)
+  const slotDepth = 0.0095;
+  const slotHalfW = 0.0095;
+  const baseSlabH = tableT - slotDepth;
+  const baseSlab = new THREE.Mesh(new THREE.BoxGeometry(tableW, baseSlabH, tableD), aluTopMat);
+  baseSlab.position.set(0, -slotDepth - baseSlabH / 2, 0);
+  root.add(baseSlab);
+
+  const slotXs = [-0.125, 0.165];
+  const bands: Array<[number, number]> = [
+    [-tableW / 2, slotXs[0] - slotHalfW],
+    [slotXs[0] + slotHalfW, slotXs[1] - slotHalfW],
+    [slotXs[1] + slotHalfW, tableW / 2]
+  ];
+  for (const [bx0, bx1] of bands) {
+    const bw = bx1 - bx0;
+    const bandMesh = new THREE.Mesh(new THREE.BoxGeometry(bw, slotDepth, tableD), aluTopMat);
+    bandMesh.position.set((bx0 + bx1) / 2, -slotDepth / 2, 0);
+    root.add(bandMesh);
+  }
 
   // Placa de inserção vermelha ao redor do disco (throat plate)
   const throatPlate = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.004, 0.31), redAccentMat);
   throatPlate.position.set(0.01, -0.001, -0.01);
   root.add(throatPlate);
 
-  // Rasgo do goniômetro (miter slot) à esquerda do disco
-  const miterSlot = new THREE.Mesh(new THREE.BoxGeometry(0.019, 0.004, tableD - 0.01), blackPlasticMat);
-  miterSlot.position.set(-0.145, -0.001, 0);
-  root.add(miterSlot);
+  // Fundo escuro dos 2 rasgos cavados (22 cm e 51 cm da borda frontal)
+  for (const mx of slotXs) {
+    const miterFloor = new THREE.Mesh(new THREE.BoxGeometry(slotHalfW * 2, 0.0012, tableD), blackPlasticMat);
+    miterFloor.position.set(mx, -slotDepth + 0.0006, 0);
+    root.add(miterFloor);
+  }
 
   // 2. CARCAÇA AZUL BOSCH (y = -tableT até y = -bodyH)
   const housingH = bodyH - tableT - 0.024;

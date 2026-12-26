@@ -1,4 +1,5 @@
 import { DerivedDimensions, WorkbenchConfig } from '../../types/workbench';
+import { computeWallLatchOffsetMm, getDogHoleSpacingMm } from '../engine/dimensions';
 import { computeMiterCutoutBoundsMm } from '../optimizer/miterBounds';
 import { appendApronSidePocketSlots2D, appendMiterStandApronBolts2D } from './apronMiterBolts2D';
 import { computeFrontApronDogHoleXsMm, MachiningCategory, MachiningShape2D } from './types';
@@ -181,14 +182,7 @@ export function appendApronMachining2D(
     }
 
     if (instanceIndex === 0) {
-      const minWallLatchMm = Math.ceil((dims.railH / 2 + 25) / 5) * 5;
-      const maxWallLatchSpanMm = Math.min(dims.backPanelLengthMm, config.tableLengthMm);
-      const maxWallLatchMm = Math.max(
-        minWallLatchMm,
-        Math.floor((maxWallLatchSpanMm / 2 - dims.railH / 2 - 15) / 5) * 5
-      );
-      const rawWallLatchMm = config.wallLatchOffsetMm ?? Math.round(config.tableLengthMm * 0.36);
-      const latchOff = Math.max(minWallLatchMm, Math.min(maxWallLatchMm, rawWallLatchMm));
+      const latchOff = computeWallLatchOffsetMm(config, dims);
       const holeY = Math.max(12, Math.min(origW - 12, dims.railT + 7.5 - dims.effectiveTopT));
       for (const sx of [-1, 1]) {
         shapes.push({
@@ -211,7 +205,7 @@ export function appendApronMachining2D(
             : config.tTrackColor === 'red'
               ? '#dc2626'
               : '#e2e8f0';
-        const trackY = origW * (2 / 3);
+        const trackY = origW - 45.5;
         shapes.push({
           kind: 'rect',
           category: 'tTrack',
@@ -234,8 +228,8 @@ export function appendApronMachining2D(
           hasMiter && miterNotchDepth > 1 && mCutX1 >= L / 2 + frameL / 2 - dims.apronT - 10;
         const leftExt = leftHitMiter ? dims.apronT : 0;
         const rightExt = rightSideHasVise || rightHitMiter ? dims.apronT : 0;
-        let curX = 0;
-        const maxX = origL;
+        let curX = !leftHitMiter ? 9.5 : 0;
+        const maxX = origL - (!rightSideHasVise && !rightHitMiter ? 9.5 : 0);
         const spans: Array<[number, number]> = [];
         for (const n of sortedNotches) {
           if (n.h > trackY - 9.5 + 1) {
@@ -266,15 +260,17 @@ export function appendApronMachining2D(
       if (config.includeFrontApronDogHoles) {
         const dogDia = config.dogHoleDiameterMm ?? 20;
         const dogR = dogDia / 2;
-        const frontTrackY2D = origW * (2 / 3);
+        const frontTrackY2D = origW - 45.5;
         const dogY = config.includeFrontApronTTrack
-          ? Math.max(dogR + 12, Math.min(frontTrackY2D - 9.5 - dogR - 10, origW / 3))
-          : origW / 3;
+          ? Math.min(frontTrackY2D - 9.5 - dogR - 10, Math.max(64, origW / 3))
+          : Math.max(64, origW / 3);
         const xs = computeFrontApronDogHoleXsMm({
           innerFrameL: origL,
           strT: dims.strT,
           strH: dims.strH,
           dogR,
+          spacing: getDogHoleSpacingMm(config),
+          edgeGuideMm: config.dogHoleEdgeGuideMm ?? 96,
           frontDogYFromTop: dogY,
           latchOff,
           latchHoleYFromTop: holeY,
@@ -388,7 +384,7 @@ export function appendApronMachining2D(
         });
       }
     } else if (apronNotches.length === 0) {
-      const sideTrackY = origW * (2 / 3);
+      const sideTrackY = origW - 45.5;
       if (config.includeFrontApronTTrack) {
         shapes.push({
           kind: 'rect',
@@ -439,12 +435,14 @@ export function appendApronMachining2D(
         const dogDia = config.dogHoleDiameterMm ?? 20;
         const dogR = dogDia / 2;
         const sideDogY = config.includeFrontApronTTrack
-          ? Math.max(dogR + 12, Math.min(sideTrackY - 9.5 - dogR - 10, origW / 3))
-          : origW / 3;
+          ? Math.min(sideTrackY - 9.5 - dogR - 10, Math.max(64, origW / 3))
+          : Math.max(64, origW / 3);
         const xs = computeFrontApronDogHoleXsMm({
-          innerFrameL: dims.innerFrameD,
+          innerFrameL: origL,
           strT: 0,
           dogR,
+          spacing: getDogHoleSpacingMm(config),
+          edgeGuideMm: config.dogHoleEdgeGuideMm ?? 96,
           frontDogYFromTop: sideDogY,
           latchOff: 99999,
           latchHoleYFromTop: Math.max(12, Math.min(origW - 12, dims.railT + 7.5 - dims.effectiveTopT)),

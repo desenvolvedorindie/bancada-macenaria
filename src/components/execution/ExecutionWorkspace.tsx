@@ -4,6 +4,7 @@ import {
   ClipboardList,
   Kanban,
   List,
+  PlayCircle,
   Printer,
   RotateCcw,
   Search
@@ -42,7 +43,7 @@ function loadSavedState(key: string): SavedExecutionState {
 }
 
 export const ExecutionWorkspace: React.FC = () => {
-  const { currentProject, model } = useWorkbench();
+  const { currentProject, model, setViewMode } = useWorkbench();
   const { config: cfg, dims } = model;
 
   const storageKey = `${STORAGE_PREFIX}${currentProject.id}`;
@@ -119,6 +120,13 @@ export const ExecutionWorkspace: React.FC = () => {
   const resetProgress = () => {
     updateState((prev) => ({ ...prev, statuses: {} }));
   };
+
+  const activeVideoPhase = useMemo(() => {
+    if (selectedPhaseId !== 'all') {
+      return phases.find((p) => p.id === selectedPhaseId) ?? null;
+    }
+    return phases[0] ?? null;
+  }, [phases, selectedPhaseId]);
 
   const handlePrint = () => {
     const win = window.open('', '_blank', 'width=960,height=800');
@@ -225,6 +233,15 @@ export const ExecutionWorkspace: React.FC = () => {
             </button>
           </div>
 
+          <button
+            className="btn"
+            onClick={() => setViewMode('guide')}
+            title="Abrir Guia 3D interativo em tela cheia"
+            style={{ borderColor: 'rgba(56, 189, 248, 0.45)', color: '#38bdf8' }}
+          >
+            <PlayCircle size={14} />
+            <span>Guia 3D</span>
+          </button>
           <button className="btn" onClick={resetProgress} title="Mover todas as etapas para A Fazer">
             <RotateCcw size={14} />
             <span>Resetar</span>

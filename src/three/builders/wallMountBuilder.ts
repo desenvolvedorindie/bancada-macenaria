@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createRoundedTopBoxGeometry, SceneBuildContext } from './sceneBuildTypes';
+import { computeMultiboardLayout, getWallStripLayoutMm } from '../../utils/engine/dimensions';
 
 export interface WallMountBuildParams {
   D: number;
@@ -33,9 +34,14 @@ export function buildWallMountSection(
   const { config, dims } = model;
   const { D, ovM, railT, railH, wallY, wallLedgerL, wallLedgerT, wallLedgerH, wallLatchOffsetM } = p;
 
-  const lipAboveWallY = config.overhangMm / 1000;
+  const lipAboveWallY = Math.max(0, (config.wallLipWidthMm ?? 100) - dims.wallLedgerH) / 1000;
   const backT = dims.backPanelThicknessMm / 1000;
-  const lipT = backT * 2;
+  const isPlywoodWall = (config.wallStripMaterialMode ?? 'lumber') === 'plywood';
+  const stripT = isPlywoodWall ? backT : 0.02;
+  const stripTex = isPlywoodWall ? topTex : woodTexH;
+  const stripMatLabel = isPlywoodWall ? config.topMaterial : config.woodSpecies;
+  const wallMountBaseT = (config.wallBackMode ?? 'full') === 'strips' ? stripT : backT;
+  const lipT = isPlywoodWall ? backT : 0.02;
   const backL = dims.backPanelLengthMm / 1000;
   const backH = dims.backPanelHeightMm / 1000;
   const makeRoundedWallBottom = (
@@ -51,16 +57,18 @@ export function buildWallMountSection(
     return g;
   };
 
+  const stripLayoutMm = getWallStripLayoutMm(config);
   const ledgerBoltFracs = [-0.42, -0.25, -0.08, 0.08, 0.25, 0.42];
   const topPanelBoltFracs = [-0.44, -0.15, 0.15, 0.44];
   const midPanelBoltFracs = [-0.44, 0, 0.44];
   const ledgerBoltY = wallY - wallLedgerH / 2;
-  const topPanelBoltY = wallY + D + 0.112 - 0.045;
+  const wallTopYOffsetM = stripLayoutMm.wallTopOffsetMm / 1000;
+  const topPanelBoltY = wallY + D + wallTopYOffsetM - 0.045;
   const midPanelBoltY = wallY + D * 0.45;
   const wallHoleR = 0.006;
 
   if ((config.wallBackMode ?? 'full') === 'strips') {
-    const bottomStripH = wallLedgerH + 0.12;
+    const bottomStripH = stripLayoutMm.bottomStripH / 1000;
     const bottomStripCenterY = wallY - wallLedgerH + bottomStripH / 2;
     const bottomHoles = ledgerBoltFracs.map((f) => ({
       x: f * wallLedgerL,
@@ -68,85 +76,92 @@ export function buildWallMountSection(
       r: wallHoleR
     }));
     const bottomStrip = new THREE.Mesh(
-      makeRoundedWallBottom(backL, bottomStripH, backT, 0.025, bottomHoles),
-      makeWoodMat(topTex)
+      makeRoundedWallBottom(backL, bottomStripH, stripT, 0.025, bottomHoles),
+      makeWoodMat(stripTex)
     );
-    bottomStrip.position.set(0, bottomStripCenterY, backT / 2);
+    bottomStrip.position.set(0, bottomStripCenterY, stripT / 2);
     tagPart(
       bottomStrip,
       'wall_ledger_back_bottom',
       'Faixa Protetora de Parede (Inferior)',
       'Fixação na Parede',
-      `${dims.backPanelLengthMm} × ${dims.wallLedgerH + 120} × ${dims.backPanelThicknessMm} mm`,
-      config.topMaterial
+      `${dims.backPanelLengthMm} × 200 × ${Math.round(stripT * 1000)} mm`,
+      stripMatLabel
     );
     wallMountGroup.add(bottomStrip);
 
-    const topStripH = 0.22;
-    const topStripCenterY = wallY + D + 0.112 - topStripH / 2;
-    const topStripHoles = topPanelBoltFracs.map((f) => ({
-      x: f * backL,
-      z: -(topPanelBoltY - topStripCenterY),
-      r: wallHoleR
-    }));
+    const topStripH = stripLayoutMm.topStripH / 1000;
+    const topStripCenterY = wallY + D + wallTopYOffsetM - topStripH / 2;
+    const latchBlockBoltY = wallY + D + 0.154;
+    const topStripHoles = [
+      ...topPanelBoltFracs.map((f) => ({
+        x: f * backL,
+        z: -(topPanelBoltY - topStripCenterY),
+        r: wallHoleR
+      })),
+      ...[-wallLatchOffsetM, wallLatchOffsetM].map((lx) => ({
+        x: lx,
+        z: -(latchBlockBoltY - topStripCenterY),
+        r: wallHoleR
+      }))
+    ];
     const topStrip = new THREE.Mesh(
-      makeRoundedWallBottom(backL, topStripH, backT, 0.001, topStripHoles),
-      makeWoodMat(topTex)
+      makeRoundedWallBottom(backL, topStripH, stripT, 0.001, topStripHoles),
+      makeWoodMat(stripTex)
     );
-    topStrip.position.set(0, topStripCenterY, backT / 2);
+    topStrip.position.set(0, topStripCenterY, stripT / 2);
     tagPart(
       topStrip,
       'wall_ledger_back_top',
       'Faixa Protetora de Parede (Superior)',
       'Fixação na Parede',
-      `${dims.backPanelLengthMm} × 220 × ${dims.backPanelThicknessMm} mm`,
-      config.topMaterial
+      `${dims.backPanelLengthMm} × 200 × ${Math.round(stripT * 1000)} mm`,
+      stripMatLabel
     );
     wallMountGroup.add(topStrip);
 
     const orgMode = config.wallCenterOrganizer ?? 'none';
     const bottomTopY = wallY - wallLedgerH + bottomStripH;
-    const topBotY = wallY + D + 0.112 - topStripH;
+    const topBotY = wallY + D + wallTopYOffsetM - topStripH;
     const gapH = topBotY - bottomTopY - 0.02;
     const gapCenterY = (bottomTopY + topBotY) / 2;
 
     if (orgMode !== 'none' && gapH > 0.15) {
-      if (orgMode === 'pegboard') {
-        const pegT = Math.min(backT, 0.006);
-        const pegMat = new THREE.MeshStandardMaterial({
-          color: 0xcba678,
-          roughness: 0.72,
-          metalness: 0.04
-        });
-        const pegMesh = new THREE.Mesh(new THREE.BoxGeometry(backL, gapH, pegT), pegMat);
-        pegMesh.position.set(0, gapCenterY, pegT / 2);
-        tagPart(
-          pegMesh,
-          'wall_pegboard',
-          'Pegboard Perfurado de Parede',
-          'Fixação na Parede',
-          `${dims.backPanelLengthMm} × ${Math.round(gapH * 1000)} × ${Math.round(pegT * 1000)} mm (furos Ø 6 mm / 32 mm)`,
-          'Eucatex / MDF Perfurado'
-        );
-        wallMountGroup.add(pegMesh);
-
-        const holeStep = 0.032;
-        const cols = Math.max(1, Math.floor((backL - 0.06) / holeStep) + 1);
-        const rows = Math.max(1, Math.floor((gapH - 0.06) / holeStep) + 1);
-        const holeCount = cols * rows;
-        const holeGeo = new THREE.CylinderGeometry(0.003, 0.003, 0.001, 10);
+      if (orgMode === 'multiboard' || orgMode === 'pegboard') {
+        const { colCells, rowCells, totalTiles } = computeMultiboardLayout(dims.backPanelLengthMm, Math.round(gapH * 1000));
+        const octStep = 0.025;
+        const seam = 0.002;
+        const tileT = 0.0064;
+        const totalW = colCells.reduce((a, c) => a + c * octStep, 0) + (colCells.length - 1) * seam;
+        const totalH = rowCells.reduce((a, r) => a + r * octStep, 0) + (rowCells.length - 1) * seam;
+        const tileMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.45, metalness: 0.08 });
+        const holeGeo = new THREE.CylinderGeometry(0.0072, 0.0072, 0.0014, 8);
         holeGeo.rotateX(Math.PI / 2);
-        const holeMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.9 });
-        const holeInst = new THREE.InstancedMesh(holeGeo, holeMat, holeCount);
+        const holeMat = new THREE.MeshStandardMaterial({ color: 0x3b0707, roughness: 0.9 });
+        const holeInst = new THREE.InstancedMesh(holeGeo, holeMat, colCells.reduce((a, b) => a + b, 0) * rowCells.reduce((a, b) => a + b, 0));
         const dummy = new THREE.Object3D();
-        const startHX = -((cols - 1) * holeStep) / 2;
-        const startHY = gapCenterY - ((rows - 1) * holeStep) / 2;
         let idx = 0;
-        for (let c = 0; c < cols; c++) {
-          for (let r = 0; r < rows; r++) {
-            dummy.position.set(startHX + c * holeStep, startHY + r * holeStep, pegT + 0.0003);
-            dummy.updateMatrix();
-            holeInst.setMatrixAt(idx++, dummy.matrix);
+        let curX = -totalW / 2;
+        for (const cxCells of colCells) {
+          const tw = cxCells * octStep;
+          const tcx = curX + tw / 2;
+          curX += tw + seam;
+          let curY = gapCenterY - totalH / 2;
+          for (const ryCells of rowCells) {
+            const th = ryCells * octStep;
+            const tcy = curY + th / 2;
+            curY += th + seam;
+            const tileMesh = new THREE.Mesh(new THREE.BoxGeometry(tw, th, tileT), tileMat);
+            tileMesh.position.set(tcx, tcy, tileT / 2 + 0.004);
+            tagPart(tileMesh, 'hw_multiboard', `Placa Multiboard 3D (${colCells.length}×${rowCells.length} = ${totalTiles} un)`, 'Fixação na Parede', `${Math.round(tw * 1000)} × ${Math.round(th * 1000)} × 6,4 mm (${cxCells}×${ryCells} • passo 25 mm)`, 'Filamento Vermelho (PETG / PLA • Impressão 3D)');
+            wallMountGroup.add(tileMesh);
+            for (let gx = 0; gx < cxCells; gx++) {
+              for (let gy = 0; gy < ryCells; gy++) {
+                dummy.position.set(tcx + (gx - (cxCells - 1) / 2) * octStep, tcy + (gy - (ryCells - 1) / 2) * octStep, tileT + 0.0042);
+                dummy.updateMatrix();
+                holeInst.setMatrixAt(idx++, dummy.matrix);
+              }
+            }
           }
         }
         holeInst.instanceMatrix.needsUpdate = true;
@@ -231,7 +246,7 @@ export function buildWallMountSection(
     makeRoundedWallBottom(wallLedgerL, wallLedgerH, wallLedgerT, 0.025, ledgerHoles),
     makeWoodMat(woodTexH)
   );
-  ledgerMesh.position.set(0, wallY - wallLedgerH / 2, backT + wallLedgerT / 2);
+  ledgerMesh.position.set(0, wallY - wallLedgerH / 2, wallMountBaseT + wallLedgerT / 2);
   tagPart(
     ledgerMesh,
     'wall_ledger',
@@ -246,71 +261,63 @@ export function buildWallMountSection(
   const lipH = wallLedgerH + lipAboveWallY;
   const lipBottomY = wallY - wallLedgerH;
   const lipTopY = wallY + lipAboveWallY;
-  const lipRInner = Math.min(0.004, backT * 0.35, Math.max(0.002, lipAboveWallY * 0.25));
-  const lipROuter = Math.min(0.014, backT - 0.002, Math.max(0.004, lipAboveWallY * 0.65));
-  const lipDimLabel = `${dims.wallLedgerLength} × ${dims.wallLedgerH + config.overhangMm} × ${dims.backPanelThicknessMm} mm (×2 = ${dims.backPanelThicknessMm * 2} mm)`;
-  for (let li = 0; li < 2; li++) {
-    const rTop = li === 0 ? lipRInner : lipROuter;
-    const bodyH = Math.max(0.03, lipH - rTop);
-    const bodyCenterY = lipBottomY + bodyH / 2;
-    const layerZ = backT + wallLedgerT + backT / 2 + li * backT;
-    const layerExpZ = 0.18 + li * 0.08;
-    const layerHoles = ledgerBoltFracs.map((f) => ({
-      x: f * wallLedgerL,
-      z: -(ledgerBoltY - bodyCenterY),
-      r: wallHoleR
-    }));
+  const lipRInner = Math.min(0.004, lipT * 0.25, Math.max(0.002, lipAboveWallY * 0.25));
+  const lipROuter = Math.min(0.012, lipT * 0.6, Math.max(0.004, lipAboveWallY * 0.65));
+  const maxLipR = Math.max(lipRInner, lipROuter);
+  const lipDimLabel = `${dims.wallLedgerLength} × ${dims.wallLedgerH + Math.round(lipAboveWallY * 1000)} × ${Math.round(lipT * 1000)} mm`;
+  const bodyH = Math.max(0.03, lipH - maxLipR);
+  const bodyCenterY = lipBottomY + bodyH / 2;
+  const layerZ = wallMountBaseT + wallLedgerT + lipT / 2;
+  const layerExpZ = 0.18;
+  const layerHoles = ledgerBoltFracs.map((f) => ({
+    x: f * wallLedgerL,
+    z: -(ledgerBoltY - bodyCenterY),
+    r: wallHoleR
+  }));
 
-    const lipLayer = new THREE.Mesh(
-      makeRoundedWallBottom(wallLedgerL, bodyH, backT, 0.025, layerHoles),
-      makeWoodMat(topTex)
-    );
-    lipLayer.position.set(0, bodyCenterY, layerZ);
-    tagPart(
-      lipLayer,
-      'wall_ledger_lip',
-      'Sarrafo Batente Frontal (Parede)',
-      'Fixação na Parede',
-      lipDimLabel,
-      config.topMaterial
-    );
-    registerExplode(lipLayer, 0, 0, layerExpZ);
-    wallMountGroup.add(lipLayer);
+  const lipLayer = new THREE.Mesh(
+    makeRoundedWallBottom(wallLedgerL, bodyH, lipT, 0.025, layerHoles),
+    makeWoodMat(stripTex)
+  );
+  lipLayer.position.set(0, bodyCenterY, layerZ);
+  tagPart(
+    lipLayer,
+    'wall_ledger_lip',
+    'Sarrafo Batente Frontal (Parede)',
+    'Fixação na Parede',
+    lipDimLabel,
+    stripMatLabel
+  );
+  registerExplode(lipLayer, 0, 0, layerExpZ);
+  wallMountGroup.add(lipLayer);
 
-    const crownShape = new THREE.Shape();
-    if (li === 0) {
-      crownShape.moveTo(-backT / 2, 0);
-      crownShape.lineTo(backT / 2, 0);
-      crownShape.lineTo(backT / 2, rTop);
-      crownShape.lineTo(-backT / 2 + rTop, rTop);
-      crownShape.absarc(-backT / 2 + rTop, 0, rTop, Math.PI / 2, Math.PI, false);
-    } else {
-      crownShape.moveTo(-backT / 2, 0);
-      crownShape.lineTo(backT / 2, 0);
-      crownShape.absarc(backT / 2 - rTop, 0, rTop, 0, Math.PI / 2, false);
-      crownShape.lineTo(-backT / 2, rTop);
-      crownShape.closePath();
-    }
-    const crownGeom = new THREE.ExtrudeGeometry(crownShape, {
-      depth: wallLedgerL,
-      bevelEnabled: false,
-      curveSegments: 14
-    });
-    crownGeom.translate(0, 0, -wallLedgerL / 2);
-    crownGeom.rotateY(-Math.PI / 2);
-    const crownMesh = new THREE.Mesh(crownGeom, makeWoodMat(topTex));
-    crownMesh.position.set(0, lipTopY - rTop, layerZ);
-    tagPart(
-      crownMesh,
-      'wall_ledger_lip',
-      'Sarrafo Batente Frontal (Parede)',
-      'Fixação na Parede',
-      lipDimLabel,
-      config.topMaterial
-    );
-    registerExplode(crownMesh, 0, 0, layerExpZ);
-    wallMountGroup.add(crownMesh);
-  }
+  const crownShape = new THREE.Shape();
+  crownShape.moveTo(-lipT / 2, 0);
+  crownShape.lineTo(lipT / 2, 0);
+  crownShape.lineTo(lipT / 2, maxLipR - lipROuter);
+  crownShape.absarc(lipT / 2 - lipROuter, maxLipR - lipROuter, lipROuter, 0, Math.PI / 2, false);
+  crownShape.lineTo(-lipT / 2 + lipRInner, maxLipR);
+  crownShape.absarc(-lipT / 2 + lipRInner, maxLipR - lipRInner, lipRInner, Math.PI / 2, Math.PI, false);
+  crownShape.closePath();
+  const crownGeom = new THREE.ExtrudeGeometry(crownShape, {
+    depth: wallLedgerL,
+    bevelEnabled: false,
+    curveSegments: 14
+  });
+  crownGeom.translate(0, 0, -wallLedgerL / 2);
+  crownGeom.rotateY(-Math.PI / 2);
+  const crownMesh = new THREE.Mesh(crownGeom, makeWoodMat(stripTex));
+  crownMesh.position.set(0, lipTopY - maxLipR, layerZ);
+  tagPart(
+    crownMesh,
+    'wall_ledger_lip',
+    'Sarrafo Batente Frontal (Parede)',
+    'Fixação na Parede',
+    lipDimLabel,
+    stripMatLabel
+  );
+  registerExplode(crownMesh, 0, 0, layerExpZ);
+  wallMountGroup.add(crownMesh);
 
   const wallChamferMat = new THREE.MeshStandardMaterial({
     color: 0x3b2818,
@@ -360,12 +367,12 @@ export function buildWallMountSection(
     wallMountGroup.add(hexHead);
   };
 
-  const lipFrontZ = backT + wallLedgerT + lipT;
+  const lipFrontZ = wallMountBaseT + wallLedgerT + lipT;
   for (const frac of ledgerBoltFracs) {
     addWallHexBolt(frac * wallLedgerL, ledgerBoltY, lipFrontZ, 0.0085, 0.26);
   }
   for (const frac of topPanelBoltFracs) {
-    addWallHexBolt(frac * backL, topPanelBoltY, backT, 0.0065);
+    addWallHexBolt(frac * backL, topPanelBoltY, wallMountBaseT, 0.0065);
   }
   if ((config.wallBackMode ?? 'full') === 'full') {
     for (const frac of midPanelBoltFracs) {
@@ -385,23 +392,54 @@ export function buildWallMountSection(
     roughness: 0.2
   });
 
-  for (const lx of [-wallLatchOffsetM, wallLatchOffsetM]) {
-    const block = new THREE.Mesh(new THREE.BoxGeometry(railH, 0.11, railT), makeWoodMat(woodTexH));
-    block.position.set(lx, foldedTopEdgeY + 0.057, backT + railT / 2);
-    tagPart(
-      block,
-      'wall_latch_block',
-      'Calço de Madeira do Trinco',
-      'Fixação na Parede',
-      `110 × ${dims.railH} × ${dims.railT} mm`,
-      config.woodSpecies
-    );
-    registerExplode(block, 0, 0.08, 0.1);
-    wallMountGroup.add(block);
+  const makeCounterboredLatchBlock = (w: number, h: number, depth: number, cbDepth: number, cbR: number, holeR: number, holeOffsetY: number) => {
+    const buildLayer = (d: number, r: number) => {
+      const s = new THREE.Shape();
+      s.moveTo(-w / 2, -h / 2);
+      s.lineTo(w / 2, -h / 2);
+      s.lineTo(w / 2, h / 2);
+      s.lineTo(-w / 2, h / 2);
+      s.closePath();
+      const hole = new THREE.Path();
+      hole.absarc(0, holeOffsetY, r, 0, Math.PI * 2, true);
+      s.holes.push(hole);
+      return new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false, curveSegments: 20 });
+    };
+    const backDepth = Math.max(0.005, depth - cbDepth);
+    const backGeo = buildLayer(backDepth, holeR);
+    const frontGeo = buildLayer(cbDepth, cbR);
+    frontGeo.translate(0, 0, backDepth);
+    return { backGeo, frontGeo };
+  };
 
-    const latchZ = backT + railT + 0.002;
+  for (const lx of [-wallLatchOffsetM, wallLatchOffsetM]) {
+    const cbDepth = Math.min(0.012, railT * 0.45);
+    const holeOffsetY = 0.154 - 0.1; // 0.054 m acima do centro do calço (160 mm)
+    const { backGeo, frontGeo } = makeCounterboredLatchBlock(railH, 0.16, railT, cbDepth, 0.012, 0.005, holeOffsetY);
+    const blockMat = makeWoodMat(woodTexH);
+    const blockBack = new THREE.Mesh(backGeo, blockMat);
+    blockBack.position.set(lx, foldedTopEdgeY + 0.1, wallMountBaseT);
+    const blockFront = new THREE.Mesh(frontGeo, blockMat);
+    blockFront.position.set(lx, foldedTopEdgeY + 0.1, wallMountBaseT);
+    for (const part of [blockBack, blockFront]) {
+      tagPart(
+        part,
+        'wall_latch_block',
+        'Calço de Madeira do Trinco',
+        'Fixação na Parede',
+        `160 × ${dims.railH} × ${dims.railT} mm`,
+        config.woodSpecies
+      );
+      registerExplode(part, 0, 0.08, 0.1);
+      wallMountGroup.add(part);
+    }
+
+    // Parafuso maior escareado (rebaixado 12 mm na face frontal) acima do ferrolho prendendo o calço + faixa na parede
+    addWallHexBolt(lx, foldedTopEdgeY + 0.154, wallMountBaseT + railT - cbDepth, 0.008, 0.12);
+
+    const latchZ = wallMountBaseT + railT + 0.002;
     const plate = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.095, 0.003), latchPlateMat);
-    plate.position.set(lx, foldedTopEdgeY + 0.057, latchZ);
+    plate.position.set(lx, foldedTopEdgeY + 0.075, latchZ);
     tagHardware(plate, 'hw_latches');
     registerExplode(plate, 0, 0.08, 0.14);
     wallMountGroup.add(plate);
@@ -410,19 +448,22 @@ export function buildWallMountSection(
       new THREE.CylinderGeometry(0.0065, 0.0065, 0.052, 12),
       latchPlateMat
     );
-    sleeve.position.set(lx, foldedTopEdgeY + 0.038, latchZ + 0.0055);
+    sleeve.position.set(lx, foldedTopEdgeY + 0.056, latchZ + 0.0055);
     tagHardware(sleeve, 'hw_latches');
     registerExplode(sleeve, 0, 0.08, 0.14);
     wallMountGroup.add(sleeve);
 
     const boltGroup = new THREE.Group();
-    const boltLen = 0.115 + ovM;
-    const tipClosedY = foldedTopEdgeY - ovM - 0.025;
+    const apronTM = dims.apronT / 1000;
+    const legDM = dims.legD / 1000;
+    const penDepth = apronTM + Math.min(0.03, legDM * 0.6);
+    const boltLen = 0.133 + penDepth;
+    const tipClosedY = foldedTopEdgeY - penDepth;
     const boltBaseY = tipClosedY + boltLen / 2;
     boltGroup.position.set(lx, boltBaseY, latchZ + 0.0055);
     boltGroup.userData.baseY = boltBaseY;
     boltGroup.userData.baseZ = latchZ + 0.0055;
-    boltGroup.userData.liftDistance = ovM + 0.035;
+    boltGroup.userData.liftDistance = penDepth + 0.015;
 
     const boltRod = new THREE.Mesh(
       new THREE.CylinderGeometry(0.005, 0.005, boltLen, 12),

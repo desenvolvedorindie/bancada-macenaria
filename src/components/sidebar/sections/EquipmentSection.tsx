@@ -5,6 +5,7 @@ import {
   computeOptimalRouterPosition,
   computeOptimalTableSawPosition
 } from '../../../utils/routerOptimizer';
+import { computeDogHoleGridMm } from '../../../utils/engine/dimensions';
 import { MiterSawSectionBlock } from './MiterSawSectionBlock';
 import { SliderField } from './SliderField';
 
@@ -176,6 +177,55 @@ export const EquipmentSection: React.FC<EquipmentSectionProps> = ({
                   step={1}
                   onChange={(v) => updateConfig({ routerOffsetZMm: v })}
                 />
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ marginTop: 4, width: '100%', justifyContent: 'center', fontSize: 11.5 }}
+                  onClick={() => {
+                    const frameOffsetZ = cfg.overhangMode === 'back_only' ? cfg.overhangMm / 2 : 0;
+                    const dogGrid = computeDogHoleGridMm(cfg, model.dims, frameOffsetZ);
+                    const spacing = dogGrid.spacing;
+                    const countX = dogGrid.countX;
+                    const countZ = dogGrid.countZ;
+                    const startX = dogGrid.startXMm;
+                    const startZ = -((countZ - 1) * spacing) / 2 + frameOffsetZ;
+
+                    const curCX = -maxInnerHalfXMm + rPlateW / 2 + currentRouterXMm;
+                    const curCZ = frameOffsetZ - model.dims.innerFrameD / 2 + rPlateD / 2 + 10 + currentRouterZMm;
+                    const kx = Math.max(0, Math.min(countX - 2, Math.round((curCX - startX) / spacing - 0.5)));
+                    const snapCX = startX + (kx + 0.5) * spacing;
+                    let snapCZ =
+                      countZ >= 2
+                        ? startZ +
+                          (Math.max(0, Math.min(countZ - 2, Math.round((curCZ - startZ) / spacing - 0.5))) + 0.5) *
+                            spacing
+                        : startZ;
+                    if (!rIsRot90 && cfg.includeTTrack) {
+                      const lastZ = startZ + (countZ - 1) * spacing;
+                      const tBackZ = countZ >= 2 ? startZ + spacing * 0.5 : -cfg.tableDepthMm / 2 + cfg.overhangMm + model.dims.apronT + 65;
+                      const tFrontZ = countZ >= 2 ? lastZ - spacing * 0.5 : cfg.tableDepthMm / 2 - (cfg.overhangMode === 'back_only' ? 0 : cfg.overhangMm) - model.dims.apronT - 65;
+                      const slotOffsetMm = (rRotDeg === 0 ? 1 : -1) * (isFnicelC8 ? 62 : 56);
+                      const curSlotZ = curCZ + slotOffsetMm;
+                      const targetTrackZ = Math.abs(curSlotZ - tFrontZ) <= Math.abs(curSlotZ - tBackZ) ? tFrontZ : tBackZ;
+                      snapCZ = targetTrackZ - slotOffsetMm;
+                    }
+                    const nextX = Math.max(
+                      0,
+                      Math.min(maxRouterXMm, Math.round(snapCX + maxInnerHalfXMm - rPlateW / 2))
+                    );
+                    const nextZ = Math.max(
+                      0,
+                      Math.min(
+                        maxRouterZMm,
+                        Math.round(snapCZ - (frameOffsetZ - model.dims.innerFrameD / 2 + rPlateD / 2 + 10))
+                      )
+                    );
+                    updateConfig({ routerOffsetXMm: nextX, routerOffsetZMm: nextZ });
+                    setRouterOptNote(`Centralizada entre os furos (X=${nextX} mm, Z=${nextZ} mm)`);
+                  }}
+                >
+                  Centralizar entre Furos (Local Atual)
+                </button>
                 <button
                   type="button"
                   className="btn btn-primary"

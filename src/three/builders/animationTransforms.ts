@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BenchGeometryModel, WorkbenchGroupVisibility } from '../../types/workbench';
 import { computeBenchTiltPose } from '../../utils/tiltKinematics';
+import { computeOverhangsMm } from '../../utils/engine/dimensions';
 import { clamp01, FlipCasterPivotItem, LegMovingHingeLeaf, lerp, smoothstep, TopPocketScrewAnim } from './sceneBuildTypes';
 
 export interface AnimationApplyParams {
@@ -76,8 +77,8 @@ export function applyAnimationAndTransformsImpl(p: AnimationApplyParams): number
     ? config.includeBottomShelf
       ? 0.21
       : 0.14
-    : 0;
-  const legOpenSpan = config.includeLowerShelf ? (config.includeBottomShelf ? 0.15 : 0.22) : 0.3;
+    : 0.08;
+  const legOpenSpan = config.includeLowerShelf ? (config.includeBottomShelf ? 0.15 : 0.22) : 0.24;
   const legOpen = smoothstep((t - legOpenStart) / legOpenSpan);
   const foldAngle = (1 - legOpen) * (Math.PI / 2);
   leftLegPivot.rotation.z = foldAngle;
@@ -85,7 +86,8 @@ export function applyAnimationAndTransformsImpl(p: AnimationApplyParams): number
 
   const strProg = smoothstep((t - 0.3) / 0.25);
   const frameD = dims.frameD / 1000;
-  const frameOffsetZ = config.overhangMode === 'back_only' ? (config.overhangMm / 1000) / 2 : 0;
+  const ovData = computeOverhangsMm(config, dims.wallLedgerH);
+  const frameOffsetZ = ovData.frameOffsetZMm / 1000;
   const deployedStrY = -(H - effTopT) + config.stretcherHeightFromFloorMm / 1000;
 
   const stowedY = -Math.max(apronH / 2, strH / 2 + 0.015);
@@ -115,7 +117,8 @@ export function applyAnimationAndTransformsImpl(p: AnimationApplyParams): number
     }
   }
 
-  const latchOpen = smoothstep((t - 0.5) / 0.12);
+  const latchCloseStart = Math.max(0, legOpenStart - 0.06);
+  const latchOpen = smoothstep((t - latchCloseStart) / 0.06);
   for (const lever of latchLevers) {
     const baseY = typeof lever.userData.baseY === 'number' ? lever.userData.baseY : lever.position.y;
     const liftDist =
@@ -136,9 +139,9 @@ export function applyAnimationAndTransformsImpl(p: AnimationApplyParams): number
     effTopT,
     apronT: dims.wallLedgerT / 1000,
     apronH: dims.wallLedgerH / 1000,
-    lipT: (dims.backPanelThicknessMm * 2) / 1000,
-    backT: dims.backPanelThicknessMm / 1000,
-    ov: config.overhangMm / 1000,
+    lipT: (config.wallStripMaterialMode ?? 'lumber') === 'plywood' ? dims.backPanelThicknessMm / 1000 : 0.02,
+    backT: (config.wallBackMode ?? 'full') === 'strips' && (config.wallStripMaterialMode ?? 'lumber') !== 'plywood' ? 0.02 : dims.backPanelThicknessMm / 1000,
+    ov: ovData.backOv / 1000,
     legFrameD,
     legD,
     wallY,
@@ -154,10 +157,9 @@ export function applyAnimationAndTransformsImpl(p: AnimationApplyParams): number
   const flipDropY = config.flipCasters ? flipLiftMax * (1 - flipDeployU) * rollProg : 0;
   benchRoot.position.set(0, pose.benchY - flipDropY, pose.benchZ);
 
-  const screwProg = smoothstep((t - 0.785) / 0.055);
   for (const sc of topPocketScrews) {
-    sc.mesh.position.copy(sc.basePos).addScaledVector(sc.retractOffset, 1 - screwProg);
-    sc.mesh.rotation.y = (1 - screwProg) * Math.PI * 10;
+    sc.mesh.position.copy(sc.basePos);
+    sc.mesh.rotation.y = 0;
   }
 
   if (config.includeLowerShelf) {
@@ -217,7 +219,7 @@ export function applyAnimationAndTransformsImpl(p: AnimationApplyParams): number
       lowerShelfGroup.position.set(
         0,
         lerp(stowedShelfY, clearLegsY, u),
-        Math.sin(u * Math.PI * 0.5) * 0.24
+        frameOffsetZ + Math.sin(u * Math.PI * 0.5) * 0.24
       );
     } else if (t < shelfStart) {
       lowerShelfGroup.visible = false;
@@ -281,7 +283,7 @@ export function applyAnimationAndTransformsImpl(p: AnimationApplyParams): number
         bottomShelfGroup.position.set(
           0,
           lerp(stowedBottomShelfY, clearBottomY, u),
-          Math.sin(u * Math.PI * 0.5) * 0.24
+          frameOffsetZ + Math.sin(u * Math.PI * 0.5) * 0.24
         );
       } else if (t < bottomEnterStart) {
         bottomShelfGroup.visible = false;

@@ -37,7 +37,8 @@ export function buildTopTTracksSection(ctx: SceneBuildContext, layout: TopLayout
     cz: number,
     alongZ: boolean,
     customLabel = 'Trilho T-Track Alumínio Anodizado',
-    customModule = 'Acessórios do Tampo'
+    customModule = 'Acessórios do Tampo',
+    customKey = 'hw_ttrack'
   ) => {
     const h = 0.0095;
     const parts = lenM > 1.001 ? Math.ceil(lenM / 1.0) : 1;
@@ -46,7 +47,7 @@ export function buildTopTTracksSection(ctx: SceneBuildContext, layout: TopLayout
     for (let p = 1; p <= parts; p++) {
       const segLen = parts === 1 ? lenM : Math.min(1.0, rem);
       rem -= segLen;
-      const visualSegLen = parts > 1 ? Math.max(0.02, segLen - 0.001) : segLen;
+      const visualSegLen = segLen;
       const segCenterOffset = cursor + segLen / 2;
       cursor += segLen;
 
@@ -59,7 +60,7 @@ export function buildTopTTracksSection(ctx: SceneBuildContext, layout: TopLayout
 
       const rail = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), aluMat.clone());
       rail.position.set(px, effTopTM - h / 2 + 0.0005, pz);
-      ctx.tagPart(rail, 'hw_ttrack', partLabel, customModule, dimLabel, colorLabel);
+      ctx.tagPart(rail, customKey, partLabel, customModule, dimLabel, colorLabel);
       ctx.registerExplode(rail, 0, 0.07, 0);
       ctx.topGroup.add(rail);
 
@@ -67,104 +68,136 @@ export function buildTopTTracksSection(ctx: SceneBuildContext, layout: TopLayout
       const slotD = alongZ ? visualSegLen : 0.0085;
       const slot = new THREE.Mesh(new THREE.BoxGeometry(slotW, 0.002, slotD), slotMat.clone());
       slot.position.set(px, effTopTM - 0.0002, pz);
-      ctx.tagPart(slot, 'hw_ttrack', partLabel, customModule, dimLabel, colorLabel);
+      ctx.tagPart(slot, customKey, partLabel, customModule, dimLabel, colorLabel);
       ctx.registerExplode(slot, 0, 0.07, 0);
       ctx.topGroup.add(slot);
     }
   };
 
-  const addCornerPiece = (cx: number, cz: number, dirX: number, dirZ: number, otherDirX: number, otherDirZ: number) => {
+  const addIntersectionPiece = (ix: number, iz: number) => {
     const h = 0.0095;
-    const halfW = 0.0095;
-    const slotHalf = 0.00425;
-    const len = cornerLen;
+    const baseH = 0.003;
+    const lipH = h - baseH;
+    const wingLen = (cornerLen - 0.019) / 2; // 0.0405 m
+    const lipW = 0.00525;
+    const lipOffsetX = 0.0095 - lipW / 2;
+    const wingOffsetZ = 0.0095 + wingLen / 2;
+    const baseY = effTopTM - h + baseH / 2 + 0.0005;
+    const lipY = effTopTM - lipH / 2 + 0.0005;
+    const holeGeo = new THREE.CylinderGeometry(0.0022, 0.0022, 0.0012, 12);
 
-    const buildMiterShape = (hw: number) => {
-      const s = new THREE.Shape();
-      if (dirX !== 0) {
-        const oy = -otherDirZ;
-        s.moveTo(-dirX * hw, -oy * hw);
-        s.lineTo(dirX * hw, oy * hw);
-        s.lineTo(dirX * len, oy * hw);
-        s.lineTo(dirX * len, -oy * hw);
-        s.closePath();
-      } else {
-        const sz = -dirZ;
-        s.moveTo(-otherDirX * hw, -sz * hw);
-        s.lineTo(otherDirX * hw, sz * hw);
-        s.lineTo(otherDirX * hw, sz * len);
-        s.lineTo(-otherDirX * hw, sz * len);
-        s.closePath();
-      }
-      return s;
+    const tagInter = (m: THREE.Mesh) => {
+      ctx.tagPart(
+        m,
+        'hw_ttrack_corner',
+        'Interseção T-Track 100 mm',
+        'Acessórios do Tampo',
+        '100 × 19 × 9,5 mm (Junção 90°)',
+        colorLabel
+      );
+      ctx.registerExplode(m, 0, 0.075, 0);
+      ctx.topGroup.add(m);
     };
 
-    const geo = new THREE.ExtrudeGeometry(buildMiterShape(halfW), { depth: h, bevelEnabled: false });
-    geo.rotateX(-Math.PI / 2);
-    const cornerMesh = new THREE.Mesh(geo, aluMat.clone());
-    cornerMesh.position.set(cx, effTopTM - h + 0.0005, cz);
-    ctx.tagPart(
-      cornerMesh,
-      'hw_ttrack_corner',
-      'Conector de Quina T-Track 100 mm (45°)',
-      'Acessórios do Tampo',
-      '100 × 19 × 9,5 mm (Meia-Esquadria 45°)',
-      colorLabel
-    );
-    ctx.registerExplode(cornerMesh, 0, 0.075, 0);
-    ctx.topGroup.add(cornerMesh);
+    const base = new THREE.Mesh(new THREE.BoxGeometry(0.019, baseH, cornerLen), aluMat.clone());
+    base.position.set(ix, baseY, iz);
+    tagInter(base);
 
-    const slotGeo = new THREE.ExtrudeGeometry(buildMiterShape(slotHalf), { depth: 0.002, bevelEnabled: false });
-    slotGeo.rotateX(-Math.PI / 2);
-    const slotMesh = new THREE.Mesh(slotGeo, slotMat.clone());
-    slotMesh.position.set(cx, effTopTM - 0.0011, cz);
-    ctx.tagPart(
-      slotMesh,
-      'hw_ttrack_corner',
-      'Conector de Quina T-Track 100 mm (45°)',
-      'Acessórios do Tampo',
-      '100 × 19 × 9,5 mm (Meia-Esquadria 45°)',
-      colorLabel
-    );
-    ctx.registerExplode(slotMesh, 0, 0.075, 0);
-    ctx.topGroup.add(slotMesh);
+    const centerSlot = new THREE.Mesh(new THREE.BoxGeometry(0.019, 0.001, 0.019), slotMat.clone());
+    centerSlot.position.set(ix, effTopTM - h + baseH + 0.0003, iz);
+    tagInter(centerSlot);
+
+    for (const sz of [-1, 1]) {
+      const wz = iz + sz * wingOffsetZ;
+      for (const sx of [-1, 1]) {
+        const lip = new THREE.Mesh(new THREE.BoxGeometry(lipW, lipH, wingLen), aluMat.clone());
+        lip.position.set(ix + sx * lipOffsetX, lipY, wz);
+        tagInter(lip);
+      }
+      const wingSlot = new THREE.Mesh(new THREE.BoxGeometry(0.0085, 0.002, wingLen), slotMat.clone());
+      wingSlot.position.set(ix, effTopTM - 0.0002, wz);
+      tagInter(wingSlot);
+
+      const screwHole = new THREE.Mesh(holeGeo, slotMat.clone());
+      screwHole.position.set(ix, effTopTM - h + baseH + 0.0008, iz + sz * 0.03);
+      tagInter(screwHole);
+    }
+  };
+
+  const splitByIntersections = (segs: Array<[number, number]>, zLine: number, pts: Array<{ x: number; z: number }>) => {
+    let out = segs;
+    for (const pt of pts) {
+      if (Math.abs(pt.z - zLine) > 0.005) continue;
+      const next: Array<[number, number]> = [];
+      for (const [a, b] of out) {
+        const c0 = pt.x - 0.0095;
+        const c1 = pt.x + 0.0095;
+        if (c1 <= a + 0.001 || c0 >= b - 0.001) {
+          next.push([a, b]);
+        } else {
+          if (c0 - a >= 0.01) next.push([a, c0]);
+          if (b - c1 >= 0.01) next.push([c1, b]);
+        }
+      }
+      out = next;
+    }
+    return out;
   };
 
   const showBackTrack = !isZoned || !hasMiterCutout || !miterIsRot90;
-  const backSegs = showBackTrack ? filterTrackX(tTrackBackZ, [[tTrackLeftBound, tTrackRightBound]]) : [];
-  for (const [x0, x1] of backSegs) {
-    addTTrackBar(
-      x1 - x0,
-      (x0 + x1) / 2,
-      tTrackBackZ,
-      false,
-      isZoned && hasMiterCutout ? 'Trilho T-Track (Batente Esquadria)' : 'Trilho T-Track Alumínio Anodizado',
-      isZoned && hasMiterCutout ? 'Zona Serra de Esquadria' : 'Acessórios do Tampo'
-    );
-  }
-
-  const frontSegs = hasFrontLine ? filterTrackX(tTrackFrontZ, [[tTrackLeftBound, tTrackRightBound]]) : [];
-  for (const [x0, x1] of frontSegs) {
-    addTTrackBar(
-      x1 - x0,
-      (x0 + x1) / 2,
-      tTrackFrontZ,
-      false,
-      isZoned ? 'Trilho T-Track (Fixação Frontal)' : 'Trilho T-Track Alumínio Anodizado',
-      'Acessórios do Tampo'
-    );
-  }
+  const rawBackSegs = showBackTrack ? filterTrackX(tTrackBackZ, [[tTrackLeftBound, tTrackRightBound]]) : [];
+  const rawFrontSegs = hasFrontLine ? filterTrackX(tTrackFrontZ, [[tTrackLeftBound, tTrackRightBound]]) : [];
+  const showMidTrack = tTrackLayout === 'double_long';
+  const rawMidSegs = showMidTrack ? filterTrackX(tTrackMidZ, [[tTrackLeftBound, tTrackRightBound]]) : [];
+  const intersections: Array<{ x: number; z: number }> = [];
+  const pushIntersection = (x: number, z: number) => {
+    if (!intersections.some((p) => Math.abs(p.x - x) < 0.005 && Math.abs(p.z - z) < 0.005)) {
+      intersections.push({ x, z });
+    }
+  };
 
   if (tTrackLayout === 'double_long') {
-    const midSegs = filterTrackX(tTrackMidZ, [[tTrackLeftBound, tTrackRightBound]]);
-    for (const [x0, x1] of midSegs) {
-      addTTrackBar(x1 - x0, (x0 + x1) / 2, tTrackMidZ, false);
+    for (const [x0, x1] of rawMidSegs) {
+      addTTrackBar(x1 - x0, (x0 + x1) / 2, tTrackMidZ, false, 'Trilho T-Track Central', 'Acessórios do Tampo', 'hw_ttrack_mid');
     }
   } else if (isZoned) {
     for (const tr of zonedTransTracks) {
       const transSegs = filterTrackZ(tr.x, [[tr.z0, tr.z1]]);
+      const trKey = tr.label.includes('Esq. Tupia')
+        ? 'hw_ttrack_router_left'
+        : tr.label.includes('Dir. Tupia')
+          ? 'hw_ttrack_router_right'
+          : tr.label.includes('Esquadria')
+            ? 'hw_ttrack_miter_fence'
+            : 'hw_ttrack_free';
       for (const [z0, z1] of transSegs) {
-        addTTrackBar(z1 - z0, tr.x, (z0 + z1) / 2, true, tr.label, tr.module);
+        addTTrackBar(z1 - z0, tr.x, (z0 + z1) / 2, true, tr.label, tr.module, trKey);
+        if (
+          showBackTrack &&
+          (Math.abs(z0 - (tTrackBackZ + 0.05)) < 0.005 || Math.abs(z1 - (tTrackBackZ - 0.05)) < 0.005) &&
+          rawBackSegs.some(([a, b]) => a <= tr.x + 0.01 && b >= tr.x - 0.01)
+        ) {
+          pushIntersection(tr.x, tTrackBackZ);
+        }
+        if (
+          showMidTrack &&
+          (Math.abs(z0 - (tTrackMidZ + 0.05)) < 0.005 || Math.abs(z1 - (tTrackMidZ - 0.05)) < 0.005) &&
+          rawMidSegs.some(([a, b]) => a <= tr.x + 0.01 && b >= tr.x - 0.01)
+        ) {
+          pushIntersection(tr.x, tTrackMidZ);
+        }
+        if (
+          hasFrontLine &&
+          (Math.abs(z0 - (tTrackFrontZ + 0.05)) < 0.005 || Math.abs(z1 - (tTrackFrontZ - 0.05)) < 0.005) &&
+          rawFrontSegs.some(([a, b]) => a <= tr.x + 0.01 && b >= tr.x - 0.01)
+        ) {
+          pushIntersection(tr.x, tTrackFrontZ);
+        }
+      }
+    }
+    if (showMidTrack) {
+      for (const [x0, x1] of splitByIntersections(rawMidSegs, tTrackMidZ, intersections)) {
+        addTTrackBar(x1 - x0, (x0 + x1) / 2, tTrackMidZ, false, 'Trilho T-Track (Serra 51 cm)', 'Acessórios do Tampo', 'hw_ttrack_mid');
       }
     }
   } else {
@@ -179,33 +212,62 @@ export function buildTopTTracksSection(ctx: SceneBuildContext, layout: TopLayout
         ((sideX < 0 && miterOpenLeft) || (sideX > 0 && miterOpenRight) || Math.abs(mCutCenterX - sideX) < 0.55);
       if (miterBlocksSide) continue;
       const isRight = sideX > 0;
-      const backTouchesCorner = backSegs.some(([a, b]) =>
+      const backTouchesCorner = rawBackSegs.some(([a, b]) =>
         isRight ? Math.abs(b - tTrackRightBound) < 0.005 : Math.abs(a - tTrackLeftBound) < 0.005
       );
       const frontTouchesCorner =
         hasFrontLine &&
-        frontSegs.some(([a, b]) =>
+        rawFrontSegs.some(([a, b]) =>
           isRight ? Math.abs(b - tTrackRightBound) < 0.005 : Math.abs(a - tTrackLeftBound) < 0.005
         );
-      const sideZ0 = isLShape && backTouchesCorner ? tTrackBackZ + cornerLen + cornerGap : tTrackBackZ - 0.0095;
-      const sideZ1 = isLShape && frontTouchesCorner ? tTrackFrontZ - cornerLen - cornerGap : endFrontZ;
+      const sideZ0 = isLShape && backTouchesCorner ? tTrackBackZ + 0.05 : tTrackBackZ - 0.0095;
+      const sideZ1 = isLShape && frontTouchesCorner ? tTrackFrontZ - 0.05 : endFrontZ;
       const transSegs = filterTrackZ(sideX, [[sideZ0, sideZ1]]);
       for (const [z0, z1] of transSegs) {
-        addTTrackBar(z1 - z0, sideX, (z0 + z1) / 2, true);
+        addTTrackBar(
+          z1 - z0,
+          sideX,
+          (z0 + z1) / 2,
+          true,
+          isRight ? 'Trilho T-Track Transversal (Dir.)' : 'Trilho T-Track Transversal (Esq.)',
+          'Acessórios do Tampo',
+          isRight ? 'hw_ttrack_side_right' : 'hw_ttrack_side_left'
+        );
       }
       if (isLShape) {
-        const horizDirX = isRight ? -1 : 1;
         const transTouchesBack = transSegs.some(([a]) => Math.abs(a - sideZ0) < 0.005);
-        if (backTouchesCorner && transTouchesBack) {
-          addCornerPiece(sideX, tTrackBackZ, horizDirX, 0, horizDirX, 1);
-          addCornerPiece(sideX, tTrackBackZ, 0, 1, horizDirX, 1);
-        }
+        if (backTouchesCorner && transTouchesBack) pushIntersection(sideX, tTrackBackZ);
         const transTouchesFront = transSegs.some(([, b]) => Math.abs(b - sideZ1) < 0.005);
-        if (frontTouchesCorner && transTouchesFront) {
-          addCornerPiece(sideX, tTrackFrontZ, horizDirX, 0, horizDirX, -1);
-          addCornerPiece(sideX, tTrackFrontZ, 0, -1, horizDirX, -1);
-        }
+        if (frontTouchesCorner && transTouchesFront) pushIntersection(sideX, tTrackFrontZ);
       }
     }
+  }
+
+  for (const pt of intersections) {
+    addIntersectionPiece(pt.x, pt.z);
+  }
+
+  for (const [x0, x1] of splitByIntersections(rawBackSegs, tTrackBackZ, intersections)) {
+    addTTrackBar(
+      x1 - x0,
+      (x0 + x1) / 2,
+      tTrackBackZ,
+      false,
+      isZoned && hasMiterCutout ? 'Trilho T-Track (Batente Esquadria)' : 'Trilho T-Track Traseiro',
+      isZoned && hasMiterCutout ? 'Zona Serra de Esquadria' : 'Acessórios do Tampo',
+      'hw_ttrack_back'
+    );
+  }
+
+  for (const [x0, x1] of splitByIntersections(rawFrontSegs, tTrackFrontZ, intersections)) {
+    addTTrackBar(
+      x1 - x0,
+      (x0 + x1) / 2,
+      tTrackFrontZ,
+      false,
+      isZoned ? 'Trilho T-Track (Fixação Frontal)' : 'Trilho T-Track Frontal',
+      'Acessórios do Tampo',
+      'hw_ttrack_front'
+    );
   }
 }

@@ -1,5 +1,7 @@
 import { DerivedDimensions, WorkbenchConfig } from '../../types/workbench';
+import { computeMiterCutoutBoundsMm } from '../../utils/routerOptimizer';
 import type { ExecutionPhaseDef, ExecutionStepDef } from './ExecutionKanbanBoard';
+import { buildLateExecutionPhases } from './executionLatePhases';
 
 export function buildExecutionPhases(
   cfg: WorkbenchConfig,
@@ -8,6 +10,18 @@ export function buildExecutionPhases(
 ): ExecutionPhaseDef[] {
   const secondTopT = cfg.doubleTop ? (cfg.secondTopThicknessMm ?? cfg.topThicknessMm) : 0;
   const sawApronNotchMm = cfg.includeTableSaw ? Math.max(0, 35 - dims.effectiveTopT) : 0;
+  const miterBounds = cfg.includeMiterSaw ? computeMiterCutoutBoundsMm(cfg, dims) : null;
+  const miterNotchDepthMm = miterBounds?.hasMiter ? Math.max(0, 50 - dims.effectiveTopT) : 0;
+  const leftSideFree = !(miterNotchDepthMm > 1 && miterBounds!.mCutMinX <= -dims.frameL / 2 + dims.apronT + 10);
+  const rightSideFree =
+    !(cfg.includeVise && (cfg.visePosition ?? 'front_left') === 'side_right') &&
+    !(miterNotchDepthMm > 1 && miterBounds!.mCutMaxX >= dims.frameL / 2 - dims.apronT - 10);
+  const sideLabel =
+    leftSideFree && rightSideFree
+      ? 'nas 2 Cabeceiras Laterais'
+      : leftSideFree
+        ? 'na Cabeceira Lateral Esquerda'
+        : 'na Cabeceira Lateral Direita';
   const strCount = cfg.stretcherCount ?? 1;
 
   const basePhases: ExecutionPhaseDef[] = [
@@ -36,9 +50,16 @@ export function buildExecutionPhases(
           tools: ['Lista de Corte']
         },
         {
+          id: 'f0-lumber',
+          title: 'Separar madeiras maciças e barrotes',
+          detail: `4 pernas (${dims.legW} × ${dims.legD} mm), 2 sarrafos, ${strCount} travessa(s), 1 travessa divisória${cfg.flipCasters ? ', 2 barrotes retráteis' : ''} e barrote da parede (${dims.wallLedgerT} × ${dims.wallLedgerH} mm).`,
+          estimatedHours: 0.5,
+          tools: ['Lista de Corte', 'Trena']
+        },
+        {
           id: 'f0-3',
           title: 'Separar ferragens e insumos',
-          detail: `4 rodízios ${cfg.casterSize} • ${cfg.flipCasters ? '8 dobradiças (4 pernas + 4 retráteis)' : '4 dobradiças'} • trincos ferrolho • ${cfg.includeLowerShelf ? 'fechos GH-4001 e puxadores • ' : ''}parafusos, buchas, cola e seladora.`,
+          detail: `4 rodízios ${cfg.casterSize} • ${cfg.flipCasters ? '8 dobradiças (4 pernas + 4 retráteis)' : '4 dobradiças'} • 2 trincos ferrolho • 6 chumbadores Parabolt • ${cfg.includeTTrack || cfg.includeFrontApronTTrack ? 'trilhos T-Track • ' : ''}${cfg.includeLowerShelf ? 'fechos GH-4001, puxadores e porcas borboleta • ' : ''}${cfg.includeVise ? 'morsa de bancada • ' : ''}parafusos, cola e seladora.`,
           estimatedHours: 0.5,
           tools: ['Lista de Compras']
         }
@@ -108,6 +129,17 @@ export function buildExecutionPhases(
               }
             ]
           : []),
+        ...(cfg.includeMiterSaw && miterBounds
+          ? [
+              {
+                id: 'f1-miter-top',
+                title: 'Abrir recorte da Serra de Esquadria Bosch 254 mm',
+                detail: `Abrir recorte de ${Math.round(miterBounds.cutW)} × ${Math.round(miterBounds.cutD)} mm no tampo para rebaixo de 100 mm da serra.`,
+                estimatedHours: 1,
+                tools: ['Serra circular', 'Serra tico-tico', 'Esquadro']
+              }
+            ]
+          : []),
         ...(cfg.includeDogHoles
           ? [
               {
@@ -123,7 +155,7 @@ export function buildExecutionPhases(
           ? [
               {
                 id: 'f1-ttrack',
-                title: 'Fresar canais e instalar Trilhos T-Track (19 × 9,5 mm)',
+                title: 'Fresar canais e instalar Trilhos T-Track no tampo (19 × 9,5 mm)',
                 detail:
                   'Fresar rasgo de 19 mm de largura por 9,5 mm de profundidade com tupia e régua guia; fixar trilhos rentes à face superior do tampo.',
                 estimatedHours: 1,
@@ -131,17 +163,72 @@ export function buildExecutionPhases(
               }
             ]
           : []),
+        ...(cfg.includeFrontApronTTrack
+          ? [
+              {
+                id: 'f1-apron-front-ttrack',
+                title: 'Fresar T-Track na Longarina Frontal',
+                detail: `Fresar canal de 19 × 9,5 mm e instalar trilho T-Track na Longarina Frontal (${Math.round(dims.innerFrameL)} × ${dims.apronH} mm).`,
+                estimatedHours: 0.5,
+                tools: ['Tupia', 'Fresa reta 19 mm']
+              },
+              ...(leftSideFree || rightSideFree
+                ? [
+                    {
+                      id: 'f1-apron-side-ttrack',
+                      title: `Fresar T-Track ${sideLabel}`,
+                      detail: `Fresar canal de 19 × 9,5 mm e instalar trilho T-Track ${sideLabel} (${Math.round(dims.frameD)} × ${dims.apronH} mm).`,
+                      estimatedHours: 0.5,
+                      tools: ['Tupia', 'Fresa reta 19 mm']
+                    }
+                  ]
+                : [])
+            ]
+          : []),
+        ...(cfg.includeFrontApronDogHoles
+          ? [
+              {
+                id: 'f1-apron-front-dogs',
+                title: 'Furar Dog Holes na Longarina Frontal',
+                detail: `Furar linha de Dog Holes Ø ${cfg.dogHoleDiameterMm ?? 20} mm na Longarina Frontal (${Math.round(dims.innerFrameL)} × ${dims.apronH} mm).`,
+                estimatedHours: 0.5,
+                tools: ['Furadeira', `Broca ${cfg.dogHoleDiameterMm ?? 20} mm`, 'Gabarito']
+              },
+              ...(leftSideFree || rightSideFree
+                ? [
+                    {
+                      id: 'f1-apron-side-dogs',
+                      title: `Furar Dog Holes ${sideLabel}`,
+                      detail: `Furar linha de Dog Holes Ø ${cfg.dogHoleDiameterMm ?? 20} mm ${sideLabel} (${Math.round(dims.frameD)} × ${dims.apronH} mm).`,
+                      estimatedHours: 0.5,
+                      tools: ['Furadeira', `Broca ${cfg.dogHoleDiameterMm ?? 20} mm`, 'Gabarito']
+                    }
+                  ]
+                : [])
+            ]
+          : []),
         ...(cfg.includeLowerShelf
           ? [
               {
                 id: 'f1-shelf',
-                title: 'Usinar recortes da(s) prateleira(s)',
+                title: 'Usinar recortes da Prateleira Inferior',
                 detail: cfg.includeBottomShelf
-                  ? 'Abrir recortes de passagem dos pés e abrir entalhes dos puxadores na prateleira superior para empilhamento fechado rente.'
-                  : `Abrir recortes conforme direção (${cfg.lowerShelfCleatDirection ?? 'transversal'}).`,
-                estimatedHours: 1,
+                  ? `Prateleira superior (${Math.round(dims.lowerShelfLength)} × ${Math.round(dims.lowerShelfDepth)} mm): abrir recortes dos pés e entalhes dos puxadores.`
+                  : `Abrir recortes nos cantos (${Math.round(dims.lowerShelfLength)} × ${Math.round(dims.lowerShelfDepth)} mm) conforme direção (${cfg.lowerShelfCleatDirection ?? 'transversal'}).`,
+                estimatedHours: 0.75,
                 tools: ['Serra tico-tico', 'Grosa / Lixa']
-              }
+              },
+              ...(cfg.includeBottomShelf
+                ? [
+                    {
+                      id: 'f1-bottom-shelf',
+                      title: 'Usinar recortes da 2ª Prateleira da Base',
+                      detail: `Prateleira da base (${Math.round(dims.innerFrameL - 4)} × ${Math.round(dims.innerFrameD - 4)} mm): abrir recortes de passagem dos 4 pés.`,
+                      estimatedHours: 0.75,
+                      tools: ['Serra tico-tico', 'Grosa / Lixa']
+                    }
+                  ]
+                : [])
             ]
           : [])
       ]
@@ -150,34 +237,55 @@ export function buildExecutionPhases(
       id: 'fase-2',
       order: 2,
       title: 'Usinagem da Madeira Maciça',
-      subtitle: 'Cortar barrotes no esquadro e abrir cavas de travamento',
+      subtitle: 'Cortar, furar e abrir cavas em cada peça de madeira maciça',
       icon: '🪵',
       accentColor: '#eab308',
       steps: [
         {
-          id: 'f2-1',
-          title: 'Cortar pernas, sarrafos inferiores e travessas',
-          detail: `4 pernas (${Math.round(dims.woodLegLength)} mm) • 2 sarrafos (${Math.round(dims.legCrossRailLength)} mm) • ${strCount} travessa(s) (${Math.round(dims.stretcherLength)} mm) • travessa central.`,
-          estimatedHours: 1.5,
-          tools: ['Serra meia-esquadria', 'Trena']
+          id: 'f2-legs',
+          title: 'Cortar e furar as 4 pernas',
+          detail: `4 pernas (${Math.round(dims.woodLegLength)} × ${dims.legW} × ${dims.legD} mm) com 2 furos escareados cada${!cfg.flipCasters ? ' e furação dos rodízios na base' : ''}.`,
+          estimatedHours: 1,
+          tools: ['Serra meia-esquadria', 'Furadeira', 'Escareador']
+        },
+        {
+          id: 'f2-rails',
+          title: 'Cortar e abrir cavas nos 2 sarrafos inferiores',
+          detail: `2 sarrafos (${Math.round(dims.legCrossRailLength)} × ${dims.railH} × ${dims.railT} mm) com ${strCount === 2 ? '2 cavas simétricas' : '1 cava central'} meia-madeira e encaixe nas pontas.`,
+          estimatedHours: 1,
+          tools: ['Serra circular', 'Formão', 'Macete']
+        },
+        {
+          id: 'f2-stretchers',
+          title: `Cortar e encaixar ${strCount} travessa(s) longitudinal(is)`,
+          detail: `${strCount} travessa(s) (${Math.round(dims.stretcherLength)} × ${dims.strH} × ${dims.strT} mm) com cavas meia-madeira nas extremidades${cfg.includeLowerShelf ? ' e 2 furos Ø 8 mm para borboleta' : ''}.`,
+          estimatedHours: 1,
+          tools: ['Serra circular', 'Formão', 'Broca 8 mm']
+        },
+        {
+          id: 'f2-center-ribs',
+          title: 'Cortar a travessa divisória central do tampo',
+          detail: `2 barrotes (${Math.round(dims.innerFrameD)} × ${dims.strH} × ${dims.strT} mm) que dividem as baias sob o tampo.`,
+          estimatedHours: 0.5,
+          tools: ['Serra meia-esquadria', 'Esquadro']
         },
         ...(cfg.flipCasters
           ? [
               {
                 id: 'f2-flip',
-                title: 'Cortar 2 barrotes dos rodízios retráteis',
-                detail: `Comprimento ${Math.round(dims.legFrameDepth)} mm na mesma bitola das pernas (${dims.legW} × ${dims.legD} mm).`,
+                title: 'Cortar e furar 2 barrotes dos rodízios retráteis',
+                detail: `2 barrotes (${Math.round(dims.legFrameDepth)} × ${dims.legW} × ${dims.legD} mm) com 8 furos Ø 6 mm dos rodízios e furação das dobradiças externas.`,
                 estimatedHours: 0.5,
-                tools: ['Serra meia-esquadria']
+                tools: ['Serra meia-esquadria', 'Furadeira']
               }
             ]
           : []),
         {
-          id: 'f2-2',
-          title: 'Abrir cavas nos sarrafos e encaixes nas travessas',
-          detail: `${strCount === 2 ? '2 cavas simétricas' : '1 cava central'} nos sarrafos inferiores + encaixes meia-madeira nas pontas das travessas.`,
-          estimatedHours: 1.5,
-          tools: ['Serra circular', 'Formão', 'Macete']
+          id: 'f2-wall-ledger',
+          title: 'Cortar e furar barrote da parede e calços dos trincos',
+          detail: `Barrote (${Math.round(dims.wallLedgerLength)} × ${dims.wallLedgerH} × ${dims.wallLedgerT} mm) com 6 furos Ø 12 mm + 2 calços dos trincos ferrolho.`,
+          estimatedHours: 0.75,
+          tools: ['Serra meia-esquadria', 'Furadeira', 'Broca 12 mm']
         }
       ]
     },
@@ -229,7 +337,7 @@ export function buildExecutionPhases(
         {
           id: 'f4-1',
           title: 'Usinar rasgos Pocket Hole e montar caixa do quadro + travessa central',
-          detail: `Fazer os rasgos Pocket Hole na face interna das longarinas (cantos + topo) e cabeceiras (topo), unir no esquadro (${Math.round(dims.frameL)} × ${Math.round(dims.frameD)} mm) e fixar travessa central.`,
+          detail: `Fazer os rasgos Pocket Hole na face interna das longarinas (cantos + topo) e cabeceiras (topo), unir no esquadro (${Math.round(dims.frameL)} × ${Math.round(dims.frameD)} mm) e fixar a travessa divisória central.`,
           estimatedHours: 1.5,
           tools: ['Gabarito Pocket Hole', 'Sargentos', 'Esquadro', 'Parafusadeira']
         },
@@ -240,12 +348,12 @@ export function buildExecutionPhases(
           estimatedHours: 1,
           tools: ['Parafusadeira (ponta longa PH2/SQ2)', 'Cola PVA']
         },
-        ...(cfg.includeTableSaw || cfg.includeRouterTable
+        ...(cfg.includeTableSaw || cfg.includeRouterTable || cfg.includeMiterSaw
           ? [
               {
                 id: 'f4-3',
-                title: 'Testar a seco encaixe da serra e/ou tupia',
-                detail: 'Validar assentamento da Bosch GTS 254 na cava e da placa da tupia no rebaixo de 5 mm.',
+                title: 'Testar a seco encaixe dos equipamentos embutidos',
+                detail: 'Validar assentamento da serra de bancada, placa da tupia e caixa da serra de esquadria.',
                 estimatedHours: 0.5,
                 tools: ['Nível / Régua']
               }
@@ -336,56 +444,7 @@ export function buildExecutionPhases(
             }
           ]
     },
-    {
-      id: 'fase-7',
-      order: 7,
-      title: 'Instalação na Parede',
-      subtitle: 'Painel traseiro, barrote de apoio e trincos ferrolho',
-      icon: '🧱',
-      accentColor: '#14b8a6',
-      steps: [
-        {
-          id: 'f7-1',
-          title: `Fixar painel traseiro e barrote em ${Math.round(dims.wallLedgerHeightMm)} mm`,
-          detail: `Painel ${Math.round(dims.backPanelLengthMm)} × ${Math.round(dims.backPanelHeightMm)} mm + barrote com batente frontal subindo ${cfg.overhangMm} mm.`,
-          estimatedHours: 2,
-          tools: ['Martelete', 'Nível a laser/bolha', 'Buchas/Parabolts'],
-          safetyTip: 'Ancorar firmemente na alvenaria/estrutura; o barrote sustenta o tombamento da bancada.'
-        },
-        {
-          id: 'f7-2',
-          title: `Instalar 2 trincos ferrolho nos calços (${Math.round(dims.wallTopHeightMm)} mm) e furar a longarina`,
-          detail:
-            'Apoiar a bancada fechada no barrote, alinhar os 2 ferrolhos apontando para baixo e furar (Ø 12 mm) a longarina frontal do quadro.',
-          estimatedHours: 0.5,
-          tools: ['Furadeira', 'Broca 12 mm', 'Parafusadeira']
-        }
-      ]
-    },
-    {
-      id: 'fase-8',
-      order: 8,
-      title: 'Checklist Final de Operação',
-      subtitle: 'Validar ciclo completo de abertura e fechamento',
-      icon: '🚀',
-      accentColor: '#22c55e',
-      steps: [
-        {
-          id: 'f8-1',
-          title: 'Testar ciclo completo de Abertura (Parede → Uso)',
-          detail: `Trincos → tombar → ${cfg.flipCasters ? 'baixar rodízios → ' : ''}rolar → abrir pernas → travessas → ${cfg.includeLowerShelf ? 'prateleiras → ' : ''}${cfg.flipCasters ? 'recolher rodízios → ' : ''}equipamentos.`,
-          estimatedHours: 0.5,
-          tools: ['Teste operacional']
-        },
-        {
-          id: 'f8-2',
-          title: 'Testar ciclo completo de Fechamento (Uso → Parede)',
-          detail: `Retirar equipamentos → ${cfg.includeLowerShelf ? 'guardar/travar prateleiras → ' : ''}travessas → ${cfg.flipCasters ? 'baixar rodízios → ' : ''}dobrar pernas → erguer no barrote e travar trincos.`,
-          estimatedHours: 0.5,
-          tools: ['Teste operacional']
-        }
-      ]
-    }
+    ...buildLateExecutionPhases(cfg, dims, Boolean(cfg.includeMiterSaw && miterBounds?.hasMiter))
   ];
 
   for (const custom of customSteps) {

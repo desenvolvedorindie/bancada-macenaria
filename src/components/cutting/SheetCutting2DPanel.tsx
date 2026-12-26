@@ -376,7 +376,16 @@ export const SheetCutting2DPanel: React.FC<SheetCutting2DPanelProps> = ({
                   : isSelected
                     ? '#ffffff'
                     : color.stroke;
-                const fontSize = Math.min(40, Math.max(18, piece.w / 24));
+                const isVerticalText = piece.h > piece.w * 1.35;
+                const availW = (isVerticalText ? piece.h : piece.w) - 16;
+                const availH = (isVerticalText ? piece.w : piece.h) - 8;
+                const fontSize = Math.min(36, Math.max(10, Math.min(availW / 18, availH * 0.26)));
+                const dimFontSize = Math.max(9, fontSize * 0.8);
+                const maxLabelChars = Math.max(6, Math.floor(availW / (fontSize * 0.56)));
+                const displayLabel =
+                  piece.label.length > maxLabelChars
+                    ? `${piece.label.slice(0, maxLabelChars - 1)}…`
+                    : piece.label;
                 const machiningShapes = showMachining
                   ? getPieceMachining2D(
                       piece.pieceKey,
@@ -412,29 +421,37 @@ export const SheetCutting2DPanel: React.FC<SheetCutting2DPanelProps> = ({
                       shapes={machiningShapes}
                       onHoverMachining={setHoveredMachining}
                     />
-                    <text
-                      x={piece.w / 2}
-                      y={piece.h / 2 - fontSize * 0.45}
-                      textAnchor="middle"
-                      dominantBaseline="middle"
-                      fill="#f8fafc"
-                      fontSize={fontSize}
-                      fontWeight={700}
+                    <g
+                      transform={
+                        isVerticalText
+                          ? `rotate(-90 ${piece.w / 2} ${piece.h / 2})`
+                          : undefined
+                      }
                     >
-                      {piece.label}
-                    </text>
-                    <text
-                      x={piece.w / 2}
-                      y={piece.h / 2 + fontSize * 0.75}
-                      textAnchor="middle"
-                      dominantBaseline="middle"
-                      fill="#fbbf24"
-                      fontSize={Math.max(16, fontSize * 0.8)}
-                      fontWeight={700}
-                      fontFamily="JetBrains Mono, monospace"
-                    >
-                      {piece.w} × {piece.h} mm {piece.rotated ? '↻' : ''}
-                    </text>
+                      <text
+                        x={piece.w / 2}
+                        y={piece.h / 2 - fontSize * 0.45}
+                        textAnchor="middle"
+                        dominantBaseline="middle"
+                        fill="#f8fafc"
+                        fontSize={fontSize}
+                        fontWeight={700}
+                      >
+                        {displayLabel}
+                      </text>
+                      <text
+                        x={piece.w / 2}
+                        y={piece.h / 2 + fontSize * 0.75}
+                        textAnchor="middle"
+                        dominantBaseline="middle"
+                        fill="#fbbf24"
+                        fontSize={dimFontSize}
+                        fontWeight={700}
+                        fontFamily="JetBrains Mono, monospace"
+                      >
+                        {piece.w} × {piece.h} mm {piece.rotated ? '↻' : ''}
+                      </text>
+                    </g>
                   </g>
                 );
               });

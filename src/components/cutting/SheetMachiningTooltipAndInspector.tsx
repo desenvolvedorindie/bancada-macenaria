@@ -25,8 +25,14 @@ export const SheetMachiningTooltipAndInspector: React.FC<Props> = ({
       <div
         style={{
           position: 'fixed',
-          left: hoveredMachining.screenX + 14,
-          top: hoveredMachining.screenY + 14,
+          left:
+            typeof window !== 'undefined' && hoveredMachining.screenX + 410 > window.innerWidth
+              ? Math.max(12, hoveredMachining.screenX - 360)
+              : Math.max(12, hoveredMachining.screenX + 68),
+          top:
+            hoveredMachining.screenY > 170
+              ? hoveredMachining.screenY - 128
+              : hoveredMachining.screenY + 68,
           zIndex: 60,
           pointerEvents: 'none',
           background: 'rgba(15, 23, 42, 0.96)',

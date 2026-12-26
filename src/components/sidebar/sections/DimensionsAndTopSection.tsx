@@ -2,6 +2,7 @@ import React from 'react';
 import { Layers, Ruler, Sparkles } from 'lucide-react';
 import { SHEET_MATERIAL_CATALOG, WORKBENCH_PRESETS } from '../../../data/catalogs';
 import { BenchGeometryModel, SheetMaterial, WorkbenchConfig } from '../../../types/workbench';
+import { computeDogHoleGridMm, getDogHoleSpacingMm } from '../../../utils/engine/dimensions';
 import { SliderField } from './SliderField';
 
 interface DimensionsAndTopSectionProps {
@@ -107,31 +108,68 @@ export const DimensionsAndTopSection: React.FC<DimensionsAndTopSectionProps> = (
         = {cfg.workingHeightMm} mm • Barrote parede:{' '}
         <strong style={{ color: 'var(--primary)' }}>{model.dims.wallLedgerHeightMm} mm</strong>
       </div>
-      <SliderField
-        label="Beiral do Tampo"
-        value={Math.max(0, cfg.overhangMm)}
-        min={0}
-        max={80}
-        step={5}
-        onChange={(v) => updateConfig({ overhangMm: v })}
-      />
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginTop: -2 }}>
-        {(
-          [
-            ['all_sides', '4 Lados (Perímetro)'],
-            ['back_only', 'Só na Traseira']
-          ] as const
-        ).map(([mode, label]) => (
-          <button
-            key={mode}
-            className={`btn ${(cfg.overhangMode ?? 'all_sides') === mode ? 'active' : ''}`}
-            style={{ fontSize: 11, padding: '5px 6px' }}
-            onClick={() => updateConfig({ overhangMode: mode })}
-          >
-            {label}
-          </button>
-        ))}
+      <div className="field-row" style={{ marginTop: 4 }}>
+        <label className="field-label">
+          Batente Frontal (Parede) • Beiral de fixação: {Math.max(0, (cfg.wallLipWidthMm ?? 100) - model.dims.wallLedgerH)} mm
+        </label>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
+          {([70, 100, 150] as const).map((w) => (
+            <button
+              key={w}
+              className={`btn ${(cfg.wallLipWidthMm ?? 100) === w ? 'active' : ''}`}
+              style={{ fontSize: 11, padding: '5px 6px' }}
+              onClick={() => {
+                const backOv = Math.max(0, w - model.dims.wallLedgerH);
+                updateConfig({
+                  wallLipWidthMm: w,
+                  ...(cfg.overhangMode === 'back_only' ? { overhangMm: backOv } : {})
+                });
+              }}
+            >
+              2×{w / 10} cm ({w} mm)
+            </button>
+          ))}
+        </div>
       </div>
+
+      <div className="field-row" style={{ marginTop: 2 }}>
+        <label className="field-label">Beiral dos Demais Lados</label>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+          {(
+            [
+              ['back_only', 'Só na Traseira (Fixação)'],
+              ['all_sides', '4 Lados (Perímetro)']
+            ] as const
+          ).map(([mode, label]) => (
+            <button
+              key={mode}
+              className={`btn ${(cfg.overhangMode ?? 'all_sides') === mode ? 'active' : ''}`}
+              style={{ fontSize: 11, padding: '5px 6px' }}
+              onClick={() => {
+                if (mode === 'back_only') {
+                  const backOv = Math.max(0, (cfg.wallLipWidthMm ?? 100) - model.dims.wallLedgerH);
+                  updateConfig({ overhangMode: mode, overhangMm: backOv });
+                } else {
+                  updateConfig({ overhangMode: mode });
+                }
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {(cfg.overhangMode ?? 'all_sides') === 'all_sides' && (
+        <SliderField
+          label="Beiral dos Demais Lados (Frente / Laterais)"
+          value={Math.max(0, cfg.overhangMm)}
+          min={0}
+          max={150}
+          step={5}
+          onChange={(v) => updateConfig({ overhangMm: v })}
+        />
+      )}
     </div>
 
     <div className="card">
@@ -217,7 +255,9 @@ export const DimensionsAndTopSection: React.FC<DimensionsAndTopSectionProps> = (
 
       {cfg.includeDogHoles && (
         <div className="field-row">
-          <label className="field-label">Diâmetro dos Dog Holes (malha 100×100 mm)</label>
+          <label className="field-label">
+            Diâmetro dos Dog Holes (malha {getDogHoleSpacingMm(cfg)}×{getDogHoleSpacingMm(cfg)} mm)
+          </label>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
             {([19, 20] as const).map((dia) => (
               <button
@@ -229,6 +269,26 @@ export const DimensionsAndTopSection: React.FC<DimensionsAndTopSectionProps> = (
               </button>
             ))}
           </div>
+          <label className="field-label" style={{ marginTop: 8 }}>
+            Espaçamento da Malha (Gabarito)
+          </label>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+            {(
+              [
+                [96, '96 × 96 mm (MFT / Goingmake)'],
+                [100, '100 × 100 mm']
+              ] as const
+            ).map(([sp, label]) => (
+              <button
+                key={sp}
+                className={`btn ${getDogHoleSpacingMm(cfg) === sp ? 'active' : ''}`}
+                style={{ fontSize: 11, padding: '5px 6px' }}
+                onClick={() => updateConfig({ dogHoleSpacingMm: sp })}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <label className="toggle-row" style={{ marginTop: 6 }}>
             <span>Dog Holes no Quadro Frontal e Lateral</span>
             <input
@@ -237,34 +297,41 @@ export const DimensionsAndTopSection: React.FC<DimensionsAndTopSectionProps> = (
               onChange={(e) => updateConfig({ includeFrontApronDogHoles: e.target.checked })}
             />
           </label>
-          <SliderField
-            label="Margem da Borda (Dog Holes)"
-            value={cfg.dogHoleMarginMm ?? 55}
-            min={0}
-            max={150}
-            step={5}
-            onChange={(v) => updateConfig({ dogHoleMarginMm: v })}
-          />
+          {getDogHoleSpacingMm(cfg) === 96 ? (
+            <div style={{ marginTop: 8 }}>
+              <label className="field-label">Distância da Borda ao 1º Furo (Ref. Frente/Dir. • Goingmake)</label>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4 }}>
+                {([64, 96, 128, 160, 192, 224, 256] as const).map((ed) => (
+                  <button
+                    key={ed}
+                    className={`btn ${(cfg.dogHoleEdgeGuideMm ?? 96) === ed ? 'active' : ''}`}
+                    style={{ fontSize: 11, padding: '4px 4px' }}
+                    onClick={() => updateConfig({ dogHoleEdgeGuideMm: ed })}
+                  >
+                    {ed} mm
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <SliderField
+              label="Margem da Borda (Dog Holes)"
+              value={cfg.dogHoleMarginMm ?? 55}
+              min={0}
+              max={150}
+              step={5}
+              onChange={(v) => updateConfig({ dogHoleMarginMm: v })}
+            />
+          )}
           {(() => {
-            const rDog = (cfg.dogHoleDiameterMm ?? 20) / 2;
-            const dogMargin = cfg.dogHoleMarginMm ?? 55;
-            const spacing = 100;
-            const usableHalfX = Math.max(0, model.dims.frameL / 2 - model.dims.apronT - rDog - dogMargin);
-            const usableHalfZ = Math.max(0, model.dims.frameD / 2 - model.dims.apronT - rDog - dogMargin);
-            const countX = Math.max(2, Math.floor((usableHalfX - spacing / 2) / spacing) * 2 + 2);
-            const countZ = Math.max(1, Math.floor((2 * usableHalfZ) / spacing) + 1);
             const frameOffsetZ = cfg.overhangMode === 'back_only' ? cfg.overhangMm / 2 : 0;
-            const startZ = -((countZ - 1) * spacing) / 2 + frameOffsetZ;
-            const lastZ = startZ + (countZ - 1) * spacing;
-            const distLatEdge = Math.round(cfg.tableLengthMm / 2 - ((countX - 1) * spacing) / 2 - rDog);
-            const distBackEdge = Math.round(cfg.tableDepthMm / 2 + startZ - rDog);
-            const distFrontEdge = Math.round(cfg.tableDepthMm / 2 - lastZ - rDog);
+            const dogGrid = computeDogHoleGridMm(cfg, model.dims, frameOffsetZ);
             return (
-              <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                Distância efetiva (borda do furo → tampo): Lat.{' '}
-                <strong>{distLatEdge} mm</strong> • Frente{' '}
-                <strong>{distFrontEdge} mm</strong> • Trás{' '}
-                <strong>{distBackEdge} mm</strong> ({countX}×{countZ})
+              <span style={{ fontSize: 10.5, color: 'var(--text-muted)', display: 'block', marginTop: 4 }}>
+                Centro do 1º furo → borda: Esq. <strong>{dogGrid.distLeftCenterMm} mm</strong> • Dir.{' '}
+                <strong>{dogGrid.distRightCenterMm} mm</strong> • Frente{' '}
+                <strong>{dogGrid.distFrontCenterMm} mm</strong> • Trás{' '}
+                <strong>{dogGrid.distBackCenterMm} mm</strong> ({dogGrid.countX}×{dogGrid.countZ})
               </span>
             );
           })()}
@@ -365,8 +432,8 @@ export const DimensionsAndTopSection: React.FC<DimensionsAndTopSectionProps> = (
 
       <div className="field-row">
         <label className="field-label">Espessura da Caixa sob o Tampo (mm)</label>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 4 }}>
-          {[6, 10, 15, 18, 25].map((th) => (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 4 }}>
+          {[6, 10, 15, 18, 25, 30].map((th) => (
             <button
               key={th}
               className={`btn ${(cfg.apronThicknessMm ?? cfg.topThicknessMm) === th ? 'active' : ''}`}

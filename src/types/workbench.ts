@@ -15,7 +15,7 @@ export type RailJointType =
   | 'espiga'
   | 'macho_femea';
 
-export type ViewMode = '3d' | 'cutting' | 'materials' | 'weights' | 'execution' | 'tools';
+export type ViewMode = '3d' | 'cutting' | 'materials' | 'weights' | 'execution' | 'tools' | 'guide';
 
 export type CameraPreset = 'perspective' | 'front' | 'side' | 'top' | 'bottom' | 'wall';
 
@@ -80,6 +80,8 @@ export interface WorkbenchConfig {
   secondTopThicknessMm?: number; // 6, 10, 15, 18, 25, 30 (padrão = topThicknessMm)
   includeDogHoles?: boolean;
   dogHoleDiameterMm?: 19 | 20;
+  dogHoleSpacingMm?: 96 | 100;
+  dogHoleEdgeGuideMm?: 64 | 96 | 128 | 160 | 192 | 224 | 256;
   dogHoleMarginMm?: number;
   includeFrontApronDogHoles?: boolean;
   includeTTrack?: boolean;
@@ -110,8 +112,11 @@ export interface WorkbenchConfig {
   bottomShelfThicknessMm?: number;
   bottomShelfHeightFromFloorMm?: number;
   wallBackMode?: 'full' | 'strips';
-  wallCenterOrganizer?: 'none' | 'pegboard' | 'french_cleat' | 'solid';
+  wallStripMaterialMode?: 'lumber' | 'plywood';
+  wallStripHeightMm?: number;
+  wallCenterOrganizer?: 'none' | 'multiboard' | 'pegboard' | 'french_cleat' | 'solid';
   wallBackThicknessMm?: number;
+  wallLipWidthMm?: 70 | 100 | 150;
   wallLatchOffsetMm?: number;
   topRailThicknessMm?: number;
   topRailPosition?: 'top' | 'bottom';
@@ -240,6 +245,7 @@ export interface SheetGroupOverride {
   customSheetH?: number;
   sheetKerfMm?: number;
   sheetMarginMm?: number;
+  allowRotation?: boolean;
 }
 
 export interface BarGroupOverride {

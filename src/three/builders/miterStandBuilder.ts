@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { buildBoschMiterSaw254 } from '../miterSawGcm254';
+import { computeMiterCleatLocalZ } from '../../utils/engine/dimensions';
 import type { SceneBuildContext } from './sceneBuildTypes';
 import type { TopLayoutData } from './topLayoutComputed';
 
@@ -285,7 +286,7 @@ export function buildMiterSawAndStandSection(ctx: SceneBuildContext, layout: Top
       cuts: backCuts
     });
 
-    const trackBotYM = config.includeFrontApronTTrack ? -apronH * (2 / 3) - 0.0095 : miterBaseY - pedT;
+    const trackBotYM = config.includeFrontApronTTrack ? -apronH + 0.035 - 0.0095 : miterBaseY - pedT;
     const apronBoltY = Math.max(
       -apronH + 0.012,
       Math.min(
@@ -359,8 +360,21 @@ export function buildMiterSawAndStandSection(ctx: SceneBuildContext, layout: Top
           : miterRotDeg === 180
             ? standCZ - (frameOffsetZ - shelfD / 2)
             : frameOffsetZ + shelfD / 2 - standCZ;
-    const bottomCleatFrontZ = Math.max(-boxD / 2 + pedT + bottomCleatD, Math.min(boxD / 2, maxLocalZOnShelf - 0.008));
-    const bottomCleatZ = bottomCleatFrontZ - bottomCleatD / 2;
+    const strCount = config.stretcherCount ?? 1;
+    const legCrossL = dims.legCrossRailLength / 1000;
+    const strT = dims.strT / 1000;
+    const strPairZ = Math.min(legCrossL / 2 - strT - 0.04, legCrossL * 0.28);
+    const { bottomCleatZ, alignedStretcherZ } = computeMiterCleatLocalZ({
+      miterRotDeg,
+      boxD,
+      pedT,
+      bottomCleatD,
+      maxLocalZOnShelf,
+      standCZ,
+      frameOffsetZ,
+      strCount,
+      strPairZ
+    });
     const bottomCleatCuts = [
       { u: -endU, v: 0, horiz: true },
       { u: endU, v: 0, horiz: true }
@@ -390,7 +404,8 @@ export function buildMiterSawAndStandSection(ctx: SceneBuildContext, layout: Top
     ctx.tagPart(bcInnerMesh, 'miter_stand_bottom_front', 'Base Frontal Rebaixada do Apoio (Serra de Esquadria)', 'Prateleira Inferior', cleatDim, config.topMaterial);
     standGroup.add(bcOuterMesh, bcInnerMesh);
 
-    const cleatBoltThroughH = pedT + (config.includeLowerShelf ? shelfT : 0);
+    const underDepthM = config.includeLowerShelf ? shelfT + (alignedStretcherZ !== null ? strH : 0) : 0;
+    const cleatBoltThroughH = pedT + underDepthM;
     for (const bx of [-backW * 0.32, backW * 0.32]) {
       const bHole = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.0045, pedT + 0.001, 12), miterHoleMat);
       bHole.position.set(bx, standBottomY + pedT / 2, bottomCleatZ);
@@ -406,8 +421,8 @@ export function buildMiterSawAndStandSection(ctx: SceneBuildContext, layout: Top
         [standBottomY + pedT + 0.001, new THREE.CylinderGeometry(0.009, 0.009, 0.002, 14)],
         [standBottomY + pedT + 0.006, new THREE.CylinderGeometry(0.007, 0.007, 0.008, 12)],
         [standBottomY + pedT + 0.01, new THREE.BoxGeometry(0.028, 0.009, 0.004)],
-        [standBottomY - shelfT - 0.001, new THREE.CylinderGeometry(0.009, 0.009, 0.002, 14)],
-        [standBottomY - shelfT - 0.005, new THREE.CylinderGeometry(0.007, 0.007, 0.006, 6)]
+        [standBottomY - underDepthM - 0.001, new THREE.CylinderGeometry(0.009, 0.009, 0.002, 14)],
+        [standBottomY - underDepthM - 0.005, new THREE.CylinderGeometry(0.007, 0.007, 0.006, 6)]
       ] as Array<[number, THREE.BufferGeometry]>) {
         const mesh = new THREE.Mesh(geo, miterBoltMat);
         mesh.position.set(bx, ry, bottomCleatZ);

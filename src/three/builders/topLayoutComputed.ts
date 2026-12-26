@@ -1,5 +1,6 @@
 import type { BenchGeometryModel } from '../../types/workbench';
 import { computeCenterRibXsMm, computeMiterCutoutBoundsMm } from '../../utils/routerOptimizer';
+import { computeDogHoleGridMm, computeOverhangsMm, getDogHoleSpacingMm } from '../../utils/engine/dimensions';
 
 export interface TopLayoutData {
   L: number;
@@ -103,11 +104,12 @@ export function computeTopLayoutData(model: BenchGeometryModel): TopLayoutData {
   const maxInnerHalfX = Math.max(sawCutAlongX / 2, hingeAbsXTop - 0.055);
   const totalSpanX = maxInnerHalfX * 2;
 
-  const isBackOnlyOverhang = config.overhangMode === 'back_only';
-  const ovM = config.overhangMm / 1000;
-  const frameOffsetZ = isBackOnlyOverhang ? ovM / 2 : 0;
-  const frontOvM = isBackOnlyOverhang ? 0 : ovM;
-  const sideOvM = isBackOnlyOverhang ? 0 : ovM;
+  const ovData = computeOverhangsMm(config, dims.wallLedgerH);
+  const isBackOnlyOverhang = ovData.isBackOnly;
+  const ovM = ovData.backOv / 1000;
+  const frameOffsetZ = ovData.frameOffsetZMm / 1000;
+  const frontOvM = ovData.frontOv / 1000;
+  const sideOvM = ovData.sideOv / 1000;
 
   const hasSawCutout =
     Boolean(config.includeTableSaw) &&
@@ -188,16 +190,14 @@ export function computeTopLayoutData(model: BenchGeometryModel): TopLayoutData {
   const miterCenterX = miterBounds.miterCenterX / 1000;
   const miterCenterZ = miterBounds.miterCenterZ / 1000;
 
-  const dogHoleR = ((config.dogHoleDiameterMm ?? 20) / 2) / 1000;
-  const dogMarginM = (config.dogHoleMarginMm ?? 55) / 1000;
-  const spacing = 0.1;
-  const usableHalfX = Math.max(0, frameL / 2 - apronT - dogHoleR - dogMarginM);
-  const usableHalfZ = Math.max(0, frameD / 2 - apronT - dogHoleR - dogMarginM);
-  const countX = Math.max(2, Math.floor((usableHalfX - spacing / 2) / spacing) * 2 + 2);
-  const countZ = Math.max(1, Math.floor((2 * usableHalfZ) / spacing) + 1);
-  const startX = -((countX - 1) * spacing) / 2;
-  const startZ = -((countZ - 1) * spacing) / 2 + frameOffsetZ;
-  const lastZ = startZ + (countZ - 1) * spacing;
+  const dogGrid = computeDogHoleGridMm(config, dims, ovData.frameOffsetZMm);
+  const dogHoleR = dogGrid.rDog / 1000;
+  const spacing = dogGrid.spacing / 1000;
+  const countX = dogGrid.countX;
+  const countZ = dogGrid.countZ;
+  const startX = dogGrid.startXMm / 1000;
+  const startZ = dogGrid.startZMm / 1000;
+  const lastZ = dogGrid.lastZMm / 1000;
 
   const tTrackLayout = config.tTrackLayout ?? 'double_long';
   const isZoned = tTrackLayout === 'zoned';
@@ -211,24 +211,17 @@ export function computeTopLayoutData(model: BenchGeometryModel): TopLayoutData {
       : null;
 
   let tTrackMidZ = countZ >= 2 ? lastZ - spacing * 0.5 : D / 2 - frontOvM - apronT - 0.065;
-  if (hasSawCutout && countZ >= 2) {
-    let bestMidZ = tTrackBackZ + spacing;
-    for (let iz = 0; iz < countZ - 1; iz++) {
-      const candMidZ = startZ + (iz + 0.5) * spacing;
-      if (candMidZ < cutMinZ - 0.025) {
-        bestMidZ = candMidZ;
-      }
-    }
-    tTrackMidZ = bestMidZ;
+  if (hasSawCutout) {
+    tTrackMidZ = D / 2 - 0.51;
   }
 
   const transRightX = countX >= 2 ? -startX - spacing * 0.5 : L / 2 - sideOvM - apronT - 0.065;
   const transLeftX = -transRightX;
   const cornerLen = 0.1;
-  const cornerGap = 0.001;
+  const cornerGap = 0;
   const isLShape = tTrackLayout === 'l_shape' && countX >= 2;
-  const tTrackLeftBound = isLShape ? transLeftX + cornerLen + cornerGap : -L / 2;
-  const tTrackRightBound = isLShape ? transRightX - cornerLen - cornerGap : L / 2;
+  const tTrackLeftBound = isLShape ? transLeftX + 0.0095 : -L / 2;
+  const tTrackRightBound = isLShape ? transRightX - 0.0095 : L / 2;
   const tTrackFrontZ = countZ >= 2 ? lastZ - spacing * 0.5 : D / 2 - frontOvM - apronT - 0.065;
   const hasFrontLine =
     Boolean(config.includeTTrack) &&
@@ -257,29 +250,30 @@ export function computeTopLayoutData(model: BenchGeometryModel): TopLayoutData {
         const k = Math.ceil((limitX - startX) / spacing - 0.5);
         return startX + (k + 0.5) * spacing;
       };
-      const rLeft = Math.max(-L / 2 + ovM + apronT + 0.05, snapLeftMid(rMinX - 0.045));
-      const rRight =
-        hasSawCutout && cutMinX > rMaxX + 0.05 && cutMinX - rMaxX <= 0.28
+      const fenceOffsetM = isFnicelC8 ? 0.062 : 0.068;
+      const routerIsRot90 = routerRotDeg === 90 || routerRotDeg === 270;
+      const rLeft = routerIsRot90 && routerRotDeg === 90
+        ? routerCenterX - fenceOffsetM
+        : Math.max(-L / 2 + ovM + apronT + 0.05, snapLeftMid(rMinX - 0.045));
+      const rRight = routerIsRot90 && routerRotDeg === 270
+        ? routerCenterX + fenceOffsetM
+        : hasSawCutout && cutMinX > rMaxX + 0.05 && cutMinX - rMaxX <= 0.28
           ? (rMaxX + cutMinX) / 2
           : Math.min(L / 2 - ovM - apronT - 0.05, snapRightMid(rMaxX + 0.045));
       const showBack = !hasMiterCutout || !miterIsRot90;
-      const baseZ0 = showBack ? tTrackBackZ + 0.015 : -D / 2;
-      const baseZ1 = hasFrontLine ? tTrackFrontZ - 0.015 : D / 2;
-      const routerInFrontZone = hasFrontLine && rMinZ >= tTrackFrontZ - 0.02;
-      const routerCrossesFront = hasFrontLine && rMinZ < tTrackFrontZ - 0.02 && rMaxZ > tTrackFrontZ + 0.02;
-      const routerInBackZone = showBack && rMaxZ <= tTrackBackZ + 0.02;
-      const routerSegments: Array<[number, number]> = routerInFrontZone
-        ? [[tTrackFrontZ + 0.015, D / 2]]
-        : routerInBackZone
-          ? [[-D / 2, tTrackBackZ - 0.015]]
-          : routerCrossesFront
-            ? [
-                [baseZ0, tTrackFrontZ - 0.015],
-                [tTrackFrontZ + 0.015, D / 2]
-              ]
-            : [[baseZ0, baseZ1]];
+      const zBreaks: number[] = [];
+      if (showBack) zBreaks.push(tTrackBackZ);
+      if (hasFrontLine) zBreaks.push(tTrackFrontZ);
+      zBreaks.sort((a, b) => a - b);
+      const routerSegments: Array<[number, number]> = [];
+      let curZ = -D / 2;
+      for (const zb of zBreaks) {
+        if (zb - 0.05 - curZ >= 0.04) routerSegments.push([curZ, zb - 0.05]);
+        curZ = zb + 0.05;
+      }
+      if (D / 2 - curZ >= 0.04) routerSegments.push([curZ, D / 2]);
       for (const [rz0, rz1] of routerSegments) {
-        if (rz1 - rz0 >= 0.12) {
+        if (rz1 - rz0 >= 0.04) {
           zonedTransTracks.push(
             { x: rLeft, z0: rz0, z1: rz1, label: 'Trilho T-Track (Guia Esq. Tupia)', module: 'Zona Tupia Invertida' },
             { x: rRight, z0: rz0, z1: rz1, label: 'Trilho T-Track (Guia Dir. Tupia)', module: 'Zona Tupia Invertida' }
@@ -288,13 +282,22 @@ export function computeTopLayoutData(model: BenchGeometryModel): TopLayoutData {
       }
     }
     if (miterVerticalFenceX !== null && !zonedTransTracks.some((t) => Math.abs(t.x - miterVerticalFenceX) < 0.08)) {
-      zonedTransTracks.push({
-        x: miterVerticalFenceX,
-        z0: Math.max(-D / 2 + ovM + apronT + 0.05, mCutMinZ - 0.55),
-        z1: Math.min(D / 2 - ovM - apronT - 0.05, mCutMaxZ + 0.55),
-        label: 'Trilho T-Track (Batente Esquadria)',
-        module: 'Zona Serra de Esquadria'
-      });
+      const mZ0 = Math.max(-D / 2 + ovM + apronT + 0.05, mCutMinZ - 0.55);
+      const mZ1 = Math.min(D / 2 - ovM - apronT - 0.05, mCutMaxZ + 0.55);
+      if (hasFrontLine && mZ0 < tTrackFrontZ - 0.05 && mZ1 > tTrackFrontZ + 0.05) {
+        zonedTransTracks.push(
+          { x: miterVerticalFenceX, z0: mZ0, z1: tTrackFrontZ - 0.05, label: 'Trilho T-Track (Batente Esquadria)', module: 'Zona Serra de Esquadria' },
+          { x: miterVerticalFenceX, z0: tTrackFrontZ + 0.05, z1: mZ1, label: 'Trilho T-Track (Batente Esquadria)', module: 'Zona Serra de Esquadria' }
+        );
+      } else {
+        zonedTransTracks.push({
+          x: miterVerticalFenceX,
+          z0: mZ0,
+          z1: mZ1,
+          label: 'Trilho T-Track (Batente Esquadria)',
+          module: 'Zona Serra de Esquadria'
+        });
+      }
     }
     const freeSideX = hasSawCutout && cutCenterX > 0 ? transLeftX : transRightX;
     const routerCoversFreeSide = hasRouterCutout && Math.abs(routerCenterX - freeSideX) < 0.65;
@@ -305,10 +308,12 @@ export function computeTopLayoutData(model: BenchGeometryModel): TopLayoutData {
       !zonedTransTracks.some((t) => Math.abs(t.x - freeSideX) < 0.08)
     ) {
       const showBack = !hasMiterCutout || !miterIsRot90;
+      const freeZ0 = showBack ? tTrackBackZ + 0.05 : defaultBackZ;
+      const freeZ1 = hasFrontLine ? tTrackFrontZ - 0.05 : (countZ >= 2 ? -startZ - 0.02 : D / 2 - ovM - apronT - 0.06);
       zonedTransTracks.push({
         x: freeSideX,
-        z0: showBack ? tTrackBackZ + 0.045 : defaultBackZ,
-        z1: hasFrontLine ? tTrackFrontZ - 0.045 : (countZ >= 2 ? -startZ - 0.02 : D / 2 - ovM - apronT - 0.06),
+        z0: freeZ0,
+        z1: freeZ1,
         label: 'Trilho T-Track (Área Livre / Montagem)',
         module: 'Acessórios do Tampo'
       });
@@ -339,7 +344,7 @@ export function computeTopLayoutData(model: BenchGeometryModel): TopLayoutData {
     if (hasMiterCutout && zPos >= mCutMinZ - 0.035 && zPos <= mCutMaxZ + 0.035) {
       res = subtractRange(res, mCutMinX, mCutMaxX);
     }
-    return res.filter(([a, b]) => b - a >= 0.12);
+    return res.filter(([a, b]) => b - a >= 0.15);
   };
 
   const filterTrackZ = (xPos: number, baseIntervals: Array<[number, number]>) => {
@@ -353,7 +358,7 @@ export function computeTopLayoutData(model: BenchGeometryModel): TopLayoutData {
     if (hasMiterCutout && xPos >= mCutMinX - 0.035 && xPos <= mCutMaxX + 0.035) {
       res = subtractRange(res, mCutMinZ, mCutMaxZ);
     }
-    return res.filter(([a, b]) => b - a >= 0.12);
+    return res.filter(([a, b]) => b - a >= 0.04);
   };
 
   const totalBackStart = isLShape ? transLeftX - 0.015 : tTrackLeftBound;
@@ -414,7 +419,7 @@ export function computeTopLayoutData(model: BenchGeometryModel): TopLayoutData {
         )
           continue;
         if (config.includeTTrack) {
-          const ttMargin = isZoned ? Math.max(dogHoleR + 0.035, 0.045) : dogHoleR + 0.02;
+          const ttMargin = dogHoleR + 0.016;
           if (Math.abs(hz - tTrackBackZ) < ttMargin && activeBackSegs.some(([x0, x1]) => hx >= x0 - ttMargin && hx <= x1 + ttMargin)) continue;
           if (Math.abs(hz - tTrackMidZ) < ttMargin && activeMidSegs.some(([x0, x1]) => hx >= x0 - ttMargin && hx <= x1 + ttMargin)) continue;
           if (activeLShapeTransSegs.some((t) => Math.abs(hx - t.x) < ttMargin && hz >= t.z0 - ttMargin && hz <= t.z1 + ttMargin)) continue;

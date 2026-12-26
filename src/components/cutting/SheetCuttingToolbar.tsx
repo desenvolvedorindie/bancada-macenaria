@@ -136,6 +136,14 @@ export const SheetCuttingToolbar: React.FC<SheetCuttingToolbarProps> = ({
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5 }}>
             <input
               type="checkbox"
+              checked={groupSheet.allowRotation}
+              onChange={(e) => onUpdateGroupSheetSettings({ allowRotation: e.target.checked })}
+            />
+            Rotacionar Peças (90°)
+          </label>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5 }}>
+            <input
+              type="checkbox"
               checked={showCutLines}
               onChange={(e) => onSetShowCutLines(e.target.checked)}
             />

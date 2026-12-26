@@ -36,7 +36,8 @@ export function buildTopEquipmentSection(ctx: SceneBuildContext, layout: TopLayo
   if (layout.hasRouterCutout) {
     const routerModel = layout.isFnicelC8 ? buildFnicelC8RouterTable() : buildRouterTableRt0700();
     routerModel.position.set(layout.routerCenterX, effTopTM, layout.routerCenterZ);
-    routerModel.rotation.y = THREE.MathUtils.degToRad(layout.routerRotDeg);
+    const modelBaseRotDeg = layout.isFnicelC8 ? 0 : 180;
+    routerModel.rotation.y = THREE.MathUtils.degToRad(layout.routerRotDeg + modelBaseRotDeg);
     routerModel.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const m = obj as THREE.Mesh;

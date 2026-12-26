@@ -1,0 +1,477 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Pause, Play, RotateCcw, SkipBack, SkipForward, Volume2, VolumeX } from 'lucide-react';
+import { useWorkbench } from '../../context/WorkbenchContext';
+import { ExecutionGuideTreeNav } from './ExecutionGuideTreeNav';
+import { ExecutionLiveThreeStage } from './ExecutionLiveThreeStage';
+import { buildLiveSlides, fetchNeuralTtsBlobUrl, pickPtBrVoice } from './executionGuideTts';
+import { buildExecutionPhases } from './executionPhasesBuilder';
+
+export const ExecutionGuideWorkspace: React.FC = () => {
+  const { model } = useWorkbench();
+  const { config: cfg, dims } = model;
+
+  const phases = useMemo(() => buildExecutionPhases(cfg, dims, []), [cfg, dims]);
+  const [selectedPhaseId, setSelectedPhaseId] = useState<string>(phases[0]?.id ?? 'fase-0');
+  const activePhase = useMemo(
+    () => phases.find((p) => p.id === selectedPhaseId) ?? phases[0],
+    [phases, selectedPhaseId]
+  );
+
+  const slides = useMemo(() => (activePhase ? buildLiveSlides(activePhase) : []), [activePhase]);
+  const [slideIdx, setSlideIdx] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isMuted, setIsMuted] = useState(false);
+  const [speechRate, setSpeechRate] = useState(1.0);
+  const [preloadState, setPreloadState] = useState<{ ready: boolean; loaded: number; total: number }>({
+    ready: false,
+    loaded: 0,
+    total: 0
+  });
+
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const fallbackTimerRef = useRef<number | null>(null);
+  const audioCacheRef = useRef<Map<string, Promise<string | null>>>(new Map());
+  const pendingSlideIdxRef = useRef<number>(0);
+
+  useEffect(() => {
+    const cache = audioCacheRef.current;
+    return () => {
+      cache.forEach((p) => {
+        p.then((url) => {
+          if (url) URL.revokeObjectURL(url);
+        });
+      });
+      cache.clear();
+    };
+  }, []);
+
+  const getCachedTtsUrl = (narration: string): Promise<string | null> => {
+    const existing = audioCacheRef.current.get(narration);
+    if (existing) return existing;
+    const p = fetchNeuralTtsBlobUrl(narration);
+    audioCacheRef.current.set(narration, p);
+    return p;
+  };
+
+  useEffect(() => {
+    if (!activePhase || slides.length === 0) return;
+    let cancelled = false;
+    const targetIdx = Math.min(slides.length - 1, Math.max(0, pendingSlideIdxRef.current));
+    pendingSlideIdxRef.current = 0;
+    setSlideIdx(targetIdx);
+    setIsPlaying(false);
+    setPreloadState({ ready: false, loaded: 0, total: slides.length });
+
+    let doneCount = 0;
+    Promise.all(
+      slides.map((s) =>
+        getCachedTtsUrl(s.narration).finally(() => {
+          doneCount += 1;
+          if (!cancelled) {
+            setPreloadState({ ready: false, loaded: doneCount, total: slides.length });
+          }
+        })
+      )
+    ).then(() => {
+      if (!cancelled) {
+        setPreloadState({ ready: true, loaded: slides.length, total: slides.length });
+        setIsPlaying(true);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activePhase, slides]);
+
+  useEffect(() => {
+    let disposed = false;
+
+    const clearTimer = () => {
+      if (fallbackTimerRef.current !== null) {
+        window.clearTimeout(fallbackTimerRef.current);
+        fallbackTimerRef.current = null;
+      }
+    };
+
+    const stopAudio = () => {
+      if (audioRef.current) {
+        audioRef.current.onended = null;
+        audioRef.current.onerror = null;
+        audioRef.current.pause();
+        audioRef.current.removeAttribute('src');
+        audioRef.current = null;
+      }
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+
+    clearTimer();
+    stopAudio();
+
+    if (!activePhase || !preloadState.ready || slides.length === 0) return;
+    const current = slides[slideIdx];
+    if (!current) return;
+
+    const advance = () => {
+      if (disposed) return;
+      if (!goNextRef.current()) {
+        setIsPlaying(false);
+      }
+    };
+
+    void getCachedTtsUrl(current.narration).then((blobUrl) => {
+      if (disposed) return;
+
+      if (blobUrl) {
+        const audio = new Audio(blobUrl);
+        audio.muted = isMuted;
+        audio.playbackRate = speechRate;
+        audioRef.current = audio;
+
+        audio.onended = () => {
+          if (disposed) return;
+          fallbackTimerRef.current = window.setTimeout(advance, 600);
+        };
+        audio.onerror = () => {
+          if (disposed) return;
+          if (isPlaying) fallbackTimerRef.current = window.setTimeout(advance, 5000);
+        };
+
+        if (isPlaying) {
+          audio.play().catch(() => {});
+        }
+        return;
+      }
+
+      if (!isPlaying) return;
+      if (isMuted || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+        fallbackTimerRef.current = window.setTimeout(advance, 5500);
+        return;
+      }
+      const utt = new SpeechSynthesisUtterance(current.narration);
+      utt.lang = 'pt-BR';
+      utt.rate = speechRate;
+      const voice = pickPtBrVoice();
+      if (voice) utt.voice = voice;
+      utt.onend = () => {
+        if (!disposed) fallbackTimerRef.current = window.setTimeout(advance, 650);
+      };
+      utt.onerror = () => {
+        if (!disposed) fallbackTimerRef.current = window.setTimeout(advance, 5000);
+      };
+      window.speechSynthesis.speak(utt);
+    });
+
+    return () => {
+      disposed = true;
+      clearTimer();
+      stopAudio();
+    };
+  }, [activePhase, slides, slideIdx, preloadState.ready]);
+
+  const activePhaseIdx = useMemo(
+    () => Math.max(0, phases.findIndex((p) => p.id === activePhase?.id)),
+    [phases, activePhase?.id]
+  );
+
+  const goNext = useMemo(
+    () => () => {
+      if (slideIdx + 1 < slides.length) {
+        setSlideIdx((i) => i + 1);
+        return true;
+      }
+      if (activePhaseIdx + 1 < phases.length) {
+        pendingSlideIdxRef.current = 0;
+        setSelectedPhaseId(phases[activePhaseIdx + 1].id);
+        return true;
+      }
+      return false;
+    },
+    [slideIdx, slides.length, activePhaseIdx, phases]
+  );
+
+  const goPrev = useMemo(
+    () => () => {
+      if (slideIdx > 0) {
+        setSlideIdx((i) => i - 1);
+        return;
+      }
+      if (activePhaseIdx > 0) {
+        const prevPhase = phases[activePhaseIdx - 1];
+        const prevSlides = buildLiveSlides(prevPhase);
+        pendingSlideIdxRef.current = Math.max(0, prevSlides.length - 1);
+        setSelectedPhaseId(prevPhase.id);
+      }
+    },
+    [slideIdx, activePhaseIdx, phases]
+  );
+
+  const goNextRef = useRef(goNext);
+  goNextRef.current = goNext;
+  const goPrevRef = useRef(goPrev);
+  goPrevRef.current = goPrev;
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        setIsPlaying((p) => !p);
+      } else if (e.code === 'ArrowRight') {
+        e.preventDefault();
+        goNextRef.current();
+      } else if (e.code === 'ArrowLeft') {
+        e.preventDefault();
+        goPrevRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.muted = isMuted;
+    audio.playbackRate = speechRate;
+    if (isPlaying) {
+      if (audio.paused) audio.play().catch(() => {});
+    } else if (!audio.paused) {
+      audio.pause();
+    }
+  }, [isPlaying, isMuted, speechRate]);
+
+  if (!activePhase || slides.length === 0) return null;
+  const activeSlide = slides[slideIdx] ?? slides[0];
+  const progressPct = Math.round(((slideIdx + 1) / slides.length) * 100);
+
+  return (
+    <div style={{ display: 'flex', flex: 1, width: '100%', height: '100%', minWidth: 0, minHeight: 0 }}>
+      {/* Área principal em tela cheia: Cena 3D + Card HUD + Controles */}
+      <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0, background: '#0b111a' }}>
+        <div style={{ position: 'relative', flex: 1, minHeight: 0 }}>
+          <ExecutionLiveThreeStage model={model} activeStepId={activeSlide.id} isPlaying={isPlaying} />
+
+          {/* Badge superior esquerdo com medidas ativas */}
+          <div
+            style={{
+              position: 'absolute',
+              top: 16,
+              left: 20,
+              background: 'rgba(15, 23, 42, 0.85)',
+              border: '1px solid rgba(56, 189, 248, 0.35)',
+              borderRadius: 10,
+              padding: '8px 14px',
+              backdropFilter: 'blur(8px)'
+            }}
+          >
+            <div style={{ fontSize: 10, fontWeight: 700, color: '#38bdf8', letterSpacing: '0.07em' }}>
+              GUIA 3D EM TEMPO REAL • {cfg.tableLengthMm} × {cfg.tableDepthMm} × {cfg.workingHeightMm} mm
+            </div>
+            <div style={{ fontSize: 14, fontWeight: 700, color: '#f8fafc' }}>
+              {activePhase.icon} F{activePhase.order} · {activePhase.title}
+            </div>
+          </div>
+
+          {!preloadState.ready && (
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                zIndex: 10,
+                background: 'rgba(11, 17, 26, 0.84)',
+                backdropFilter: 'blur(6px)',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 12
+              }}
+            >
+              <div style={{ fontSize: 15, fontWeight: 700, color: '#f8fafc' }}>
+                Gerando narração com as medidas do projeto...
+              </div>
+              <div style={{ width: 280, height: 8, borderRadius: 999, background: 'rgba(148, 163, 184, 0.2)', overflow: 'hidden' }}>
+                <div
+                  style={{
+                    width: `${preloadState.total > 0 ? Math.round((preloadState.loaded / preloadState.total) * 100) : 0}%`,
+                    height: '100%',
+                    background: 'linear-gradient(90deg, #0284c7, #38bdf8)',
+                    transition: 'width 0.2s'
+                  }}
+                />
+              </div>
+              <div style={{ fontSize: 12, color: '#94a3b8' }}>
+                {preloadState.loaded} de {preloadState.total} áudios prontos
+              </div>
+            </div>
+          )}
+
+          {/* Card HUD do passo atual */}
+          <div
+            style={{
+              position: 'absolute',
+              left: 20,
+              bottom: 20,
+              width: 'min(480px, 90%)',
+              background: 'rgba(15, 23, 42, 0.9)',
+              border: '1px solid rgba(56, 189, 248, 0.45)',
+              borderRadius: 14,
+              padding: '18px 20px',
+              backdropFilter: 'blur(8px)',
+              boxShadow: '0 14px 36px rgba(0, 0, 0, 0.5)'
+            }}
+          >
+            <div
+              style={{
+                display: 'inline-block',
+                fontSize: 10,
+                fontWeight: 800,
+                letterSpacing: '0.08em',
+                color: '#0f172a',
+                background: '#38bdf8',
+                borderRadius: 5,
+                padding: '3px 8px',
+                marginBottom: 8
+              }}
+            >
+              {activeSlide.badge}
+            </div>
+            <div style={{ fontSize: 20, fontWeight: 800, color: '#f8fafc', lineHeight: 1.25, marginBottom: 8 }}>
+              {activeSlide.title}
+            </div>
+            <div style={{ fontSize: 13.5, color: '#cbd5e1', lineHeight: 1.45, marginBottom: 12 }}>
+              {activeSlide.detail}
+            </div>
+            {activeSlide.safetyTip && (
+              <div
+                style={{
+                  fontSize: 12,
+                  color: '#fde68a',
+                  background: 'rgba(245, 158, 11, 0.14)',
+                  border: '1px solid rgba(245, 158, 11, 0.35)',
+                  borderRadius: 8,
+                  padding: '6px 10px',
+                  marginBottom: 10
+                }}
+              >
+                ⚠️ {activeSlide.safetyTip}
+              </div>
+            )}
+            {activeSlide.tools.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {activeSlide.tools.map((tool) => (
+                  <span
+                    key={tool}
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 600,
+                      color: '#7dd3fc',
+                      background: 'rgba(56, 189, 248, 0.14)',
+                      border: '1px solid rgba(56, 189, 248, 0.35)',
+                      borderRadius: 999,
+                      padding: '3px 10px'
+                    }}
+                  >
+                    🔧 {tool}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Controles inferiores */}
+        <div
+          style={{
+            padding: '10px 18px',
+            background: 'rgba(15, 23, 42, 0.96)',
+            borderTop: '1px solid rgba(148, 163, 184, 0.2)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            flexWrap: 'wrap'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <button className="btn" onClick={() => { setSlideIdx(0); setIsPlaying(true); }} title="Reiniciar">
+              <RotateCcw size={14} />
+            </button>
+            <button
+              className="btn"
+              onClick={goPrev}
+              disabled={slideIdx === 0 && activePhaseIdx === 0}
+              title="Passo anterior (Seta Esquerda)"
+            >
+              <SkipBack size={14} />
+            </button>
+            <button className="btn active" onClick={() => setIsPlaying((p) => !p)} title="Play/Pause (Espaço)">
+              {isPlaying ? <Pause size={14} /> : <Play size={14} />}
+              <span>{isPlaying ? 'Pausar' : 'Reproduzir'}</span>
+            </button>
+            <button
+              className="btn"
+              onClick={() => goNext()}
+              disabled={slideIdx === slides.length - 1 && activePhaseIdx === phases.length - 1}
+              title="Próximo passo (Seta Direita)"
+            >
+              <SkipForward size={14} />
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 1, justifyContent: 'center' }}>
+            {slides.map((s, idx) => (
+              <button
+                key={s.id}
+                onClick={() => { setSlideIdx(idx); setIsPlaying(true); }}
+                style={{
+                  height: 8,
+                  width: idx === slideIdx ? 28 : 14,
+                  borderRadius: 999,
+                  border: 'none',
+                  cursor: 'pointer',
+                  background: idx <= slideIdx ? '#38bdf8' : 'rgba(148, 163, 184, 0.3)',
+                  transition: 'all 0.2s'
+                }}
+                title={s.title}
+              />
+            ))}
+            <span style={{ fontSize: 11, color: '#94a3b8', marginLeft: 6 }}>{progressPct}%</span>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <button
+              className="btn"
+              onClick={() => setSpeechRate((r) => (r >= 1.3 ? 1.0 : Number((r + 0.15).toFixed(2))))}
+              title="Velocidade"
+            >
+              {speechRate.toFixed(1)}x
+            </button>
+            <button className="btn" onClick={() => setIsMuted((m) => !m)} title={isMuted ? 'Ativar áudio' : 'Silenciar'}>
+              {isMuted ? <VolumeX size={14} /> : <Volume2 size={14} />}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <ExecutionGuideTreeNav
+        phases={phases}
+        activePhaseId={activePhase.id}
+        activeSlideIdx={slideIdx}
+        onSelectStep={(phaseId, targetIdx) => {
+          if (phaseId === activePhase.id) {
+            setSlideIdx(targetIdx);
+            setIsPlaying(true);
+          } else {
+            pendingSlideIdxRef.current = targetIdx;
+            setSelectedPhaseId(phaseId);
+          }
+        }}
+      />
+    </div>
+  );
+};

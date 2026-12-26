@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BenchGeometryModel } from '../types/workbench';
 import { computeBenchTiltPose } from '../utils/tiltKinematics';
+import { getWallStripLayoutMm } from '../utils/engine/dimensions';
 
 function createLabelSprite(text: string, bgColor = '#0f172a', textColor = '#38bdf8'): THREE.Sprite {
   const canvas = document.createElement('canvas');
@@ -80,7 +81,14 @@ export function buildDimensionsGroup(
   const D = model.config.tableDepthMm / 1000;
   const H = model.config.workingHeightMm / 1000;
   const wallY = model.dims.wallLedgerHeightMm / 1000;
-  const wallTopY = model.dims.wallTopHeightMm / 1000;
+  const { wallTopOffsetMm } = (model.config.wallBackMode ?? 'full') === 'strips'
+    ? getWallStripLayoutMm(model.config)
+    : { wallTopOffsetMm: 180 };
+  const wallOverallTopMm = Math.max(
+    model.dims.wallTopHeightMm,
+    model.dims.wallLedgerHeightMm + model.config.tableDepthMm + wallTopOffsetMm
+  );
+  const wallTopY = wallOverallTopMm / 1000;
 
   if (isFolded) {
     // Cota de comprimento na parede
@@ -92,12 +100,12 @@ export function buildDimensionsGroup(
       0x38bdf8,
       '#38bdf8'
     );
-    // Cota de altura total na parede (do piso até os trincos)
+    // Cota de altura total na parede (do piso até o topo final do conjunto)
     addDimLine(
       group,
       new THREE.Vector3(L / 2 + 0.22, 0, 0.08),
       new THREE.Vector3(L / 2 + 0.22, wallTopY, 0.08),
-      `Topo = ${model.dims.wallTopHeightMm} mm`,
+      `Topo = ${Math.round(wallOverallTopMm)} mm`,
       0xf59e0b,
       '#fbbf24'
     );
@@ -117,9 +125,9 @@ export function buildDimensionsGroup(
       effTopT: model.dims.effectiveTopT / 1000,
       apronT: model.dims.wallLedgerT / 1000,
       apronH: model.dims.wallLedgerH / 1000,
-      lipT: (model.dims.backPanelThicknessMm * 2) / 1000,
-      backT: model.dims.backPanelThicknessMm / 1000,
-      ov: model.config.overhangMm / 1000,
+      lipT: (model.config.wallStripMaterialMode ?? 'lumber') === 'plywood' ? model.dims.backPanelThicknessMm / 1000 : 0.02,
+      backT: (model.config.wallBackMode ?? 'full') === 'strips' && (model.config.wallStripMaterialMode ?? 'lumber') !== 'plywood' ? 0.02 : model.dims.backPanelThicknessMm / 1000,
+      ov: Math.max(0, (model.config.wallLipWidthMm ?? 100) - model.dims.wallLedgerH) / 1000,
       legFrameD: model.dims.legFrameDepth / 1000,
       legD: model.dims.legD / 1000,
       wallY,

@@ -4,6 +4,7 @@ export interface LinearCutSegment {
   label: string;
   module: string;
   lengthMm: number;
+  widthMm?: number;
 }
 
 export interface LinearBarPlan {

@@ -198,16 +198,6 @@ export function buildTopPanelSection(ctx: SceneBuildContext, layout: TopLayoutDa
         }
       }
 
-      const zBands: Array<[number, number]> = [];
-      let czCur = -D / 2;
-      for (const gz of longGroovesZ) {
-        const g0 = Math.max(-D / 2, gz - 0.0095);
-        const g1 = Math.min(D / 2, gz + 0.0095);
-        if (g0 > czCur + 0.002) zBands.push([czCur, g0]);
-        czCur = Math.max(czCur, g1);
-      }
-      if (D / 2 > czCur + 0.002) zBands.push([czCur, D / 2]);
-
       const cutRects: Array<[number, number, number, number]> = [];
       if (hasSawCutout) cutRects.push([cutMinX, cutMaxX, cutMinZ, cutMaxZ]);
       if (hasRouterCutout) cutRects.push([rMinX, rMaxX, rMinZ, rMaxZ]);
@@ -233,17 +223,19 @@ export function buildTopPanelSection(ctx: SceneBuildContext, layout: TopLayoutDa
       };
 
       const dadoLayerY = layerY + (layerH - topDadoDepth) / 2;
-      for (const [bz0, bz1] of zBands) {
-        let cells: Array<[number, number, number, number]> = [[-L / 2, L / 2, bz0, bz1]];
-        for (const tr of transGrooves) {
-          if (tr.z0 < bz1 - 0.001 && tr.z1 > bz0 + 0.001) {
-            cells = subtractRect2D(cells, tr.x - 0.0095, tr.x + 0.0095, tr.z0, tr.z1);
-          }
+      let cells: Array<[number, number, number, number]> = [[-L / 2, L / 2, -D / 2, D / 2]];
+      for (const [cx0, cx1, cz0, cz1] of cutRects) {
+        cells = subtractRect2D(cells, cx0, cx1, cz0, cz1);
+      }
+      for (const gz of longGroovesZ) {
+        for (const [gx0, gx1] of layout.filterTrackX(gz, [[layout.tTrackLeftBound, layout.tTrackRightBound]])) {
+          cells = subtractRect2D(cells, gx0, gx1, gz - 0.0095, gz + 0.0095);
         }
-        for (const [cx0, cx1, cz0, cz1] of cutRects) {
-          cells = subtractRect2D(cells, cx0, cx1, cz0, cz1);
-        }
-        for (const [sx0, sx1, sz0, sz1] of cells) {
+      }
+      for (const tr of transGrooves) {
+        cells = subtractRect2D(cells, tr.x - 0.0095, tr.x + 0.0095, tr.z0, tr.z1);
+      }
+      for (const [sx0, sx1, sz0, sz1] of cells) {
           const s = new THREE.Shape();
           const rTL = Math.abs(sx0 - (-L / 2)) < 0.001 && Math.abs(sz0 - (-D / 2)) < 0.001 ? backCornerR : 0;
           const rTR = Math.abs(sx1 - L / 2) < 0.001 && Math.abs(sz0 - (-D / 2)) < 0.001 ? backCornerR : 0;
@@ -269,7 +261,6 @@ export function buildTopPanelSection(ctx: SceneBuildContext, layout: TopLayoutDa
           if (config.doubleTop && i === 1) ctx.registerExplode(cellMesh, 0, 0.09, 0);
           ctx.topGroup.add(cellMesh);
         }
-      }
     }
 
     if (hasRouterCutout && i === layers - 1) {

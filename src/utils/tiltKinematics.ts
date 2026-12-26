@@ -38,9 +38,9 @@ export function computeBenchTiltPose(params: BenchTiltParams): BenchTiltPose {
   const theta = -(1 - tiltProg) * (Math.PI / 2);
   // Recua o tampo para trás do batente na primeira parte do basculamento e só assenta os últimos 15 mm atrás do batente no final
   const pz = pzFolded + (pzLanded - pzFolded) * (tiltProg * tiltProg);
-  const settleT = Math.min(1, Math.max(0, tiltProg / 0.35));
-  const settleSmooth = settleT * settleT * (3 - 2 * settleT);
-  const pivotY = wallY + lipAbove * settleSmooth;
+  // Fechada (tiltProg = 0): apoia diretamente sobre o barrote (wallY); aberta (tiltProg = 1): apoia sobre o batente frontal (wallY + lipAbove)
+  const liftEase = 1 - (1 - tiltProg) * (1 - tiltProg);
+  const pivotY = wallY + lipAbove * liftEase;
 
   // Pivô exato em P_local = (y = 0, z = -D/2):
   // worldY = benchY - (-D/2) * sin(theta) = pivotY  =>  benchY = pivotY - (D/2) * sin(theta)

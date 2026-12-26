@@ -1,6 +1,6 @@
 import { WorkbenchConfig } from '../../types/workbench';
 import { computeMiterCutoutBoundsMm } from '../optimizer/miterBounds';
-import { DerivedEngineContext, PartHelpers } from './dimensions';
+import { DerivedEngineContext, getWallCenterGapHMm, getWallStripLayoutMm, PartHelpers } from './dimensions';
 
 export function appendLegsWallAndShelfParts(
   config: WorkbenchConfig,
@@ -184,48 +184,39 @@ export function appendLegsWallAndShelfParts(
   );
 
   const wallBackMode = config.wallBackMode ?? 'full';
+  const isPlywoodWall = (config.wallStripMaterialMode ?? 'lumber') === 'plywood';
   if (wallBackMode === 'strips') {
-    const bottomStripH = wallLedgerH + 120;
-    const topStripH = 220;
-    addSheetPart(
+    const { bottomStripH, topStripH } = getWallStripLayoutMm(config);
+    const addStripPart = isPlywoodWall ? addSheetPart : addLumberPart;
+    const stripThickMm = isPlywoodWall ? backPanelThicknessMm : 20;
+    const stripMatDesc = isPlywoodWall
+      ? `${config.topMaterial} (${backPanelThicknessMm} mm)`
+      : `Tábua de ${config.woodSpecies} (2 × 20 cm × 3 m, esp. 20 mm)`;
+    addStripPart(
       'wall_ledger_back_bottom',
       'Faixa Protetora de Parede (Inferior)',
       'Fixação na Parede',
       backPanelLengthMm,
       bottomStripH,
-      backPanelThicknessMm,
+      stripThickMm,
       1,
-      `Faixa de ${config.topMaterial} (${backPanelThicknessMm} mm) atrás do barrote inferior e da base do tampo fechado`
+      `${stripMatDesc} atrás do barrote inferior e da base do tampo fechado`
     );
-    addSheetPart(
+    addStripPart(
       'wall_ledger_back_top',
       'Faixa Protetora de Parede (Superior)',
       'Fixação na Parede',
       backPanelLengthMm,
       topStripH,
-      backPanelThicknessMm,
+      stripThickMm,
       1,
-      `Faixa de ${config.topMaterial} (${backPanelThicknessMm} mm) atrás da borda superior do tampo e dos trincos`
+      `${stripMatDesc} atrás da borda superior do tampo e dos trincos`
     );
 
     const orgMode = config.wallCenterOrganizer ?? 'none';
-    const gapHMm = Math.round(backPanelHeightMm - bottomStripH - topStripH - 20);
+    const gapHMm = getWallCenterGapHMm(config, dims);
     if (orgMode !== 'none' && gapHMm > 150) {
-      if (orgMode === 'pegboard') {
-        const pegTMm = Math.min(backPanelThicknessMm, 6);
-        addSheetPart(
-          'wall_pegboard',
-          'Pegboard Perfurado de Parede',
-          'Fixação na Parede',
-          backPanelLengthMm,
-          gapHMm,
-          pegTMm,
-          1,
-          `Placa perfurada (furos Ø 6 mm / passo 32 mm) fixada na parede entre a faixa inferior e superior`,
-          0,
-          'Pegboard Perfurado'
-        );
-      } else if (orgMode === 'french_cleat') {
+      if (orgMode === 'french_cleat') {
         const cleatH = 75;
         const cleatCount = Math.max(2, Math.floor((gapHMm - 40) / 160) + 1);
         addSheetPart(
@@ -277,28 +268,34 @@ export function appendLegsWallAndShelfParts(
     `Topo do barrote em ${wallLedgerHeightMm} mm do piso (descontados ${lipAboveLedgerMm} mm do batente frontal para alinhar o topo da fixação à base do tampo)`,
     wallLedgerCutoutMm3
   );
-  const lipROuterMm = Math.round(Math.min(14, backPanelThicknessMm - 2, Math.max(4, lipAboveLedgerMm * 0.65)));
-  const lipRInnerMm = Math.round(Math.min(4, backPanelThicknessMm * 0.35, Math.max(2, lipAboveLedgerMm * 0.25)));
-  addSheetPart(
+  const lipThickMm = isPlywoodWall ? backPanelThicknessMm : 20;
+  const lipROuterMm = Math.round(Math.min(12, lipThickMm * 0.6, Math.max(4, lipAboveLedgerMm * 0.65)));
+  const lipRInnerMm = Math.round(Math.min(4, lipThickMm * 0.25, Math.max(2, lipAboveLedgerMm * 0.25)));
+  const addLipPart = isPlywoodWall ? addSheetPart : addLumberPart;
+  addLipPart(
     'wall_ledger_lip',
     'Sarrafo Batente Frontal (Parede)',
     'Fixação na Parede',
     wallLedgerLength,
     wallLedgerH + lipAboveLedgerMm,
-    backPanelThicknessMm,
-    2,
-    `2 chapas de ${config.topMaterial} (${backPanelThicknessMm} mm cada = ${backPanelThicknessMm * 2} mm total) coladas/parafusadas na frente do barrote e sobressaindo ${lipAboveLedgerMm} mm acima • Topo assimétrico: R${lipROuterMm} mm na frente (giro suave do tampo) e R${lipRInnerMm} mm no lado interno (trava do canal)`
+    lipThickMm,
+    1,
+    `${
+      isPlywoodWall
+        ? `${config.topMaterial} (${lipThickMm} mm)`
+        : `Tábua de ${config.woodSpecies} (2 × ${Math.round((wallLedgerH + lipAboveLedgerMm) / 10)} cm × 3 m, esp. 20 mm)`
+    } com largura de ${wallLedgerH + lipAboveLedgerMm} mm para comportar a beirada de ${lipAboveLedgerMm} mm • Topo assimétrico: R${lipROuterMm} mm na frente (giro suave do tampo) e R${lipRInnerMm} mm interno (trava do canal)`
   );
   addLumberPart(
     'wall_latch_block',
     'Calço de Madeira dos Trincos Superiores',
     'Fixação na Parede',
-    110,
+    160,
     railH,
     railT,
     2,
-    `Retalho do mesmo sarrafo do barrote de parede (${railT}×${railH} mm, ${config.woodSpecies}), fixado na parede logo acima de ${wallLedgerHeightMm + config.tableDepthMm} mm para montar o trinco ferrolho 4"`,
-    4 * Math.PI * 2.5 * 2.5 * 25
+    `Retalho do mesmo sarrafo do barrote de parede (${railT}×${railH} mm, ${config.woodSpecies}), alongado para 160 mm com furo escareado superior (Ø24/12 mm) acima do ferrolho para prender junto com a faixa protetora na parede`,
+    4 * Math.PI * 2.5 * 2.5 * 25 + Math.PI * 6 * 6 * railT
   );
 
   if (config.includeLowerShelf) {

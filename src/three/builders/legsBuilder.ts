@@ -55,7 +55,7 @@ export function buildLegsSection(ctx: SceneBuildContext, p: LegsBuildParams): vo
   } = p;
 
   const legTex = woodTexV;
-  const hingeGap = 0.004;
+  const hingeGap = 0.001;
   const hingeAbsX = frameL / 2 - apronT - legW;
   const legZPos = legFrameD / 2 - legD / 2;
   leftLegPivot.position.set(-hingeAbsX, -hingeGap, frameOffsetZ);
@@ -65,15 +65,15 @@ export function buildLegsSection(ctx: SceneBuildContext, p: LegsBuildParams): vo
     const inwardDir = -xSign;
     for (const zSign of [-1, 1]) {
       const fixedLeaf = new THREE.Mesh(
-        new THREE.BoxGeometry(0.042, 0.004, Math.min(legD * 0.92, 0.075)),
+        new THREE.BoxGeometry(0.042, 0.0025, Math.min(legD * 0.92, 0.05)),
         metalDarkMat
       );
-      fixedLeaf.position.set(xSign * hingeAbsX + inwardDir * 0.021, -0.002, zSign * legZPos);
+      fixedLeaf.position.set(xSign * hingeAbsX + inwardDir * 0.021, -0.0012, zSign * legZPos);
       tagHardware(fixedLeaf, 'hw_hinges');
       apronGroup.add(fixedLeaf);
 
       const pin = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.005, 0.005, Math.min(legD * 0.95, 0.078), 12),
+        new THREE.CylinderGeometry(0.005, 0.005, Math.min(legD * 0.95, 0.052), 12),
         hingeSteelMat
       );
       pin.rotation.x = Math.PI / 2;
@@ -99,7 +99,7 @@ export function buildLegsSection(ctx: SceneBuildContext, p: LegsBuildParams): vo
     const railJoint = config.railJointType ?? 'meia_madeira';
     const topSarrafoT = railT;
     const topSarrafoH = railH;
-    let bottomSarrafoCenterY = -woodLegL + topSarrafoH / 2 + 0.005;
+    let bottomSarrafoCenterY = -woodLegL + topSarrafoH / 2;
     if (config.includeLowerShelf && config.includeBottomShelf) {
       const baseCasterOffsetMm = config.flipCasters ? 0 : dims.casterHeightMm;
       const bShelfTMm = config.bottomShelfThicknessMm ?? config.shelfThicknessMm;
@@ -123,12 +123,34 @@ export function buildLegsSection(ctx: SceneBuildContext, p: LegsBuildParams): vo
     const mortiseDepth = Math.min(0.024, innerLegD * 0.65);
     const coreLegD = Math.max(0.004, innerLegD - mortiseDepth);
 
-    const makeLegLayerGeo = (depthZ: number, holeR: number, includeMortise = false) => {
+    const makeLegLayerGeo = (
+      depthZ: number,
+      holeR: number,
+      includeMortise = false,
+      includeLatchHole = false
+    ) => {
       const s = new THREE.Shape();
-      s.moveTo(-legW / 2, -woodLegL);
-      s.lineTo(legW / 2, -woodLegL);
-      s.lineTo(legW / 2, 0);
-      s.lineTo(-legW / 2, 0);
+      const xIn = inwardDir * (legW / 2);
+      const xOut = -inwardDir * (legW / 2);
+      const mortD = 0.0025;
+      if (config.flipCasters) {
+        s.moveTo(xOut - inwardDir * 0, -woodLegL);
+        s.lineTo(xIn, -woodLegL);
+        s.lineTo(xIn, -0.05);
+        s.lineTo(xIn - inwardDir * mortD, -0.05);
+        s.lineTo(xIn - inwardDir * mortD, 0);
+        s.lineTo(xOut, 0);
+        s.lineTo(xOut, -woodLegL + 0.045);
+        s.lineTo(xOut + inwardDir * mortD, -woodLegL + 0.045);
+        s.lineTo(xOut + inwardDir * mortD, -woodLegL);
+      } else {
+        s.moveTo(-legW / 2, -woodLegL);
+        s.lineTo(legW / 2, -woodLegL);
+        s.lineTo(xIn, -0.05);
+        s.lineTo(xIn - inwardDir * mortD, -0.05);
+        s.lineTo(xIn - inwardDir * mortD, 0);
+        s.lineTo(xOut, 0);
+      }
       s.closePath();
       for (const dy of [-railH * 0.24, railH * 0.24]) {
         const hp = new THREE.Path();
@@ -168,20 +190,25 @@ export function buildLegsSection(ctx: SceneBuildContext, p: LegsBuildParams): vo
         mp.closePath();
         s.holes.push(mp);
       }
+      if (includeLatchHole) {
+        const lh = new THREE.Path();
+        lh.absarc(0, -woodLegL + 0.025, 0.0075, 0, Math.PI * 2, true);
+        s.holes.push(lh);
+      }
       return new THREE.ExtrudeGeometry(s, { depth: depthZ, bevelEnabled: false, curveSegments: 14 });
     };
 
     for (const zSign of [-1, 1]) {
       const legOuterLayer = new THREE.Mesh(
-        makeLegLayerGeo(outerPocketD, 0.0065, false),
+        makeLegLayerGeo(outerPocketD, 0.0065, false, zSign === 1),
         makeWoodMat(legTex)
       );
       const legCoreLayer = new THREE.Mesh(
-        makeLegLayerGeo(coreLegD, 0.0028, false),
+        makeLegLayerGeo(coreLegD, 0.0028, false, zSign === 1),
         makeWoodMat(legTex)
       );
       const legMortiseLayer = new THREE.Mesh(
-        makeLegLayerGeo(mortiseDepth, 0.0028, true),
+        makeLegLayerGeo(mortiseDepth, 0.0028, true, zSign === 1),
         makeWoodMat(legTex)
       );
       const innerFaceMortiseZStart =
@@ -205,10 +232,10 @@ export function buildLegsSection(ctx: SceneBuildContext, p: LegsBuildParams): vo
       pivotGroup.add(legMortiseLayer, legCoreLayer, legOuterLayer);
 
       const movingLeaf = new THREE.Mesh(
-        new THREE.BoxGeometry(0.004, 0.052, Math.min(legD * 0.92, 0.075)),
+        new THREE.BoxGeometry(0.0025, 0.05, Math.min(legD * 0.92, 0.05)),
         metalDarkMat
       );
-      movingLeaf.position.set(inwardDir * 0.002, -0.026, zSign * legZPos);
+      movingLeaf.position.set(inwardDir * 0.0005, -0.025, zSign * legZPos);
       tagHardware(movingLeaf, 'hw_hinges');
       legMovingHingeLeaves.push({
         mesh: movingLeaf,
@@ -236,55 +263,44 @@ export function buildLegsSection(ctx: SceneBuildContext, p: LegsBuildParams): vo
       const outwardDir = -inwardDir;
       const flipPivot = new THREE.Group();
       const flipBarLen = legFrameD;
-      const flipHingeGap = 0.004;
+      const flipHingeGap = 0.001;
       flipPivot.position.set(outwardDir * (legW + flipHingeGap / 2), -woodLegL + 0.002, 0);
       flipPivot.rotation.z = config.flipCastersDeployed ? inwardDir * Math.PI : 0;
 
-      const flipBar = new THREE.Mesh(
-        new THREE.BoxGeometry(legW, legD, flipBarLen),
-        makeWoodMat(legTex)
-      );
-      flipBar.position.set(outwardDir * (legW / 2 + flipHingeGap / 2), legD / 2, 0);
-      tagPart(
-        flipBar,
-        'caster_flip_bar',
-        `Barrote dos Rodízios Retráteis (${side === 'left' ? 'Esq.' : 'Dir.'})`,
-        modName,
-        `${Math.round(flipBarLen * 1000)} × ${dims.legD} × ${dims.legW} mm`,
-        config.woodSpecies
-      );
+      const barMortD = 0.0025;
+      const barShape = new THREE.Shape();
+      barShape.moveTo(barMortD, 0);
+      barShape.lineTo(legW, 0);
+      barShape.lineTo(legW, legD);
+      barShape.lineTo(0, legD);
+      barShape.lineTo(0, 0.045);
+      barShape.lineTo(barMortD, 0.045);
+      barShape.closePath();
+      const barGeo = new THREE.ExtrudeGeometry(barShape, { depth: flipBarLen, bevelEnabled: false });
+      barGeo.translate(0, 0, -flipBarLen / 2);
+      if (outwardDir < 0) barGeo.rotateY(Math.PI);
+      const flipBar = new THREE.Mesh(barGeo, makeWoodMat(legTex));
+      flipBar.position.set(outwardDir * (flipHingeGap / 2), 0, 0);
+      tagPart(flipBar, 'caster_flip_bar', `Barrote dos Rodízios Retráteis (${side === 'left' ? 'Esq.' : 'Dir.'})`, modName, `${Math.round(flipBarLen * 1000)} × ${dims.legD} × ${dims.legW} mm`, config.woodSpecies);
       flipPivot.add(flipBar);
 
-      const hingeW = Math.min(legD * 0.88, 0.06);
-      const hingeLeafMat = new THREE.MeshStandardMaterial({
-        color: 0x94a3b8,
-        metalness: 0.82,
-        roughness: 0.28
-      });
+      const hingeW = Math.min(legD * 0.88, 0.05);
+      const hingeLeafMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.82, roughness: 0.28 });
       for (const zSign of [-1, 1]) {
-        const legHingeLeaf = new THREE.Mesh(
-          new THREE.BoxGeometry(0.004, 0.044, hingeW),
-          hingeLeafMat
-        );
-        legHingeLeaf.position.set(outwardDir * (legW + 0.002), -woodLegL + 0.024, zSign * legZPos);
+        const legHingeLeaf = new THREE.Mesh(new THREE.BoxGeometry(0.0025, 0.044, hingeW), hingeLeafMat);
+        legHingeLeaf.position.set(outwardDir * (legW - 0.0008), -woodLegL + 0.024, zSign * legZPos);
         tagHardware(legHingeLeaf, 'hw_hinges');
         registerExplode(legHingeLeaf, outwardDir * 0.12, -0.06, 0);
         pivotGroup.add(legHingeLeaf);
 
-        const hingePin = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.005, 0.005, hingeW + 0.008, 12),
-          hingeSteelMat
-        );
+        const hingePin = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.0045, hingeW + 0.008, 12), hingeSteelMat);
         hingePin.rotation.x = Math.PI / 2;
-        hingePin.position.set(outwardDir * 0.002, 0, zSign * legZPos);
+        hingePin.position.set(outwardDir * 0.0005, 0, zSign * legZPos);
         tagHardware(hingePin, 'hw_hinges');
         flipPivot.add(hingePin);
 
-        const barHingeLeaf = new THREE.Mesh(
-          new THREE.BoxGeometry(0.004, 0.044, hingeW),
-          hingeLeafMat
-        );
-        barHingeLeaf.position.set(0, 0.024, zSign * legZPos);
+        const barHingeLeaf = new THREE.Mesh(new THREE.BoxGeometry(0.0025, 0.044, hingeW), hingeLeafMat);
+        barHingeLeaf.position.set(outwardDir * 0.0012, 0.024, zSign * legZPos);
         tagHardware(barHingeLeaf, 'hw_hinges');
         flipPivot.add(barHingeLeaf);
 

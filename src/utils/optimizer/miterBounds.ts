@@ -1,4 +1,5 @@
 import { DerivedDimensions, WorkbenchConfig } from '../../types/workbench';
+import { computeDogHoleGridMm, computeOverhangsMm } from '../engine/dimensions';
 
 export const MITER_CUT_WIDTH_MM = 620;
 export const MITER_CUT_DEPTH_MM = 640;
@@ -136,102 +137,10 @@ export function computeMiterCutoutBoundsMm(
 export function computeCenterRibXsMm(
   config: WorkbenchConfig,
   dims: DerivedDimensions
-): [number, number] {
-  const L = config.tableLengthMm;
-  const isBackOnlyOv = config.overhangMode === 'back_only';
-  const ov = config.overhangMm;
-  const sideOv = isBackOnlyOv ? 0 : ov;
-  const frontOv = isBackOnlyOv ? 0 : ov;
-  const apronT = dims.apronT;
-  const frameL = dims.frameL;
-  const innerFrameD = dims.innerFrameD;
-  const strT = dims.strT;
-
-  const hingeAbsXTop = frameL / 2 - apronT - dims.legW;
-  const sawMaxInnerHalfX = Math.max(690 / 2, hingeAbsXTop);
-  const hasSaw =
-    Boolean(config.includeTableSaw) &&
-    sawMaxInnerHalfX * 2 >= 690 &&
-    innerFrameD >= 690 - (frontOv + apronT);
-  const maxSawTravel = Math.max(0, sawMaxInnerHalfX * 2 - 690);
-  const sawTravel =
-    config.tableSawOffsetMm !== undefined
-      ? Math.max(0, Math.min(maxSawTravel, config.tableSawOffsetMm))
-      : maxSawTravel;
-  const sawCX = -sawMaxInnerHalfX + 690 / 2 + sawTravel;
-  const sawMinX = sawCX - 690 / 2;
-  const sawMaxX = sawCX + 690 / 2;
-
-  const mb = computeMiterCutoutBoundsMm(config, dims);
-
-  const isFnicelC8 = (config.routerKitId ?? 'plate_205x164') === 'fnicel_c8_240x200';
-  const routerRotDeg = config.routerRotationDeg ?? 0;
-  const routerIsRot90 = routerRotDeg === 90 || routerRotDeg === 270;
-  const baseRouterW = isFnicelC8 ? 240 : 205;
-  const baseRouterD = isFnicelC8 ? 200 : 164;
-  const routerPlateW = routerIsRot90 ? baseRouterD : baseRouterW;
-  const routerPlateD = routerIsRot90 ? baseRouterW : baseRouterD;
-  const routerMaxInnerHalfX = Math.max(690 / 2, hingeAbsXTop - 55);
-  const hasRouter =
-    Boolean(config.includeRouterTable) &&
-    routerMaxInnerHalfX * 2 >= routerPlateW &&
-    innerFrameD >= routerPlateD + 20;
-  const maxRouterX = Math.max(0, routerMaxInnerHalfX * 2 - routerPlateW);
-  const routerTravelX =
-    config.routerOffsetXMm !== undefined
-      ? Math.max(0, Math.min(maxRouterX, config.routerOffsetXMm))
-      : maxRouterX * 0.15;
-  const routerCX = -routerMaxInnerHalfX + routerPlateW / 2 + routerTravelX;
-  const rMinX = routerCX - routerPlateW / 2;
-  const rMaxX = routerCX + routerPlateW / 2;
-
-  const spacing = 100;
-  const rDog = (config.dogHoleDiameterMm ?? 20) / 2;
-  const dogMargin = config.dogHoleMarginMm ?? 55;
-  const usableHalfX = Math.max(0, frameL / 2 - apronT - rDog - dogMargin);
-  const countX = Math.max(2, Math.floor((usableHalfX - spacing / 2) / spacing) * 2 + 2);
-  const startX = -((countX - 1) * spacing) / 2;
-
-  const snapLeftMid = (limitX: number) => {
-    if (countX < 2) return limitX;
-    const k = Math.floor((limitX - startX) / spacing - 0.5);
-    return startX + (k + 0.5) * spacing;
-  };
-  const snapRightMid = (limitX: number) => {
-    if (countX < 2) return limitX;
-    const k = Math.ceil((limitX - startX) / spacing - 0.5);
-    return startX + (k + 0.5) * spacing;
-  };
-
-  const isRibXValid = (rx: number) => {
-    const half = strT / 2 + 8;
-    if (rx - half < -frameL / 2 + apronT + 40 || rx + half > frameL / 2 - apronT - 40) return false;
-    if (hasSaw && rx + half > sawMinX && rx - half < sawMaxX) return false;
-    if (mb.hasMiter && rx + half > mb.mCutMinX && rx - half < mb.mCutMaxX) return false;
-    if (hasRouter && rx + half > rMinX && rx - half < rMaxX) return false;
-    return true;
-  };
-
-  const mids: number[] = [];
-  for (let k = 0; k < countX - 1; k++) {
-    mids.push(startX + (k + 0.5) * spacing);
-  }
-  const pickNearestValid = (targetX: number, fallback: number) => {
-    const valid = mids.filter(isRibXValid);
-    if (valid.length === 0) return fallback;
-    return valid.reduce((best, cur) => (Math.abs(cur - targetX) < Math.abs(best - targetX) ? cur : best));
-  };
-
-  const defaultLeft = -dims.innerFrameL / 6;
-  const defaultRight = dims.innerFrameL / 6;
-
-  if (hasRouter) {
-    const rLeft = Math.max(-L / 2 + sideOv + apronT + 50, snapLeftMid(rMinX - 45) - spacing);
-    const rRight = Math.min(L / 2 - sideOv - apronT - 50, snapRightMid(rMaxX + 45) + spacing);
-    const leftX = isRibXValid(rLeft) ? rLeft : pickNearestValid(rLeft, defaultLeft);
-    const rightX = isRibXValid(rRight) ? rRight : pickNearestValid(rRight, defaultRight);
-    return leftX <= rightX ? [leftX, rightX] : [rightX, leftX];
-  }
-
-  return [pickNearestValid(defaultLeft, defaultLeft), pickNearestValid(defaultRight, defaultRight)];
+): number[] {
+  if (!config.includeDogHoles) return [0];
+  const ovData = computeOverhangsMm(config, dims.wallLedgerH);
+  const { startXMm, spacing } = computeDogHoleGridMm(config, dims, ovData.frameOffsetZMm);
+  const k = Math.round((0 - startXMm) / spacing - 0.5);
+  return [Math.round(startXMm + (k + 0.5) * spacing)];
 }

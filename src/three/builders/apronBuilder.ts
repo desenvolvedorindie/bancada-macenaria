@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { computeCenterRibXsMm } from '../../utils/routerOptimizer';
+import { computeWallLatchOffsetMm, getDogHoleSpacingMm } from '../../utils/engine/dimensions';
 import { computeFrontApronDogHoleXsMm } from '../../utils/pieceMachining2D';
 import type { SceneBuildContext } from './sceneBuildTypes';
 import type { TopLayoutData } from './topLayoutComputed';
@@ -45,11 +46,7 @@ export function buildApronSection(ctx: SceneBuildContext, layout: TopLayoutData)
   const miterHitsLeftApron = hasMiterCutout && mCutMinX <= -frameL / 2 + apronT + 0.01;
   const miterHitsRightApron = hasMiterCutout && mCutMaxX >= frameL / 2 - apronT - 0.01;
 
-  const minWallLatchMm = Math.ceil((dims.railH / 2 + 25) / 5) * 5;
-  const maxWallLatchSpanMm = Math.min(dims.backPanelLengthMm, config.tableLengthMm);
-  const maxWallLatchMm = Math.max(minWallLatchMm, Math.floor((maxWallLatchSpanMm / 2 - dims.railH / 2 - 15) / 5) * 5);
-  const rawWallLatchMm = config.wallLatchOffsetMm ?? Math.round(config.tableLengthMm * 0.36);
-  const wallLatchOffsetM = Math.max(minWallLatchMm, Math.min(maxWallLatchMm, rawWallLatchMm)) / 1000;
+  const wallLatchOffsetM = computeWallLatchOffsetMm(config, dims) / 1000;
   const latchHoleLocalY = Math.max(-apronH + 0.012, Math.min(-0.012, -(railT + 0.0075 - dims.effectiveTopT / 1000)));
   const latchHoleR = 0.0075;
   const pocketVertV = -0.036 / 2 - 0.0006;
@@ -76,9 +73,13 @@ export function buildApronSection(ctx: SceneBuildContext, layout: TopLayoutData)
     [1, 'Frontal'],
     [-1, 'Traseira']
   ] as const) {
+    const longHalfU = sign === 1 ? frameL / 2 : innerFrameL / 2;
+    const longLenMm = sign === 1 ? dims.frameL : dims.innerFrameL;
     const cuts: PocketCutSpec[] = [];
     for (const endSign of [-1, 1]) {
-      const endX = endSign * (innerFrameL / 2 - 0.036 / 2 - 0.0008);
+      const endX = sign === 1
+        ? endSign * (innerFrameL / 2 + apronT / 2)
+        : endSign * (innerFrameL / 2 - 0.036 / 2 - 0.0008);
       cuts.push({ u: endX, v: -apronH * 0.28, orientation: 'horizontal', horizDir: endSign });
       cuts.push({ u: endX, v: -apronH * 0.72, orientation: 'horizontal', horizDir: endSign });
     }
@@ -110,15 +111,15 @@ export function buildApronSection(ctx: SceneBuildContext, layout: TopLayoutData)
     const notchesApron: Array<{ minX: number; maxX: number; depth: number }> = [];
     if (sign === 1 && hasSawCutout && sawNotchDepthM > 0.001) {
       notchesApron.push({
-        minX: Math.max(-innerFrameL / 2, cutMinX),
-        maxX: Math.min(innerFrameL / 2, cutMaxX),
+        minX: Math.max(-longHalfU, cutMinX),
+        maxX: Math.min(longHalfU, cutMaxX),
         depth: sawNotchDepthM
       });
     }
     if (miterNotchDepthM > 0.001 && ((sign === 1 && miterHitsFrontApron) || (sign === -1 && miterHitsBackApron))) {
       notchesApron.push({
-        minX: Math.max(-innerFrameL / 2, mCutMinX),
-        maxX: Math.min(innerFrameL / 2, mCutMaxX),
+        minX: Math.max(-longHalfU, mCutMinX),
+        maxX: Math.min(longHalfU, mCutMaxX),
         depth: miterNotchDepthM
       });
     }
@@ -138,7 +139,7 @@ export function buildApronSection(ctx: SceneBuildContext, layout: TopLayoutData)
       const pedHM = Math.max(shelfT + 0.03, miterBaseYM - shelfTopYM);
       const sideHM = Math.max(0.02, pedHM - shelfT);
       const frontRailHM = Math.min(0.055, sideHM * 0.4);
-      const trackBotYM = config.includeFrontApronTTrack ? -apronH * (2 / 3) - 0.0095 : miterBaseYM - shelfT;
+      const trackBotYM = config.includeFrontApronTTrack ? -apronH + 0.035 - 0.0095 : miterBaseYM - shelfT;
       const apronBoltYM = Math.max(
         -apronH + 0.012,
         Math.min(
@@ -163,16 +164,18 @@ export function buildApronSection(ctx: SceneBuildContext, layout: TopLayoutData)
       }
     }
 
-    const frontTrackY = -apronH * (2 / 3);
+    const frontTrackY = -apronH + 0.0455;
     const frontDogY = config.includeFrontApronTTrack
-      ? Math.min(-dogHoleR - 0.012, Math.max(frontTrackY + 0.0095 + dogHoleR + 0.01, -apronH / 3))
-      : -apronH / 3;
+      ? Math.max(frontTrackY + 0.0095 + dogHoleR + 0.01, Math.min(-0.064, -apronH / 3))
+      : Math.min(-0.064, -apronH / 3);
     if (sign === 1 && config.includeFrontApronDogHoles) {
       const xsMm = computeFrontApronDogHoleXsMm({
-        innerFrameL: dims.innerFrameL,
+        innerFrameL: dims.frameL,
         strT: dims.strT,
         strH: dims.strH,
         dogR: dogHoleR * 1000,
+        spacing: getDogHoleSpacingMm(config),
+        edgeGuideMm: config.dogHoleEdgeGuideMm ?? 96,
         frontDogYFromTop: -frontDogY * 1000,
         latchOff: wallLatchOffsetM * 1000,
         latchHoleYFromTop: -latchHoleLocalY * 1000,
@@ -186,15 +189,15 @@ export function buildApronSection(ctx: SceneBuildContext, layout: TopLayoutData)
     }
 
     buildApronPanelWithCuts(ctx, {
-      u0: -innerFrameL / 2,
-      u1: innerFrameL / 2,
+      u0: -longHalfU,
+      u1: longHalfU,
       sh: apronH,
       axis: 'z',
       panelCenterPos: sign * longZ,
       inwardSign: -sign,
-      partKey: 'apron_long',
+      partKey: sign === 1 ? 'apron_long' : 'apron_back',
       label: `Longarina do Quadro (${sideName})`,
-      dimLabel: `${dims.innerFrameL} × ${dims.apronH} × ${dims.apronT} mm`,
+      dimLabel: `${longLenMm} × ${dims.apronH} × ${dims.apronT} mm`,
       pocketCuts: cuts,
       throughHoles,
       notches: notchesApron,
@@ -231,7 +234,7 @@ export function buildApronSection(ctx: SceneBuildContext, layout: TopLayoutData)
           ctx.apronGroup.add(rail);
 
           const slot = new THREE.Mesh(new THREE.BoxGeometry(visualSegLen + 0.0005, 0.008, 0.004), slotMat.clone());
-          slot.position.set(segCx, frontTrackY, frameD / 2 - 0.0015);
+          slot.position.set(segCx, frontTrackY, frameD / 2 - 0.0012);
           ctx.registerExplode(slot, 0, 0, 0.14);
           ctx.apronGroup.add(slot);
         }
@@ -240,9 +243,9 @@ export function buildApronSection(ctx: SceneBuildContext, layout: TopLayoutData)
       const rightSideHasVise = Boolean(config.includeVise) && visePos === 'side_right';
       const leftHitMiter = miterNotchDepthM > 0.001 && miterHitsLeftApron;
       const rightHitMiter = miterNotchDepthM > 0.001 && miterHitsRightApron;
-      const cornerClearance = 0.025;
-      let txCur = -frameL / 2 + (!leftHitMiter ? cornerClearance : 0);
-      const txMax = frameL / 2 - (!rightSideHasVise && !rightHitMiter ? cornerClearance : 0);
+      const entryGap = 0.0095;
+      let txCur = -frameL / 2 + (!leftHitMiter ? entryGap : 0);
+      const txMax = frameL / 2 - (!rightSideHasVise && !rightHitMiter ? entryGap : 0);
       for (const n of notchesApron) {
         if (-n.depth < frontTrackY + 0.0095 - 0.001) {
           if (n.minX > txCur + 0.04) addFrontApronTTrackSeg(txCur, Math.min(txMax, n.minX));
@@ -258,19 +261,27 @@ export function buildApronSection(ctx: SceneBuildContext, layout: TopLayoutData)
     [-1, 'Esquerda'],
     [1, 'Direita']
   ] as const) {
-    const halfSpan = innerFrameD / 2 - 0.055;
-    const sideCuts: PocketCutSpec[] = [-halfSpan, -halfSpan + 0.05, -0.025, 0.025, halfSpan - 0.05, halfSpan].map(
-      (pz) => ({ u: pz, v: pocketVertV, orientation: 'vertical' as const })
-    );
+    const sideU0 = -frameD / 2 + apronT;
+    const sideU1 = frameD / 2;
+    const sideCenterU = (sideU0 + sideU1) / 2;
+    const halfSpan = (sideU1 - sideU0) / 2 - 0.055;
+    const sideCuts: PocketCutSpec[] = [
+      sideCenterU - halfSpan,
+      sideCenterU - halfSpan + 0.05,
+      sideCenterU - 0.025,
+      sideCenterU + 0.025,
+      sideCenterU + halfSpan - 0.05,
+      sideCenterU + halfSpan
+    ].map((pz) => ({ u: pz, v: pocketVertV, orientation: 'vertical' as const }));
     const hitSideMiter =
       miterNotchDepthM > 0.001 && ((sign === -1 && miterHitsLeftApron) || (sign === 1 && miterHitsRightApron));
 
     const sideThroughHoles: Array<{ u: number; v: number; r: number }> = [];
     const sideHasVise = Boolean(config.includeVise) && visePos === 'side_right' && sign === 1;
-    const sideTrackY = -apronH * (2 / 3);
+    const sideTrackY = -apronH + 0.0455;
     const sideDogY = config.includeFrontApronTTrack
-      ? Math.min(-dogHoleR - 0.012, Math.max(sideTrackY + 0.0095 + dogHoleR + 0.01, -apronH / 3))
-      : -apronH / 3;
+      ? Math.max(sideTrackY + 0.0095 + dogHoleR + 0.01, Math.min(-0.064, -apronH / 3))
+      : Math.min(-0.064, -apronH / 3);
 
     if (sideHasVise) {
       for (const dz of [-0.085, 0, 0.085]) sideThroughHoles.push({ u: dz, v: viseMechY, r: 0.008 });
@@ -280,6 +291,8 @@ export function buildApronSection(ctx: SceneBuildContext, layout: TopLayoutData)
         innerFrameL: dims.innerFrameD,
         strT: 0,
         dogR: dogHoleR * 1000,
+        spacing: getDogHoleSpacingMm(config),
+        edgeGuideMm: config.dogHoleEdgeGuideMm ?? 96,
         frontDogYFromTop: -sideDogY * 1000,
         latchOff: 99999,
         latchHoleYFromTop: -latchHoleLocalY * 1000,
@@ -297,7 +310,7 @@ export function buildApronSection(ctx: SceneBuildContext, layout: TopLayoutData)
       const pedHM = Math.max(shelfT + 0.03, miterBaseYM - shelfTopYM);
       const sideHM = Math.max(0.02, pedHM - shelfT);
       const frontRailHM = Math.min(0.055, sideHM * 0.4);
-      const trackBotYM = config.includeFrontApronTTrack ? -apronH * (2 / 3) - 0.0095 : miterBaseYM - shelfT;
+      const trackBotYM = config.includeFrontApronTTrack ? -apronH + 0.035 - 0.0095 : miterBaseYM - shelfT;
       const apronBoltYM = Math.max(
         -apronH + 0.012,
         Math.min(
@@ -323,23 +336,22 @@ export function buildApronSection(ctx: SceneBuildContext, layout: TopLayoutData)
     }
 
     const sideNotchesList = hitSideMiter
-      ? [{ minX: Math.max(-frameD / 2, -(mCutMaxZ - frameOffsetZ)), maxX: Math.min(frameD / 2, -(mCutMinZ - frameOffsetZ)), depth: miterNotchDepthM }]
+      ? [{ minX: Math.max(sideU0, -(mCutMaxZ - frameOffsetZ)), maxX: Math.min(sideU1, -(mCutMinZ - frameOffsetZ)), depth: miterNotchDepthM }]
       : [];
     buildApronPanelWithCuts(ctx, {
-      u0: -frameD / 2,
-      u1: frameD / 2,
+      u0: sideU0,
+      u1: sideU1,
       sh: apronH,
       axis: 'x',
       panelCenterPos: sign * sideX,
       inwardSign: -sign,
       partKey: 'apron_side',
       label: `Cabeceira Lateral (${sideName})`,
-      dimLabel: `${dims.frameD} × ${dims.apronH} × ${dims.apronT} mm`,
+      dimLabel: `${dims.frameD - dims.apronT} × ${dims.apronH} × ${dims.apronT} mm`,
       pocketCuts: sideCuts,
       throughHoles: sideThroughHoles,
       notches: sideNotchesList,
-      dadoTrackY: !sideHasVise && !hitSideMiter && config.includeFrontApronTTrack ? sideTrackY : undefined,
-      frontEndDadoY: config.includeFrontApronTTrack ? sideTrackY : undefined
+      dadoTrackY: !sideHasVise && !hitSideMiter && config.includeFrontApronTTrack ? sideTrackY : undefined
     });
 
     if (!sideHasVise && !hitSideMiter && config.includeFrontApronTTrack) {
@@ -372,14 +384,14 @@ export function buildApronSection(ctx: SceneBuildContext, layout: TopLayoutData)
           ctx.apronGroup.add(rail);
 
           const slot = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.008, visualSegLen + 0.0005), slotMat.clone());
-          slot.position.set(sign * (frameL / 2 - 0.0015), sideTrackY, segCz);
+          slot.position.set(sign * (frameL / 2 - 0.0012), sideTrackY, segCz);
           ctx.registerExplode(slot, sign * 0.14, 0, 0);
           ctx.apronGroup.add(slot);
         }
       };
 
-      const tzMin = -frameD / 2;
-      const tzMax = frameD / 2 - 0.025;
+      const tzMin = sideU0;
+      const tzMax = sideU1;
       if (hitSideMiter && -miterNotchDepthM < sideTrackY + 0.011) {
         const nZ0 = Math.max(tzMin, mCutMinZ - frameOffsetZ);
         const nZ1 = Math.min(tzMax, mCutMaxZ - frameOffsetZ);

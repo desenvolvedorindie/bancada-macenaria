@@ -1,4 +1,5 @@
 import { DerivedDimensions, WorkbenchConfig } from '../../types/workbench';
+import { computeMiterCleatLocalZ } from '../engine/dimensions';
 import { computeMiterCutoutBoundsMm } from '../optimizer/miterBounds';
 import { MachiningShape2D } from './types';
 
@@ -168,11 +169,18 @@ export function appendShelfAndStandMachining2D(
             : miterRotDeg === 180
               ? standCZ - (frameOffsetZ - origW / 2)
               : frameOffsetZ + origW / 2 - standCZ;
-      const bottomCleatFrontZ = Math.max(
-        -boxD / 2 + pedT + bottomCleatD,
-        Math.min(boxD / 2, maxLocalZOnShelf - 8)
-      );
-      const bottomCleatZ = bottomCleatFrontZ - bottomCleatD / 2;
+      const { bottomCleatZ: bottomCleatZM } = computeMiterCleatLocalZ({
+        miterRotDeg,
+        boxD: boxD / 1000,
+        pedT: pedT / 1000,
+        bottomCleatD: bottomCleatD / 1000,
+        maxLocalZOnShelf: maxLocalZOnShelf / 1000,
+        standCZ: standCZ / 1000,
+        frameOffsetZ: frameOffsetZ / 1000,
+        strCount: config.stretcherCount ?? 1,
+        strPairZ: Math.min(dims.legCrossRailLength / 2 - dims.strT - 40, dims.legCrossRailLength * 0.28) / 1000
+      });
+      const bottomCleatZ = bottomCleatZM * 1000;
       const cosR = Math.cos(miterRotRad);
       const sinR = Math.sin(miterRotRad);
       if (backW > 80) {

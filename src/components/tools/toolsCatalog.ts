@@ -97,6 +97,14 @@ export function buildToolsCatalog(cfg: WorkbenchConfig, dims: DerivedDimensions)
       required: true
     },
     {
+      id: 'tool_corner_clamp_90',
+      name: 'Gabarito / Grampo de Ângulo 90° (Alça Única)',
+      category: 'Brocas & Gabaritos',
+      spec: 'Liga de alumínio com mandíbula de balanço ajustável (~R$ 48,90/un • 2–4 un recomendadas)',
+      usedIn: 'Alinhamento e travamento a 90° nas junções do quadro estrutural, caixa de apoio e pernas',
+      required: false
+    },
+    {
       id: 'tool_pocket_step_bit',
       name: 'Broca Escalonada p/ Pocket Hole (c/ Limitador)',
       category: 'Brocas & Gabaritos',
@@ -137,6 +145,14 @@ export function buildToolsCatalog(cfg: WorkbenchConfig, dims: DerivedDimensions)
             spec: 'Gabarito de furo perpendicular para furadeira manual',
             usedIn: 'Garantir furos de Dog Holes exatamente a 90° no tampo',
             required: true
+          },
+          {
+            id: 'tool_mft_dog_jig',
+            name: 'Gabarito de Furação MFT p/ Dog Holes 3/4" (19–20 mm)',
+            category: 'Brocas & Gabaritos' as const,
+            spec: 'Alumínio CNC com régua guia ajustável e posicionamento 45°/90° (~R$ 229,91)',
+            usedIn: 'Alinhar a malha 100 × 100 mm de Dog Holes no tampo e no avental com precisão',
+            required: false
           }
         ]
       : []),

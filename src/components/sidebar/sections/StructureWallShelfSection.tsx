@@ -1,5 +1,5 @@
 import React from 'react';
-import { Anchor, Hammer, Package } from 'lucide-react';
+import { Hammer, Package } from 'lucide-react';
 import {
   CASTER_CATALOG,
   LEG_SECTIONS,
@@ -14,6 +14,7 @@ import {
   WoodSpecies
 } from '../../../types/workbench';
 import { SliderField } from './SliderField';
+import { WallMountCard } from './WallMountCard';
 
 interface StructureWallShelfSectionProps {
   cfg: WorkbenchConfig;
@@ -153,96 +154,7 @@ export const StructureWallShelfSection: React.FC<StructureWallShelfSectionProps>
       </label>
     </div>
 
-    <div className="card">
-      <div className="card-title">
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-          <Anchor size={13} /> Fixação na Parede
-        </span>
-      </div>
-
-      <div className="field-row">
-        <label className="field-label">Painel de Parede (Fundo)</label>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-          {(
-            [
-              ['full', 'Completo'],
-              ['strips', 'Faixas (Topo + Base)']
-            ] as const
-          ).map(([mode, label]) => (
-            <button
-              key={mode}
-              className={`btn ${(cfg.wallBackMode ?? 'full') === mode ? 'active' : ''}`}
-              onClick={() => updateConfig({ wallBackMode: mode })}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {(cfg.wallBackMode ?? 'full') === 'strips' && (
-        <div className="field-row">
-          <label className="field-label">Entre Faixas (Organizador na Parede)</label>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-            {(
-              [
-                ['none', 'Nenhum'],
-                ['pegboard', 'Pegboard Perfurado'],
-                ['french_cleat', 'Placas French Cleat'],
-                ['solid', 'Placa Lisa']
-              ] as const
-            ).map(([org, label]) => (
-              <button
-                key={org}
-                className={`btn ${(cfg.wallCenterOrganizer ?? 'none') === org ? 'active' : ''}`}
-                onClick={() => updateConfig({ wallCenterOrganizer: org })}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      <div className="field-row">
-        <label className="field-label">Espessura do Painel de Parede + Batente (mm)</label>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 4 }}>
-          {[6, 10, 15, 18, 25].map((th) => (
-            <button
-              key={th}
-              className={`btn ${(cfg.wallBackThicknessMm ?? 10) === th ? 'active' : ''}`}
-              onClick={() => updateConfig({ wallBackThicknessMm: th })}
-            >
-              {th}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {(() => {
-        const minWallLatchMm = Math.ceil((model.dims.railH / 2 + 25) / 5) * 5;
-        const maxSpanMm = Math.min(model.dims.backPanelLengthMm, cfg.tableLengthMm);
-        const maxWallLatchMm = Math.max(
-          minWallLatchMm,
-          Math.floor((maxSpanMm / 2 - model.dims.railH / 2 - 15) / 5) * 5
-        );
-        const defaultWallLatchMm = Math.round((cfg.tableLengthMm * 0.36) / 5) * 5;
-        const currentWallLatchMm = Math.max(
-          minWallLatchMm,
-          Math.min(maxWallLatchMm, cfg.wallLatchOffsetMm ?? defaultWallLatchMm)
-        );
-        return (
-          <SliderField
-            label="Posição dos Trincos na Parede (Centro → Bordas)"
-            value={currentWallLatchMm}
-            min={minWallLatchMm}
-            max={maxWallLatchMm}
-            step={5}
-            onChange={(v) => updateConfig({ wallLatchOffsetMm: v })}
-          />
-        );
-      })()}
-    </div>
+    <WallMountCard cfg={cfg} model={model} updateConfig={updateConfig} />
 
     <div className="card">
       <div className="card-title">

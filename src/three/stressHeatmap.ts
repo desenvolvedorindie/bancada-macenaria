@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BenchGeometryModel } from '../types/workbench';
 import { computeCenterRibXsMm, computeMiterCutoutBoundsMm } from '../utils/routerOptimizer';
+import { computeWallLatchOffsetMm } from '../utils/engine/dimensions';
 
 /**
  * Perfis estruturais de esforço/deformidade por peça:
@@ -109,15 +110,7 @@ export function createStressHeatmapMaterial(
   const stretcherCount = model.config.stretcherCount ?? 1;
 
   // Posição normalizada (0..0.5) dos 2 trincos superiores em relação ao painel traseiro
-  const minWallLatchMm = Math.ceil((model.dims.railH / 2 + 25) / 5) * 5;
-  const maxWallLatchSpanMm = Math.min(model.dims.backPanelLengthMm, model.config.tableLengthMm);
-  const maxWallLatchMm = Math.max(
-    minWallLatchMm,
-    Math.floor((maxWallLatchSpanMm / 2 - model.dims.railH / 2 - 15) / 5) * 5
-  );
-  const rawWallLatchMm =
-    model.config.wallLatchOffsetMm ?? Math.round(model.config.tableLengthMm * 0.36);
-  const wallLatchOffsetMm = Math.max(minWallLatchMm, Math.min(maxWallLatchMm, rawWallLatchMm));
+  const wallLatchOffsetMm = computeWallLatchOffsetMm(model.config, model.dims);
   const latchOffU = THREE.MathUtils.clamp(
     wallLatchOffsetMm / Math.max(1, model.dims.backPanelLengthMm),
     0.05,
@@ -145,7 +138,9 @@ export function createStressHeatmapMaterial(
     frameL / 2 - apronT / 2,
     frameOffsetZ + frameD / 2 - apronT / 2
   );
-  const [ribX0Mm, ribX1Mm] = computeCenterRibXsMm(config, dims);
+  const ribXsMm = computeCenterRibXsMm(config, dims);
+  const ribX0Mm = ribXsMm[0] ?? 0;
+  const ribX1Mm = ribXsMm[1] ?? ribX0Mm;
   const ribXs = new THREE.Vector2(
     Math.min(ribX0Mm, ribX1Mm) / 1000,
     Math.max(ribX0Mm, ribX1Mm) / 1000

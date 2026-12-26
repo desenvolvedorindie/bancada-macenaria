@@ -1,4 +1,5 @@
 import { DerivedDimensions, WorkbenchConfig } from '../../types/workbench';
+import { computeDogHoleGridMm } from '../engine/dimensions';
 import { computeMiterCutoutBoundsMm } from './miterBounds';
 
 export interface OptimalRouterResult {
@@ -63,16 +64,14 @@ export function computeOptimalRouterPosition(
   const mCutMinZ = miterB1.mCutMinZ;
   const mCutMaxZ = miterB1.mCutMaxZ;
 
-  const spacing = 100;
-  const rDog = (config.dogHoleDiameterMm ?? 20) / 2;
-  const dogMargin = config.dogHoleMarginMm ?? 55;
-  const usableHalfX = Math.max(0, frameL / 2 - apronT - rDog - dogMargin);
-  const usableHalfZ = Math.max(0, frameD / 2 - apronT - rDog - dogMargin);
-  const countX = Math.max(2, Math.floor((usableHalfX - spacing / 2) / spacing) * 2 + 2);
-  const countZ = Math.max(1, Math.floor((2 * usableHalfZ) / spacing) + 1);
-  const startX = -((countX - 1) * spacing) / 2;
-  const startZ = -((countZ - 1) * spacing) / 2 + frameOffsetZ;
-  const lastZ = startZ + (countZ - 1) * spacing;
+  const dogGrid = computeDogHoleGridMm(config, dims, frameOffsetZ);
+  const spacing = dogGrid.spacing;
+  const rDog = dogGrid.rDog;
+  const countX = dogGrid.countX;
+  const countZ = dogGrid.countZ;
+  const startX = dogGrid.startXMm;
+  const startZ = dogGrid.startZMm;
+  const lastZ = dogGrid.lastZMm;
 
   const tTrackLayout = config.tTrackLayout ?? 'double_long';
   const hasTTrack = Boolean(config.includeTTrack);

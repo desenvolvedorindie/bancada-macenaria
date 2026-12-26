@@ -1,0 +1,63 @@
+{
+  "fps": 30,
+  "segments": [
+    {
+      "id": "intro",
+      "phaseLabel": "ETAPA 0 • CONFERÊNCIA & COMPRAS",
+      "title": "Conferência & Compras",
+      "detail": "Validar medidas, chapas, madeira maciça e ferragens antes dos cortes",
+      "tools": [
+        "Trena",
+        "Plano de Corte",
+        "Lista de Compras"
+      ],
+      "audioFile": "audio/intro.mp3",
+      "durationSec": 11.136,
+      "startFrame": 0,
+      "durationFrames": 352
+    },
+    {
+      "id": "f0-1",
+      "phaseLabel": "PASSO 1 DE 3 • MEDIDAS",
+      "title": "Conferir dimensões finais e lista de corte",
+      "detail": "Tampo 2200 × 1100 mm • Altura 900 mm • Quadro 2150 × 1070 × 160 mm",
+      "tools": [
+        "Trena",
+        "Plano de Corte"
+      ],
+      "audioFile": "audio/f0-1.mp3",
+      "durationSec": 12.816,
+      "startFrame": 352,
+      "durationFrames": 402
+    },
+    {
+      "id": "f0-2",
+      "phaseLabel": "PASSO 2 DE 3 • CHAPAS",
+      "title": "Separar chapas de compensado e madeira",
+      "detail": "Tampo naval, longarinas do quadro, painel traseiro e prateleiras inferiores",
+      "tools": [
+        "Lista de Corte",
+        "Paquímetro / Trena"
+      ],
+      "audioFile": "audio/f0-2.mp3",
+      "durationSec": 11.112,
+      "startFrame": 754,
+      "durationFrames": 351
+    },
+    {
+      "id": "f0-3",
+      "phaseLabel": "PASSO 3 DE 3 • FERRAGENS",
+      "title": "Separar ferragens e insumos",
+      "detail": "4 rodízios • dobradiças • trincos ferrolho • fechos GH-4001 • parafusos, cola e seladora",
+      "tools": [
+        "Lista de Compras",
+        "Organizador"
+      ],
+      "audioFile": "audio/f0-3.mp3",
+      "durationSec": 12.84,
+      "startFrame": 1105,
+      "durationFrames": 403
+    }
+  ],
+  "totalFrames": 1508
+}

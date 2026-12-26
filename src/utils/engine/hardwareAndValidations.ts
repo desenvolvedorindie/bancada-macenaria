@@ -1,9 +1,5 @@
-import {
-  BenchPart,
-  BenchValidationIssue,
-  HardwareItemSpec,
-  WorkbenchConfig
-} from '../../types/workbench';
+import { BenchPart, BenchValidationIssue, HardwareItemSpec, WorkbenchConfig } from '../../types/workbench';
+import { computeMultiboardLayout, getWallCenterGapHMm } from './dimensions';
 import { DerivedEngineContext, round1, SheetLimitOptions } from './dimensions';
 
 export function buildHardwareList(config: WorkbenchConfig, ctx: DerivedEngineContext): HardwareItemSpec[] {
@@ -29,7 +25,7 @@ export function buildHardwareList(config: WorkbenchConfig, ctx: DerivedEngineCon
     },
     {
       id: 'hw_hinges',
-      name: 'Dobradiça Pesada de Aço 4" (montagem interna)',
+      name: 'Dobradiça Reforçada de Aço 5 cm (50 mm)',
       category: 'Dobradiças & Trincos',
       spec: config.flipCasters
         ? '4 sob o tampo (pernas) + 4 externas nos barrotes dos rodízios retráteis'
@@ -141,56 +137,51 @@ export function buildHardwareList(config: WorkbenchConfig, ctx: DerivedEngineCon
             unitWeightKg: 0.9,
             defaultUnitPriceBRL: 65
           },
-          ...((config.tTrackLayout ?? 'double_long') === 'l_shape'
+          ...(config.includeTTrack && (config.tTrackLayout ?? 'double_long') !== 'double_long'
             ? [
                 {
                   id: 'hw_ttrack_corner',
-                  name: 'Conectores de Quina T-Track 100 mm (Corte Duplo 45°)',
+                  name: 'Interseção T-Track 100 mm (Junção 90°)',
                   category: 'Acessórios' as any,
-                  spec: `Perfil 19 × 9,5 mm com ponta em V 45° para encaixe em quina encostado nos trilhos • Cor: ${
+                  spec: `Perfil 19 × 9,5 mm com cruzamento central e furos escareados p/ junção sem folga • Cor: ${
                     (config.tTrackColor ?? 'white') === 'blue'
                       ? 'Azul'
                       : (config.tTrackColor ?? 'white') === 'red'
                         ? 'Vermelho'
                         : 'Branco/Prata'
                   }`,
-                  qty: 4,
+                  qty:
+                    (config.tTrackLayout ?? 'double_long') === 'zoned'
+                      ? (config.includeRouterTable ? 4 : 0) + 2
+                      : 4,
                   unit: 'un',
-                  unitWeightKg: 0.05,
-                  defaultUnitPriceBRL: 35
+                  unitWeightKg: 0.04,
+                  defaultUnitPriceBRL: 13.9
                 }
               ]
             : [])
         ]
       : []),
-    ...(config.includeVise
-      ? [
-          {
-            id: 'hw_vise',
-            name: 'Morsa de Bancada de Trabalho Madeira 250 mm',
-            category: 'Acessórios' as any,
-            spec: 'Mordente frontal 250 mm • Mordente traseiro 350 mm (c/ abas de fixação) • Fuso 1/2" + 2 guias • Friso p/ tubos',
-            qty: 1,
-            unit: 'un',
-            unitWeightKg: 6.5,
-            defaultUnitPriceBRL: 420
-          }
-        ]
+    ...((config.wallBackMode ?? 'full') === 'strips' && (config.wallCenterOrganizer === 'multiboard' || config.wallCenterOrganizer === 'pegboard')
+      ? (() => {
+          const mb = computeMultiboardLayout(ctx.dims.backPanelLengthMm, getWallCenterGapHMm(config, ctx.dims));
+          return [{
+            id: 'hw_multiboard', name: `Placas Multiboard 3D - Filamento Vermelho (até ${mb.maxW} × ${mb.maxH} mm)`, category: 'Acessórios' as any,
+            spec: `Grade modular ${mb.colCells.length}×${mb.rowCells.length} (${mb.totalTiles} placas Filamento Vermelho PETG/PLA 6,4 mm • malha 25 mm • máx. 30×30 cm)`,
+            qty: mb.totalTiles, unit: 'un', unitWeightKg: 0.14, defaultUnitPriceBRL: 16
+          }];
+        })()
       : []),
-    ...(config.includeTableSaw
-      ? [
-          {
-            id: 'hw_table_saw',
-            name: 'Serra Circular de Bancada Bosch GTS 254 (sem pés)',
-            category: 'Equipamentos' as any,
-            spec: '1800W • Disco 254 mm • Mesa 555 × 555 mm • Alt. sem suporte 340 mm • Removida ao dobrar na parede',
-            qty: 1,
-            unit: 'un',
-            unitWeightKg: 19.6,
-            defaultUnitPriceBRL: 2290
-          }
-        ]
-      : []),
+    ...(config.includeVise ? [{
+      id: 'hw_vise', name: 'Morsa de Bancada de Trabalho Madeira 250 mm', category: 'Acessórios' as any,
+      spec: 'Mordente frontal 250 mm • Mordente traseiro 350 mm (c/ abas de fixação) • Fuso 1/2" + 2 guias • Friso p/ tubos',
+      qty: 1, unit: 'un', unitWeightKg: 6.5, defaultUnitPriceBRL: 420
+    }] : []),
+    ...(config.includeTableSaw ? [{
+      id: 'hw_table_saw', name: 'Serra Circular de Bancada Bosch GTS 254 (sem pés)', category: 'Equipamentos' as any,
+      spec: '1800W • Disco 254 mm • Mesa 555 × 555 mm • Alt. sem suporte 340 mm • Removida ao dobrar na parede',
+      qty: 1, unit: 'un', unitWeightKg: 19.6, defaultUnitPriceBRL: 2290
+    }] : []),
     ...(config.includeRouterTable
       ? [
           {

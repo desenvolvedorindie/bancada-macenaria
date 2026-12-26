@@ -71,14 +71,13 @@ export function computeDerivedEngineContext(
   const wallLedgerH = railH;
 
   const isBackOnlyOverhang = config.overhangMode === 'back_only';
-  const frameL = Math.max(
-    600,
-    isBackOnlyOverhang ? config.tableLengthMm : config.tableLengthMm - 2 * config.overhangMm
-  );
-  const frameD = Math.max(
-    400,
-    isBackOnlyOverhang ? config.tableDepthMm - config.overhangMm : config.tableDepthMm - 2 * config.overhangMm
-  );
+  const wallLipWidthMm = config.wallLipWidthMm ?? 100;
+  const backOverhangMm = Math.max(0, wallLipWidthMm - wallLedgerH);
+  const lipAboveLedgerMm = backOverhangMm;
+  const frontOverhangMm = isBackOnlyOverhang ? 0 : config.overhangMm;
+  const sideOverhangMm = isBackOnlyOverhang ? 0 : config.overhangMm;
+  const frameL = Math.max(600, config.tableLengthMm - 2 * sideOverhangMm);
+  const frameD = Math.max(400, config.tableDepthMm - backOverhangMm - frontOverhangMm);
   const innerFrameL = frameL - 2 * apronT;
   const innerFrameD = frameD - 2 * apronT;
   const bayClearL = (innerFrameL - strT) / 2;
@@ -108,13 +107,12 @@ export function computeDerivedEngineContext(
     : hingeClearanceMm + Math.max(legW, caster.plateSizeMm);
   const cavityDepthClearanceMm = round1(apronH - foldedCavityNeedMm);
 
-  const lipAboveLedgerMm = config.overhangMm;
   const flipWallExtraMm = config.flipCasters ? caster.totalHeightMm + legD - 2 : 0;
   const wallLedgerHeightMm = Math.max(
     400,
     config.workingHeightMm + flipWallExtraMm - effectiveTopT - lipAboveLedgerMm
   );
-  const stowedStretchersExtraMm = Math.max(0, strT - config.overhangMm);
+  const stowedStretchersExtraMm = Math.max(0, strT - backOverhangMm);
   const wallTopHeightMm = wallLedgerHeightMm + config.tableDepthMm + stowedStretchersExtraMm;
 
   const shelfDir = config.lowerShelfCleatDirection ?? 'transversal';
@@ -129,9 +127,9 @@ export function computeDerivedEngineContext(
   const maxTopLengthMm = Math.max(sheetLimit.sheetWidthMm, sheetLimit.sheetHeightMm);
   const maxTopDepthMm = Math.min(sheetLimit.sheetWidthMm, sheetLimit.sheetHeightMm);
 
-  const backPanelThicknessMm = config.wallBackThicknessMm ?? 10;
+  const backPanelThicknessMm = config.wallBackThicknessMm ?? config.topThicknessMm;
   const backPanelLengthMm = config.tableLengthMm;
-  const backPanelHeightMm = Math.min(wallLedgerH + config.tableDepthMm + 112, maxTopDepthMm);
+  const backPanelHeightMm = Math.min(wallLedgerH + config.tableDepthMm + 180, maxTopDepthMm);
   const wallLedgerLength = config.tableLengthMm;
 
   const dims: DerivedDimensions = {
@@ -186,6 +184,164 @@ export function computeDerivedEngineContext(
     woodMeta,
     sheetMeta
   };
+}
+
+export function computeOverhangsMm(config: WorkbenchConfig, wallLedgerH: number) {
+  const isBackOnly = config.overhangMode === 'back_only';
+  const backOv = Math.max(0, (config.wallLipWidthMm ?? 100) - wallLedgerH);
+  const frontOv = isBackOnly ? 0 : config.overhangMm;
+  const sideOv = isBackOnly ? 0 : config.overhangMm;
+  const frameOffsetZMm = (backOv - frontOv) / 2;
+  return { isBackOnly, backOv, frontOv, sideOv, frameOffsetZMm };
+}
+
+export function getDogHoleSpacingMm(config: WorkbenchConfig): 96 | 100 {
+  return config.dogHoleSpacingMm ?? 96;
+}
+
+export function computeDogHoleGridMm(
+  config: WorkbenchConfig,
+  dims: Pick<DerivedDimensions, 'frameL' | 'frameD' | 'apronT' | 'wallLedgerH'>,
+  frameOffsetZMm: number
+) {
+  const spacing = getDogHoleSpacingMm(config);
+  const rDog = (config.dogHoleDiameterMm ?? 20) / 2;
+  const L = config.tableLengthMm;
+  const D = config.tableDepthMm;
+
+  if (spacing === 96) {
+    const ovData = computeOverhangsMm(config, dims.wallLedgerH);
+    const minLeft = ovData.sideOv + dims.apronT + rDog + 8;
+    const minRight = ovData.sideOv + dims.apronT + rDog + 8;
+    const minFront = ovData.frontOv + dims.apronT + rDog + 8;
+    const minBack = ovData.backOv + dims.apronT + rDog + 8;
+    const requested = config.dogHoleEdgeGuideMm ?? 96;
+    const snap32 = (minV: number) => Math.max(requested, Math.min(256, Math.ceil(Math.max(64, minV) / 32) * 32));
+    const effRight = snap32(minRight);
+    const effFront = snap32(minFront);
+    const lastXMm = L / 2 - effRight;
+    const countX = Math.max(2, Math.floor((lastXMm - (-L / 2 + minLeft)) / 96) + 1);
+    const startXMm = lastXMm - (countX - 1) * 96;
+    const lastZMm = D / 2 - effFront;
+    const countZ = Math.max(1, Math.floor((lastZMm - (-D / 2 + minBack)) / 96) + 1);
+    const startZMm = lastZMm - (countZ - 1) * 96;
+    return {
+      spacing,
+      rDog,
+      countX,
+      countZ,
+      startXMm,
+      startZMm,
+      lastZMm,
+      distLeftCenterMm: Math.round(L / 2 + startXMm),
+      distRightCenterMm: Math.round(effRight),
+      distFrontCenterMm: Math.round(effFront),
+      distBackCenterMm: Math.round(D / 2 + startZMm)
+    };
+  }
+
+  const dogMargin = config.dogHoleMarginMm ?? 55;
+  const usableHalfX = Math.max(0, dims.frameL / 2 - dims.apronT - rDog - dogMargin);
+  const usableHalfZ = Math.max(0, dims.frameD / 2 - dims.apronT - rDog - dogMargin);
+  const countX = Math.max(2, Math.floor((usableHalfX - spacing / 2) / spacing) * 2 + 2);
+  const countZ = Math.max(1, Math.floor((2 * usableHalfZ) / spacing) + 1);
+  const startXMm = -((countX - 1) * spacing) / 2;
+  const startZMm = -((countZ - 1) * spacing) / 2 + frameOffsetZMm;
+  const lastZMm = startZMm + (countZ - 1) * spacing;
+  return {
+    spacing,
+    rDog,
+    countX,
+    countZ,
+    startXMm,
+    startZMm,
+    lastZMm,
+    distLeftCenterMm: Math.round(L / 2 + startXMm),
+    distRightCenterMm: Math.round(L / 2 + startXMm),
+    distFrontCenterMm: Math.round(D / 2 - lastZMm),
+    distBackCenterMm: Math.round(D / 2 + startZMm)
+  };
+}
+
+export function getWallStripLayoutMm(config: WorkbenchConfig): {
+  bottomStripH: number;
+  topStripH: number;
+  topExtraAboveMm: number;
+  wallTopOffsetMm: number;
+} {
+  const isPlywood = (config.wallStripMaterialMode ?? 'lumber') === 'plywood';
+  if (!isPlywood) {
+    return { bottomStripH: 200, topStripH: 200, topExtraAboveMm: 0, wallTopOffsetMm: 180 };
+  }
+  const h = Math.max(200, Math.min(450, Math.round(config.wallStripHeightMm ?? 260)));
+  const topExtraAboveMm = Math.round((h - 200) / 2);
+  return {
+    bottomStripH: h,
+    topStripH: h,
+    topExtraAboveMm,
+    wallTopOffsetMm: 180 + topExtraAboveMm
+  };
+}
+
+export function getWallCenterGapHMm(config: WorkbenchConfig, dims: { wallLedgerH: number }): number {
+  const { bottomStripH, topStripH, wallTopOffsetMm } = getWallStripLayoutMm(config);
+  return Math.max(0, Math.round(dims.wallLedgerH + config.tableDepthMm + wallTopOffsetMm - bottomStripH - topStripH - 20));
+}
+
+export function computeMiterCleatLocalZ(params: {
+  miterRotDeg: number;
+  boxD: number;
+  pedT: number;
+  bottomCleatD: number;
+  maxLocalZOnShelf: number;
+  standCZ: number;
+  frameOffsetZ: number;
+  strCount: number;
+  strPairZ: number;
+}): { bottomCleatZ: number; alignedStretcherZ: number | null } {
+  const { miterRotDeg, boxD, pedT, bottomCleatD, maxLocalZOnShelf, standCZ, frameOffsetZ, strCount, strPairZ } = params;
+  const minCleatZ = -boxD / 2 + pedT + bottomCleatD / 2;
+  const maxCleatZ = Math.min(boxD / 2 - bottomCleatD / 2, maxLocalZOnShelf - bottomCleatD / 2 - 0.008);
+  const defaultFrontZ = Math.max(-boxD / 2 + pedT + bottomCleatD, Math.min(boxD / 2, maxLocalZOnShelf - 0.008));
+  let bottomCleatZ = defaultFrontZ - bottomCleatD / 2;
+  let alignedStretcherZ: number | null = null;
+
+  if (miterRotDeg === 0 || miterRotDeg === 180) {
+    const strZs = strCount === 2 ? [frameOffsetZ - strPairZ, frameOffsetZ + strPairZ] : [frameOffsetZ];
+    const defaultWorldZ = miterRotDeg === 180 ? standCZ - bottomCleatZ : standCZ + bottomCleatZ;
+    let bestStrZ = strZs[0];
+    for (const sz of strZs) {
+      if (Math.abs(sz - defaultWorldZ) < Math.abs(bestStrZ - defaultWorldZ)) bestStrZ = sz;
+    }
+    const desiredLocalZ = miterRotDeg === 180 ? standCZ - bestStrZ : bestStrZ - standCZ;
+    const clampedZ = Math.max(minCleatZ, Math.min(maxCleatZ, desiredLocalZ));
+    if (Math.abs(clampedZ - desiredLocalZ) < 0.015) {
+      bottomCleatZ = clampedZ;
+      alignedStretcherZ = bestStrZ;
+    }
+  }
+  return { bottomCleatZ, alignedStretcherZ };
+}
+
+export function computeMultiboardLayout(backLenMm: number, gapHMm: number) {
+  const splitCells = (total: number) => {
+    const count = Math.max(1, Math.ceil(total / 12));
+    const base = Math.floor(total / count);
+    const rem = total % count;
+    return Array.from({ length: count }, (_, i) => base + (i < rem ? 1 : 0));
+  };
+  const cellsX = Math.max(1, Math.floor((backLenMm - 10) / 25));
+  const cellsY = Math.max(1, Math.floor((gapHMm - 10) / 25));
+  const colCells = splitCells(cellsX);
+  const rowCells = splitCells(cellsY);
+  const maxW = Math.max(...colCells) * 25;
+  const maxH = Math.max(...rowCells) * 25;
+  return { colCells, rowCells, totalTiles: colCells.length * rowCells.length, maxW, maxH };
+}
+
+export function computeWallLatchOffsetMm(_config: WorkbenchConfig, dims: DerivedDimensions): number {
+  const hingeAbsXMm = dims.frameL / 2 - dims.apronT - dims.legW;
+  return Math.max(dims.railH / 2 + 25, Math.round(hingeAbsXMm - dims.woodLegLength + 25));
 }
 
 export interface PartHelpers {

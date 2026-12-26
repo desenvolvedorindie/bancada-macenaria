@@ -31,7 +31,7 @@ export function appendMiterStandApronBolts2D(opts: {
   const pedH = Math.max(shelfT + 30, miterBaseY - shelfTopY);
   const sideH = Math.max(20, pedH - shelfT);
   const frontRailH = Math.min(55, sideH * 0.4);
-  const trackBotY2D = config.includeFrontApronTTrack ? origW * (2 / 3) + 9.5 : -(miterBaseY - shelfT);
+  const trackBotY2D = config.includeFrontApronTTrack ? origW - 35 + 9.5 : -(miterBaseY - shelfT);
   const apronBoltY2D = Math.min(
     origW - 12,
     Math.max(

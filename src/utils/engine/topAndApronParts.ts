@@ -1,5 +1,5 @@
 import { WorkbenchConfig } from '../../types/workbench';
-import { DerivedEngineContext, PartHelpers } from './dimensions';
+import { DerivedEngineContext, getDogHoleSpacingMm, PartHelpers } from './dimensions';
 
 export function appendTopAndApronParts(
   config: WorkbenchConfig,
@@ -33,7 +33,7 @@ export function appendTopAndApronParts(
     ? ' • Recorte passante de 620 × 640 mm para rebaixar Serra de Esquadria Bosch 254 mm rente ao tampo'
     : '';
   const dogHolesNote = config.includeDogHoles
-    ? ` • Grade de furos Dog Holes Ø ${config.dogHoleDiameterMm ?? 20} mm (malha 100 × 100 mm)`
+    ? ` • Grade de furos Dog Holes Ø ${config.dogHoleDiameterMm ?? 20} mm (malha ${getDogHoleSpacingMm(config)} × ${getDogHoleSpacingMm(config)} mm)`
     : '';
   const tTrackNote = config.includeTTrack
     ? ` • Canais fresados 19 × 9,5 mm para Trilhos T-Track (${
@@ -236,31 +236,41 @@ export function appendTopAndApronParts(
     ? ` • Dog Holes frontais Ø ${config.dogHoleDiameterMm ?? 20} mm`
     : '';
   const apronCutoutM2 =
-    ((config.includeFrontApronTTrack ? (innerFrameL / 1000) * 0.019 * Math.min(1, 9.5 / apronT) : 0) +
+    ((config.includeFrontApronTTrack ? (frameL / 1000) * 0.019 * Math.min(1, 9.5 / apronT) : 0) +
       (config.includeFrontApronDogHoles
-        ? Math.max(4, Math.floor((innerFrameL - 160) / 100)) * Math.PI * Math.pow(dogHoleRMm / 1000, 2)
+        ? Math.max(4, Math.floor((frameL - 160) / 100)) * Math.PI * Math.pow(dogHoleRMm / 1000, 2)
         : 0)) /
     2;
   addSheetPart(
     'apron_long',
-    'Longarina do Quadro (Frontal e Traseira)',
+    'Longarina do Quadro (Frontal)',
+    'Quadro Estrutural',
+    frameL,
+    apronH,
+    apronT,
+    1,
+    `Faixa de ${config.topMaterial} (${apronT} mm); fecha a frente por fora das cabeceiras laterais • c/ rasgos Pocket Hole p/ parafusar no tampo e nos cantos com cola PVA${sawApronNote}${apronFrontTTrackNote}${apronFrontDogNote}`,
+    apronCutoutM2 * 2
+  );
+  addSheetPart(
+    'apron_back',
+    'Longarina do Quadro (Traseira)',
     'Quadro Estrutural',
     innerFrameL,
     apronH,
     apronT,
-    2,
-    `Faixa de ${config.topMaterial} (${apronT} mm); encaixada por dentro das cabeceiras laterais • c/ rasgos Pocket Hole p/ parafusar no tampo e nos cantos com cola PVA${sawApronNote}${apronFrontTTrackNote}${apronFrontDogNote}`,
-    apronCutoutM2
+    1,
+    `Faixa de ${config.topMaterial} (${apronT} mm); encaixada por dentro das cabeceiras laterais • c/ rasgos Pocket Hole p/ parafusar no tampo e nos cantos com cola PVA`
   );
   addSheetPart(
     'apron_side',
     'Cabeceira Lateral do Quadro (Esq. e Dir.)',
     'Quadro Estrutural',
-    frameD,
+    frameD - apronT,
     apronH,
     apronT,
     2,
-    `Faixa de ${config.topMaterial} (${apronT} mm); fecha os cantos por fora das longarinas, c/ rasgos Pocket Hole p/ fixação oculta no tampo e serve de batente lateral externo para as pernas`
+    `Faixa de ${config.topMaterial} (${apronT} mm); fecha a traseira por fora da longarina traseira e encosta atrás da longarina frontal, c/ rasgos Pocket Hole e batente lateral para as pernas`
   );
   addLumberPart(
     'apron_center',
@@ -269,8 +279,8 @@ export function appendTopAndApronParts(
     innerFrameD,
     strH,
     strT,
-    2,
-    `2 barrotes ${strT}×${strH} mm (mesma bitola das travessas); dividem o vão interno em 3 baias sem obstruir o centro`,
+    1,
+    `1 barrote ${strT}×${strH} mm central (mesma bitola das travessas); divide o vão interno em 2 baias simétricas`,
     4 * Math.PI * 4.75 * 4.75 * 20
   );
 }

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { CuttingWorkspace } from './components/cutting/CuttingWorkspace';
 import { ExecutionWorkspace } from './components/execution/ExecutionWorkspace';
+import { ExecutionGuideWorkspace } from './components/execution/ExecutionGuideWorkspace';
 import { Header } from './components/layout/Header';
 import { StatusBar } from './components/layout/StatusBar';
 import { WorkspaceSwitcher } from './components/layout/WorkspaceSwitcher';
@@ -69,6 +70,7 @@ export const App: React.FC = () => {
         {viewMode === 'weights' && <WeightsWorkspace />}
         {viewMode === 'execution' && <ExecutionWorkspace />}
         {viewMode === 'tools' && <ToolsWorkspace />}
+        {viewMode === 'guide' && <ExecutionGuideWorkspace />}
       </div>
 
       <StatusBar />

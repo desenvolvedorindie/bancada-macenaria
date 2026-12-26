@@ -53,21 +53,34 @@ export function computeFrontApronDogHoleXsMm(params: {
   strT: number;
   strH?: number;
   dogR: number;
+  spacing?: number;
+  edgeGuideMm?: number;
   frontDogYFromTop: number;
   latchOff: number;
   latchHoleYFromTop: number;
   apronNotches: Array<{ minRelX: number; maxRelX: number; depth: number }>;
 }): number[] {
-  const { innerFrameL, strT, strH, dogR, frontDogYFromTop, latchOff, latchHoleYFromTop, apronNotches } =
+  const { innerFrameL, strT, strH, dogR, spacing = 96, edgeGuideMm = 96, frontDogYFromTop, latchOff, latchHoleYFromTop, apronNotches } =
     params;
-  const endMargin =
-    innerFrameL > 2000 && innerFrameL <= 2300
-      ? Math.max(65, (innerFrameL - 2000) / 2 + dogR)
-      : 65;
-  const usableHalf = Math.max(0, innerFrameL / 2 - endMargin);
-  const spacing = 100;
-  const count = Math.max(2, Math.floor((usableHalf - spacing / 2) / spacing) * 2 + 2);
-  const startX = -((count - 1) * spacing) / 2;
+  const minEdge = 55;
+  let count: number;
+  let startX: number;
+  let usableHalf: number;
+  if (spacing === 96) {
+    const effRight = Math.max(edgeGuideMm, Math.min(256, Math.ceil(Math.max(64, minEdge) / 32) * 32));
+    const lastX = innerFrameL / 2 - effRight;
+    count = Math.max(2, Math.floor((lastX - (-innerFrameL / 2 + minEdge)) / 96) + 1);
+    startX = lastX - (count - 1) * 96;
+    usableHalf = Math.max(0, innerFrameL / 2 - minEdge);
+  } else {
+    const endMargin =
+      innerFrameL > 2000 && innerFrameL <= 2300
+        ? Math.max(65, (innerFrameL - 2000) / 2 + dogR)
+        : 65;
+    usableHalf = Math.max(0, innerFrameL / 2 - endMargin);
+    count = Math.max(2, Math.floor((usableHalf - spacing / 2) / spacing) * 2 + 2);
+    startX = -((count - 1) * spacing) / 2;
+  }
   const centerBlocksDog = strT > 0 && (strH === undefined || strH > frontDogYFromTop - dogR - 6);
   const xs: number[] = [];
 
