@@ -30,7 +30,18 @@ export type PartModule =
 
 export type SheetStandardId = 'plywood_2440' | 'mdf_2750' | 'sheet_2200' | 'custom';
 
-export type BarLengthStandardId = 'bar_1000' | 'bar_1200' | 'bar_2000' | 'bar_2500' | 'bar_3000' | 'bar_4000' | 'custom';
+export type BarLengthStandardId =
+  | 'bar_300'
+  | 'bar_400'
+  | 'bar_500'
+  | 'bar_800'
+  | 'bar_1000'
+  | 'bar_1200'
+  | 'bar_2000'
+  | 'bar_2500'
+  | 'bar_3000'
+  | 'bar_4000'
+  | 'custom';
 
 export type PurchaseCategory =
   | 'Chapas'
@@ -88,6 +99,7 @@ export interface WorkbenchConfig {
   includeFrontApronTTrack?: boolean;
   tTrackLayout?: 'double_long' | 'l_shape' | 'zoned';
   tTrackColor?: 'white' | 'blue' | 'red';
+  tTrackBarLengthMm?: number;
   includeVise?: boolean;
   visePosition?: 'front_left' | 'front_right' | 'side_right';
 
@@ -124,6 +136,7 @@ export interface WorkbenchConfig {
   apronHeightMm?: number;
   autoApronHeight?: boolean;
   includeTableSaw?: boolean;
+  closeTableSawCutout?: boolean;
   tableSawSide?: 'left' | 'right';
   tableSawOffsetMm?: number;
   tableSawExtensionMm?: number;
@@ -133,6 +146,7 @@ export interface WorkbenchConfig {
   routerOffsetXMm?: number;
   routerOffsetZMm?: number;
   includeMiterSaw?: boolean;
+  closeMiterCutout?: boolean;
   miterSawOffsetXMm?: number;
   miterSawOffsetZMm?: number;
   miterSawRotationDeg?: 0 | 90 | 180 | 270;

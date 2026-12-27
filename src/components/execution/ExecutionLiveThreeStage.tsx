@@ -1,12 +1,14 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { BenchGeometryModel } from '../../types/workbench';
+import type { ProjectCuttingSummary } from '../../utils/cuttingGroups';
 import { createGuideSceneContext, GuideSceneContext } from './guideScenes/guideSceneTypes';
 import { buildGuidePhase0to3 } from './guideScenes/guidePhases0to3';
 import { buildGuidePhase4to8 } from './guideScenes/guidePhases4to8';
 
 interface ExecutionLiveThreeStageProps {
   model: BenchGeometryModel;
+  cutting?: ProjectCuttingSummary;
   activeStepId: string;
   isPlaying: boolean;
 }
@@ -25,6 +27,7 @@ function clearThreeGroup(g: THREE.Group) {
 
 export const ExecutionLiveThreeStage: React.FC<ExecutionLiveThreeStageProps> = ({
   model,
+  cutting,
   activeStepId,
   isPlaying
 }) => {
@@ -77,7 +80,7 @@ export const ExecutionLiveThreeStage: React.FC<ExecutionLiveThreeStageProps> = (
     scene.add(stageGroup);
 
     stageRef.current = stageGroup;
-    ctxRef.current = createGuideSceneContext(model);
+    ctxRef.current = createGuideSceneContext(model, cutting);
 
     let rafId = 0;
     let angle = 0.45;
@@ -89,12 +92,16 @@ export const ExecutionLiveThreeStage: React.FC<ExecutionLiveThreeStageProps> = (
       const dt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
 
-      if (isPlayingRef.current) {
+      const activeObj = activeObjRef.current;
+      if (activeObj?.userData?.noAutoRotate) {
+        if (isPlayingRef.current) {
+          angle = Math.sin(now * 0.0007) * 0.55;
+        }
+      } else if (isPlayingRef.current) {
         angle += dt * 0.36;
       }
       stageGroup.rotation.set(0.2, angle, 0);
 
-      const activeObj = activeObjRef.current;
       if (activeObj) {
         const tWave = (Math.sin(now * 0.0022) + 1) * 0.5;
         activeObj.children.forEach((child) => {
@@ -116,6 +123,9 @@ export const ExecutionLiveThreeStage: React.FC<ExecutionLiveThreeStageProps> = (
             }
           } else if (anim === 'tiltCycle') {
             child.rotation.x = tWave * 0.45;
+          } else if (anim === 'wallFoldCycle') {
+            const u = child.userData.foldDir === 1 ? 1 - tWave : tWave;
+            child.rotation.x = -u * (Math.PI / 2);
           } else if (anim === 'slideShelf' && typeof child.userData.baseZ === 'number') {
             child.position.z = child.userData.baseZ + (1 - tWave) * 0.38;
           } else if (anim === 'pulse') {
@@ -126,6 +136,21 @@ export const ExecutionLiveThreeStage: React.FC<ExecutionLiveThreeStageProps> = (
             const rz = (child.userData.rangeZ as number) || 0.28;
             child.position.x = Math.sin(now * 0.0022) * rx;
             child.position.z = Math.cos(now * 0.0033) * rz;
+          } else if (anim === 'sawPass') {
+            const bx = (child.userData.baseX as number) ?? 0;
+            const rx = (child.userData.rangeX as number) || 0.65;
+            child.position.x = bx + Math.sin(now * 0.002) * rx;
+            const blade = child.userData.blade as THREE.Object3D | undefined;
+            if (blade) blade.rotation.z -= dt * 18;
+          } else if (anim === 'routerPass') {
+            const bx = (child.userData.baseX as number) ?? 0;
+            const bz = (child.userData.baseZ as number) ?? 0;
+            const rx = (child.userData.rangeX as number) || 0.28;
+            const rz = (child.userData.rangeZ as number) || 0.16;
+            child.position.x = bx + Math.cos(now * 0.0026) * rx;
+            child.position.z = bz + Math.sin(now * 0.0026) * rz;
+            const bit = child.userData.bit as THREE.Object3D | undefined;
+            if (bit) bit.rotation.y += dt * 24;
           }
         });
       }
@@ -165,12 +190,13 @@ export const ExecutionLiveThreeStage: React.FC<ExecutionLiveThreeStageProps> = (
     if (!stageGroup || !ctx) return;
 
     clearThreeGroup(stageGroup);
+    ctx.cutting = cutting;
     const nextObj = buildGuidePhase0to3(ctx, activeStepId) ?? buildGuidePhase4to8(ctx, activeStepId);
     activeObjRef.current = nextObj;
     if (nextObj) {
       stageGroup.add(nextObj);
     }
-  }, [activeStepId, model]);
+  }, [activeStepId, model, cutting]);
 
   return <div ref={containerRef} style={{ width: '100%', height: '100%' }} />;
 };

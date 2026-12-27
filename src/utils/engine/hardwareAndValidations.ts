@@ -1,8 +1,14 @@
 import { BenchPart, BenchValidationIssue, HardwareItemSpec, WorkbenchConfig } from '../../types/workbench';
+import { buildStainFinishItems } from '../cuttingGroups';
+import { buildEdgeUhmwAndPowerHardware } from './finishingHardware';
 import { computeMultiboardLayout, getWallCenterGapHMm } from './dimensions';
 import { DerivedEngineContext, round1, SheetLimitOptions } from './dimensions';
 
-export function buildHardwareList(config: WorkbenchConfig, ctx: DerivedEngineContext): HardwareItemSpec[] {
+export function buildHardwareList(
+  config: WorkbenchConfig,
+  ctx: DerivedEngineContext,
+  paintAreaM2 = 10
+): HardwareItemSpec[] {
   const { caster } = ctx;
   const isFnicelC8 = (config.routerKitId ?? 'plate_205x164') === 'fnicel_c8_240x200';
 
@@ -11,8 +17,8 @@ export function buildHardwareList(config: WorkbenchConfig, ctx: DerivedEngineCon
       id: 'hw_casters',
       name:
         config.casterSize === '2in'
-          ? 'Rodízio Giratório 2" Colson com Freio (PU Laranja)'
-          : `Rodízio Giratório ${config.casterSize.replace('in', '"')} com Trava`,
+          ? 'Rodízio Giratório 50 mm (2") Colson com Freio (PU Laranja)'
+          : `Rodízio Giratório ${caster.wheelDiameterMm} mm (${config.casterSize.replace('in', '"')}) com Trava`,
       category: 'Rodízios & Movimento',
       spec:
         config.casterSize === '2in'
@@ -258,8 +264,10 @@ export function buildHardwareList(config: WorkbenchConfig, ctx: DerivedEngineCon
       id: 'hw_wall_anchors',
       name: 'Parafuso Sextavado 10 × 100 mm + Bucha Nylon S12 (ou Parabolt)',
       category: 'Parafusos & Fixação',
-      spec: 'Fixação pesada do barrote de apoio e calços dos trincos na parede de alvenaria',
-      qty: 8,
+      spec: (config.wallBackMode ?? 'full') === 'strips'
+        ? '6 no barrote inferior + 4 na faixa superior + 2 escareados nos calços dos trincos'
+        : '6 no barrote inferior + 4 topo + 3 meio do painel + 2 escareados nos calços dos trincos',
+      qty: (config.wallBackMode ?? 'full') === 'strips' ? 12 : 15,
       unit: 'conj',
       unitWeightKg: 0.065,
       defaultUnitPriceBRL: 4.5
@@ -276,16 +284,17 @@ export function buildHardwareList(config: WorkbenchConfig, ctx: DerivedEngineCon
       unitWeightKg: 0.5,
       defaultUnitPriceBRL: 28
     },
-    {
-      id: 'hw_finish',
-      name: 'Seladora / Verniz PU Fosco para Madeira (900 ml)',
-      category: 'Acabamento & Cola',
-      spec: 'Proteção do tampo e estrutura contra umidade, óleo e desgaste',
-      qty: 1,
-      unit: 'lata',
-      unitWeightKg: 0.9,
-      defaultUnitPriceBRL: 68
-    }
+    ...buildEdgeUhmwAndPowerHardware(
+      config.tableLengthMm,
+      config.tableDepthMm,
+      Boolean(config.includeLowerShelf),
+      ctx.dims.lowerShelfLength,
+      ctx.dims.lowerShelfDepth,
+      Boolean(config.includeTableSaw),
+      ctx.dims.effectiveTopT,
+      ctx.dims.apronH
+    ),
+    ...buildStainFinishItems(paintAreaM2)
   ];
 }
 

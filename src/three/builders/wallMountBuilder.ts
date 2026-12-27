@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createRoundedTopBoxGeometry, SceneBuildContext } from './sceneBuildTypes';
 import { computeMultiboardLayout, getWallStripLayoutMm } from '../../utils/engine/dimensions';
+import { buildWallSafetyChains } from './safetyChainHelper';
 
 export interface WallMountBuildParams {
   D: number;
@@ -319,6 +320,15 @@ export function buildWallMountSection(
   registerExplode(crownMesh, 0, 0, layerExpZ);
   wallMountGroup.add(crownMesh);
 
+  const lipUhmw = new THREE.Mesh(
+    new THREE.BoxGeometry(wallLedgerL, 0.002, 0.016),
+    new THREE.MeshStandardMaterial({ color: '#e0f2fe', roughness: 0.2, metalness: 0.05 })
+  );
+  lipUhmw.position.set(0, lipTopY + 0.001, layerZ);
+  tagHardware(lipUhmw, 'hw_uhmw_tape');
+  registerExplode(lipUhmw, 0, 0, layerExpZ);
+  wallMountGroup.add(lipUhmw);
+
   const wallChamferMat = new THREE.MeshStandardMaterial({
     color: 0x3b2818,
     roughness: 0.9,
@@ -465,17 +475,10 @@ export function buildWallMountSection(
     boltGroup.userData.baseZ = latchZ + 0.0055;
     boltGroup.userData.liftDistance = penDepth + 0.015;
 
-    const boltRod = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.005, 0.005, boltLen, 12),
-      latchBoltMat
-    );
-    boltRod.position.set(0, 0, 0);
+    const boltRod = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, boltLen, 12), latchBoltMat);
     boltGroup.add(boltRod);
 
-    const boltHandle = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.004, 0.004, 0.024, 10),
-      latchBoltMat
-    );
+    const boltHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.024, 10), latchBoltMat);
     boltHandle.rotation.x = Math.PI / 2;
     boltHandle.position.set(0, boltLen / 2 - 0.032, 0.011);
     boltGroup.add(boltHandle);
@@ -484,4 +487,6 @@ export function buildWallMountSection(
     wallMountGroup.add(boltGroup);
     latchLevers.push(boltGroup);
   }
+
+  buildWallSafetyChains(ctx, { backL, wallY, topPanelBoltY, wallMountBaseT, wallLedgerT, lipT });
 }

@@ -4,8 +4,10 @@ import { BenchGeometryModel, WorkbenchConfig } from '../../../types/workbench';
 import {
   MITER_CUT_DEPTH_MM,
   MITER_EDGE_INSET_MM,
+  computeMiterCutoutBoundsMm,
   computeOptimalMiterSawPosition
 } from '../../../utils/routerOptimizer';
+import { computeDogHoleGridMm } from '../../../utils/engine/dimensions';
 import { SliderField } from './SliderField';
 
 interface MiterSawSectionBlockProps {
@@ -246,6 +248,34 @@ export const MiterSawSectionBlock: React.FC<MiterSawSectionBlockProps> = ({
       />
       <button
         type="button"
+        className="btn"
+        style={{ marginTop: 4, width: '100%', justifyContent: 'center', fontSize: 11.5 }}
+        onClick={() => {
+          const dogGrid = computeDogHoleGridMm(cfg, model.dims, frameOffsetZ);
+          const spacing = dogGrid.spacing;
+          const mb = computeMiterCutoutBoundsMm(cfg, model.dims);
+          if (activeSide === 'front' || activeSide === 'back') {
+            const curCX = (mb.mCutMinX + mb.mCutMaxX) / 2;
+            const kx = Math.max(0, Math.min(dogGrid.countX - 2, Math.round((curCX - dogGrid.startXMm) / spacing - 0.5)));
+            const snapCX = dogGrid.startXMm + (kx + 0.5) * spacing;
+            const nextX = Math.max(edgeSlideXMin, Math.min(edgeSlideXMax, Math.round(curXMm + (snapCX - curCX))));
+            updateConfig({ miterSawOffsetXMm: nextX, miterSawOffsetZMm: activeSide === 'front' ? edgeFrontZ : edgeBackZ });
+            setMiterOptNote(`Centralizada entre os furos (X=${nextX} mm)`);
+          } else {
+            const curCZ = (mb.mCutMinZ + mb.mCutMaxZ) / 2;
+            const startZ = -((dogGrid.countZ - 1) * spacing) / 2 + frameOffsetZ;
+            const kz = Math.max(0, Math.min(dogGrid.countZ - 2, Math.round((curCZ - startZ) / spacing - 0.5)));
+            const snapCZ = startZ + (kz + 0.5) * spacing;
+            const nextZ = Math.max(edgeSlideZMin, Math.min(edgeSlideZMax, Math.round(curZMm + (snapCZ - curCZ))));
+            updateConfig({ miterSawOffsetZMm: nextZ, miterSawOffsetXMm: activeSide === 'right' ? edgeRightX : edgeLeftX });
+            setMiterOptNote(`Centralizada entre os furos (Z=${nextZ} mm)`);
+          }
+        }}
+      >
+        Centralizar entre Furos (Local Atual)
+      </button>
+      <button
+        type="button"
         className="btn btn-primary"
         style={{ marginTop: 4, width: '100%', justifyContent: 'center', fontSize: 11.5 }}
         onClick={() => {
@@ -271,6 +301,14 @@ export const MiterSawSectionBlock: React.FC<MiterSawSectionBlockProps> = ({
       <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
         1.800 W • Disco 254 mm • Corte 0°: 90 × 310 mm • 574 × 779 × 645 mm (17,9 kg)
       </span>
+      <label className="toggle-row" style={{ marginTop: 4 }}>
+        <span>Fechar Nicho c/ Tampa (Cortar Madeira)</span>
+        <input
+          type="checkbox"
+          checked={Boolean(cfg.closeMiterCutout)}
+          onChange={(e) => updateConfig({ closeMiterCutout: e.target.checked })}
+        />
+      </label>
     </div>
   );
 };

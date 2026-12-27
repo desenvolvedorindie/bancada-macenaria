@@ -19,6 +19,7 @@ export function formatTextForSpeech(raw: string): string {
     .replace(/Ø/g, 'diâmetro ')
     .replace(/×/g, ' por ')
     .replace(/•/g, ', ')
+    .replace(/→/g, ', para ')
     .replace(/&/g, ' e ');
 }
 

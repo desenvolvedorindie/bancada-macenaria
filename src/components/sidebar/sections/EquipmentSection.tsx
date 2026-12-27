@@ -100,6 +100,14 @@ export const EquipmentSection: React.FC<EquipmentSectionProps> = ({
           <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
             Recorte 690 × 690 mm (69 × 69 cm) rente à borda frontal da mesa (19,6 kg)
           </span>
+          <label className="toggle-row" style={{ marginTop: 4 }}>
+            <span>Fechar Nicho c/ Tampa (Cortar Madeira)</span>
+            <input
+              type="checkbox"
+              checked={Boolean(cfg.closeTableSawCutout)}
+              onChange={(e) => updateConfig({ closeTableSawCutout: e.target.checked })}
+            />
+          </label>
         </div>
       )}
 

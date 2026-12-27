@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CASTER_CATALOG } from '../../../data/catalogs';
 import { GuideSceneContext } from './guideSceneTypes';
 
 function buildDetailedCaster(
@@ -128,11 +129,13 @@ export function buildDetailedHardwareKit(ctx: GuideSceneContext): THREE.Group {
   base.position.set(0, -0.18, 0);
   g.add(base);
 
-  // 4 Rodízios detalhados nos cantos
+  // 4 Rodízios detalhados nos cantos (proporcional ao diâmetro selecionado)
+  const casterDiaMm = CASTER_CATALOG[cfg.casterSize]?.wheelDiameterMm ?? 50;
+  const casterScale = 1.45 * (casterDiaMm / 75);
   for (let i = 0; i < 4; i++) {
     const ang = (i * Math.PI) / 2 + 0.45;
     const r = 0.68;
-    const caster = buildDetailedCaster(steelMat, chromeMat, wheelMat, 1.45);
+    const caster = buildDetailedCaster(steelMat, chromeMat, wheelMat, casterScale);
     caster.position.set(Math.cos(ang) * r, -0.095, Math.sin(ang) * r);
     caster.rotation.y = -ang;
     g.add(caster);
@@ -163,30 +166,68 @@ export function buildDetailedHardwareKit(ctx: GuideSceneContext): THREE.Group {
     g.add(anchor);
   }
 
-  // 4 Fechos rápidos GH-4001 (se tiver prateleira)
+  // 4 ou 8 Fechos rápidos GH-4001 (se tiver prateleira)
   if (cfg.includeLowerShelf) {
-    for (let i = 0; i < 4; i++) {
+    const claspCount = cfg.includeBottomShelf ? 8 : 4;
+    for (let i = 0; i < claspCount; i++) {
       const clasp = buildToggleClasp(steelMat, redMat);
-      clasp.position.set((i - 1.5) * 0.14, -0.15, 0.42);
+      clasp.position.set(((i % 4) - 1.5) * 0.14, -0.15, 0.42 + Math.floor(i / 4) * 0.12);
       g.add(clasp);
     }
-    if (cfg.includeBottomShelf) {
-      for (const x of [-0.22, 0.22]) {
-        const handle = buildChromeHandle(chromeMat);
-        handle.position.set(x, -0.155, -0.52);
-        g.add(handle);
+    const handleCount = cfg.includeBottomShelf ? 4 : 2;
+    for (let i = 0; i < handleCount; i++) {
+      const handle = buildChromeHandle(chromeMat);
+      handle.position.set((i - (handleCount - 1) / 2) * 0.18, -0.155, -0.52);
+      g.add(handle);
+    }
+  }
+
+  // Placas Multiboard 3D (se habilitadas)
+  if ((cfg.wallBackMode ?? 'full') === 'strips' && (cfg.wallCenterOrganizer === 'multiboard' || cfg.wallCenterOrganizer === 'pegboard')) {
+    const mbMat = new THREE.MeshStandardMaterial({ color: '#b91c1c', roughness: 0.45, metalness: 0.08 });
+    const mbTile = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.012, 0.24), mbMat);
+    mbTile.position.set(-0.42, -0.152, 0.56);
+    g.add(mbTile);
+  }
+
+  // Barra(s) T-Track anodizadas + junções 100 mm (se habilitadas)
+  if (cfg.includeTTrack || cfg.includeFrontApronTTrack) {
+    const tColor =
+      cfg.tTrackColor === 'blue' ? '#2563eb' : cfg.tTrackColor === 'red' ? '#dc2626' : '#e2e8f0';
+    const tMat = new THREE.MeshStandardMaterial({ color: tColor, metalness: 0.6, roughness: 0.3 });
+    const trackCount = cfg.includeTTrack ? (cfg.tTrackLayout === 'zoned' ? 4 : 3) : 1;
+    for (let i = 0; i < trackCount; i++) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.012, 0.022), tMat);
+      bar.position.set(0, -0.15, -0.62 - i * 0.038);
+      g.add(bar);
+    }
+    if (cfg.includeTTrack && (cfg.tTrackLayout === 'zoned' || cfg.tTrackLayout === 'l_shape')) {
+      for (let i = 0; i < 2; i++) {
+        const cross = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.012, 0.08), tMat);
+        cross.position.set(-0.46 + i * 0.12, -0.15, -0.64);
+        g.add(cross);
       }
     }
   }
 
-  // Barra T-Track anodizada (se habilitada)
-  if (cfg.includeTTrack) {
-    const tColor =
-      cfg.tTrackColor === 'blue' ? '#2563eb' : cfg.tTrackColor === 'red' ? '#dc2626' : '#e2e8f0';
-    const tMat = new THREE.MeshStandardMaterial({ color: tColor, metalness: 0.6, roughness: 0.3 });
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.014, 0.028), tMat);
-    bar.position.set(0, -0.15, -0.64);
-    g.add(bar);
+  // Bench Dogs (se habilitados)
+  if (cfg.includeDogHoles) {
+    for (let i = 0; i < 4; i++) {
+      const dog = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.055, 16), chromeMat);
+      dog.position.set(0.42 + i * 0.045, -0.135, 0.35);
+      g.add(dog);
+    }
+  }
+
+  // Morsa de Bancada (se habilitada)
+  if (cfg.includeVise) {
+    const viseMat = new THREE.MeshStandardMaterial({ color: '#78350f', roughness: 0.6 });
+    const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.045, 0.065), viseMat);
+    jaw.position.set(0.48, -0.135, 0.08);
+    const screw = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.14, 12), chromeMat);
+    screw.rotation.x = Math.PI / 2;
+    screw.position.set(0.48, -0.135, 0.15);
+    g.add(jaw, screw);
   }
 
   g.scale.setScalar(1.18);

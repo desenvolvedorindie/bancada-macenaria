@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Circle, Search, Wrench } from 'lucide-react';
 import { useWorkbench } from '../../context/WorkbenchContext';
+import { getUrlParam, setUrlParams } from '../../utils/urlState';
 import { buildToolsCatalog, TOOL_CATEGORIES, ToolCategory } from './toolsCatalog';
 
 const STORAGE_KEY = 'bancada_studio_owned_tools_v1';
@@ -10,7 +11,16 @@ export const ToolsWorkspace: React.FC = () => {
   const cfg = currentProject.config;
   const { dims } = model;
 
-  const [categoryFilter, setCategoryFilter] = useState<'Todas' | ToolCategory>('Todas');
+  const [categoryFilter, setCategoryFilter] = useState<'Todas' | ToolCategory>(() => {
+    const c = getUrlParam('toolCat');
+    return c && TOOL_CATEGORIES.includes(c as 'Todas' | ToolCategory)
+      ? (c as 'Todas' | ToolCategory)
+      : 'Todas';
+  });
+
+  useEffect(() => {
+    setUrlParams({ toolCat: categoryFilter });
+  }, [categoryFilter]);
   const [search, setSearch] = useState('');
   const [ownedIds, setOwnedIds] = useState<Record<string, boolean>>(() => {
     try {

@@ -101,17 +101,31 @@ export function buildLateExecutionPhases(
       steps: [
         {
           id: 'f8-1',
-          title: 'Testar ciclo completo de Abertura (Parede → Uso)',
-          detail: `Trincos → tombar → ${cfg.flipCasters ? 'baixar rodízios → ' : ''}rolar → abrir pernas → travessas → ${cfg.includeLowerShelf ? 'prateleiras → ' : ''}${cfg.flipCasters ? 'recolher rodízios → ' : ''}equipamentos.`,
-          estimatedHours: 0.5,
+          title: 'Destravar os 2 trincos ferrolho e tombar da parede',
+          detail: 'Subir os 2 trincos ferrolho superiores, desencaixar a longarina frontal e tombar a bancada suavemente sobre o barrote inferior de apoio.',
+          estimatedHours: 0.25,
           tools: ['Teste operacional']
         },
         {
           id: 'f8-2',
-          title: 'Testar ciclo completo de Fechamento (Uso → Parede)',
-          detail: `Retirar equipamentos → ${cfg.includeLowerShelf ? 'guardar/travar prateleiras → ' : ''}travessas → ${cfg.flipCasters ? 'baixar rodízios → ' : ''}dobrar pernas → erguer no barrote e travar trincos.`,
-          estimatedHours: 0.5,
+          title: 'Abrir pernas, travar prateleiras e posicionar para uso',
+          detail: `${cfg.flipCasters ? 'Baixar os rodízios retráteis, rolar para a área de trabalho, ' : ''}abrir os 2 conjuntos de pernas a 90°, travar travessas${cfg.includeLowerShelf ? ' e prateleiras sem folga' : ''}${cfg.flipCasters ? ', recolher os rodízios' : ''} e posicionar os equipamentos.`,
+          estimatedHours: 0.25,
           tools: ['Teste operacional']
+        },
+        {
+          id: 'f8-3',
+          title: 'Testar ciclo completo de fechamento (do uso para a parede)',
+          detail: `Retirar os equipamentos, ${cfg.includeLowerShelf ? 'guardar e travar as prateleiras, ' : ''}soltar as travessas, ${cfg.flipCasters ? 'baixar os rodízios, ' : ''}dobrar as pernas para dentro das baias e erguer a bancada no barrote da parede.`,
+          estimatedHours: 0.25,
+          tools: ['Teste operacional']
+        },
+        {
+          id: 'f8-4',
+          title: 'Travar os 2 trincos ferrolho e engatar as 2 correntes de segurança',
+          detail: 'Com a bancada na vertical junto à parede, baixar os 2 trincos ferrolho nos furos Ø 15 mm da longarina frontal e engatar as 2 correntes galvanizadas dos parafusos centrais superiores aos ganchos do batente frontal.',
+          estimatedHours: 0.25,
+          tools: ['Teste operacional', '2 Correntes c/ Gancho S']
         }
       ]
     }

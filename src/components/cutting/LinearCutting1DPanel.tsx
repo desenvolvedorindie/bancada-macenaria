@@ -28,6 +28,8 @@ interface LinearCutting1DPanelProps {
   onUpdateSettings: (patch: Partial<CuttingSettings>) => void;
   selectedPartKey: string | null;
   onSelectPartKey: (key: string | null) => void;
+  paintGroupM2?: number;
+  paintTotalM2?: number;
 }
 
 const SEG_COLORS = ['#0284c7', '#059669', '#d97706', '#7c3aed', '#db2777', '#0d9488'];
@@ -39,7 +41,9 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
   settings,
   onUpdateSettings,
   selectedPartKey,
-  onSelectPartKey
+  onSelectPartKey,
+  paintGroupM2,
+  paintTotalM2
 }) => {
   const { model } = useWorkbench();
   const jointType: RailJointType = model.config.railJointType ?? 'meia_madeira';
@@ -54,8 +58,8 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
   const [hoveredBarFeature, setHoveredBarFeature] = React.useState<HoveredBarFeature | null>(null);
   const isTTrackGroup = group.groupKey.startsWith('ttrack::');
   const groupBar = useMemo(
-    () => resolveBarSettingsForGroup(settings, group.groupKey),
-    [settings, group.groupKey]
+    () => resolveBarSettingsForGroup(settings, group.groupKey, model.config.tTrackBarLengthMm),
+    [settings, group.groupKey, model.config.tTrackBarLengthMm]
   );
 
   const updateGroupBarSettings = (patch: Partial<BarGroupOverride>) => {
@@ -213,6 +217,17 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
             {JOINT_LABELS[jointType]}
           </span>
         </div>
+        {!isTTrackGroup && paintGroupM2 !== undefined && (
+          <div className="kpi-card">
+            <span className="kpi-label">Área Exposta (Pintura)</span>
+            <span className="kpi-value" style={{ fontSize: 15, color: '#38bdf8' }}>
+              {paintGroupM2.toFixed(2)} m²
+            </span>
+            <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+              Total projeto: {(paintTotalM2 ?? paintGroupM2).toFixed(2)} m²
+            </span>
+          </div>
+        )}
       </div>
 
       {group.unplaced.length > 0 && (

@@ -69,7 +69,8 @@ export function resolveSheetDimensions(
 
 export function resolveBarSettingsForGroup(
   settings: CuttingSettings,
-  groupKey?: string
+  groupKey?: string,
+  tTrackBarLenMm?: number
 ): {
   barStandard: BarLengthStandardId;
   customBarLengthMm: number;
@@ -77,8 +78,18 @@ export function resolveBarSettingsForGroup(
   barKerfMm: number;
 } {
   const ov = groupKey ? settings.barGroupOverrides?.[groupKey] : undefined;
+  const tTrackStdMap: Record<number, BarLengthStandardId> = {
+    300: 'bar_300',
+    400: 'bar_400',
+    500: 'bar_500',
+    800: 'bar_800',
+    1000: 'bar_1000',
+    1200: 'bar_1200'
+  };
+  const defaultTTrackStd: BarLengthStandardId =
+    (tTrackBarLenMm && tTrackStdMap[tTrackBarLenMm]) || 'bar_1000';
   const defaultStd: BarLengthStandardId = groupKey?.startsWith('ttrack::')
-    ? 'bar_1000'
+    ? defaultTTrackStd
     : groupKey
       ? 'bar_3000'
       : settings.barStandard;
@@ -99,6 +110,108 @@ export function resolveBarSettingsForGroup(
 
 export function resolveBarLengthMm(settings: CuttingSettings, groupKey?: string): number {
   return resolveBarSettingsForGroup(settings, groupKey).lengthMm;
+}
+
+export interface ExposedPaintAreaSummary {
+  totalM2: number;
+  sheetM2: number;
+  lumberM2: number;
+}
+
+export function getPartCuttingGroupKey(p: BenchGeometryModel['parts'][number]): string {
+  if (p.kind === 'sheet') return `sheet::${p.material}::${p.thicknessMm}`;
+  const isPineBoard200 = p.key === 'wall_ledger_back_bottom' || p.key === 'wall_ledger_back_top';
+  const isPineBoard100 = p.key === 'wall_ledger_lip' && Math.max(p.thicknessMm, p.widthMm) <= 100;
+  const secW = Math.min(p.thicknessMm, p.widthMm);
+  const secH = isPineBoard200 ? 200 : isPineBoard100 ? 100 : Math.max(p.thicknessMm, p.widthMm);
+  return `lumber::${p.material}::${secW}x${secH}`;
+}
+
+export function computePartExposedPaintAreaM2(
+  p: BenchGeometryModel['parts'][number],
+  doubleTop: boolean
+): number {
+  const l = p.lengthMm / 1000;
+  const w = p.widthMm / 1000;
+  const t = p.thicknessMm / 1000;
+  let facePairs = 2;
+  let longEdges = 2;
+  let endEdges = 2;
+
+  if (p.key === 'top_main' && doubleTop) facePairs = 1;
+  else if (p.key === 'top_second') facePairs = 1;
+  else if (p.key === 'apron_long') longEdges = 1;
+  else if (p.key === 'apron_side') { longEdges = 1; endEdges = 0; }
+  else if (p.key === 'center_rib') { longEdges = 1; endEdges = 0; }
+  else if (p.key === 'leg_post' || p.key === 'leg_cross_rail' || p.key === 'stretcher_long') endEdges = 0;
+  else if (p.key.startsWith('wall_')) facePairs = 1;
+  else if (p.key === 'miter_stand_side') endEdges = 0;
+  else if (p.key === 'miter_stand_back') { longEdges = 1; endEdges = 0; }
+  else if (p.key === 'miter_stand_bottom_front') { facePairs = 1; endEdges = 0; }
+
+  return (facePairs * l * w + longEdges * l * t + endEdges * w * t) * p.qty;
+}
+
+/**
+ * Calcula a área externa exposta (m²) para pintura/seladora (total e por grupo de chapa/barrote).
+ */
+export function computeExposedPaintAreaM2(
+  parts: BenchGeometryModel['parts'],
+  doubleTop: boolean
+): ExposedPaintAreaSummary & { byGroup: Record<string, number> } {
+  let sheetM2 = 0;
+  let lumberM2 = 0;
+  const byGroup: Record<string, number> = {};
+
+  for (const p of parts) {
+    const totalPart = computePartExposedPaintAreaM2(p, doubleTop);
+    if (p.kind === 'sheet') sheetM2 += totalPart;
+    else lumberM2 += totalPart;
+    const gk = getPartCuttingGroupKey(p);
+    byGroup[gk] = (byGroup[gk] ?? 0) + totalPart;
+  }
+  for (const k of Object.keys(byGroup)) {
+    byGroup[k] = Number(byGroup[k].toFixed(2));
+  }
+
+  return {
+    totalM2: Number((sheetM2 + lumberM2).toFixed(2)),
+    sheetM2: Number(sheetM2.toFixed(2)),
+    lumberM2: Number(lumberM2.toFixed(2)),
+    byGroup
+  };
+}
+
+export function buildStainFinishItems(paintAreaM2: number): BenchGeometryModel['hardware'] {
+  const litersNeeded = Math.max(0.5, paintAreaM2 / 6); // 3 demãos (~18 m²/L por demão = 6 m²/L acabado)
+  let gal36 = Math.floor(litersNeeded / 3.6);
+  const remL = litersNeeded - gal36 * 3.6;
+  let cans09 = 0;
+  if (remL > 1.8) gal36 += 1;
+  else if (remL > 0.05) cans09 = Math.ceil(remL / 0.9);
+  if (gal36 === 0 && cans09 === 0) cans09 = 1;
+  return [
+    ...(gal36 > 0 ? [{
+      id: 'hw_finish_36',
+      name: 'Verniz Stain Balance UV Glass Incolor 3,6 L (Sparlack / Coral)',
+      category: 'Acabamento & Cola' as const,
+      spec: `Rendimento ~21,6 m²/galão (3 demãos) • Área exposta: ${paintAreaM2.toFixed(2)} m²`,
+      qty: gal36,
+      unit: 'galão',
+      unitWeightKg: 3.6,
+      defaultUnitPriceBRL: 269
+    }] : []),
+    ...(cans09 > 0 ? [{
+      id: 'hw_finish',
+      name: 'Verniz Stain Balance UV Glass Incolor 0,9 L (Sparlack / Coral)',
+      category: 'Acabamento & Cola' as const,
+      spec: `Rendimento ~5,4 m²/lata (3 demãos) • Área exposta: ${paintAreaM2.toFixed(2)} m²`,
+      qty: cans09,
+      unit: 'lata',
+      unitWeightKg: 0.9,
+      defaultUnitPriceBRL: 81.9
+    }] : [])
+  ];
 }
 
 export interface ProjectCuttingSummary {
@@ -220,7 +333,11 @@ export function computeAllCuttingPlans(
 
   if (model.config.includeTTrack || model.config.includeFrontApronTTrack) {
     const tTrackGroupKey = 'ttrack::19x9.5';
-    const tTrackBar = resolveBarSettingsForGroup(settings, tTrackGroupKey);
+    const tTrackBar = resolveBarSettingsForGroup(
+      settings,
+      tTrackGroupKey,
+      model.config.tTrackBarLengthMm
+    );
     const tTrackBarLen = tTrackBar.lengthMm;
     const tTrackSegs: LinearCutSegment[] = [];
     const addTTrackFromPiece = (

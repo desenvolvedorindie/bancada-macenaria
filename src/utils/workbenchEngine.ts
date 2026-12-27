@@ -6,6 +6,7 @@ import {
 } from './engine/dimensions';
 import { appendTopAndApronParts } from './engine/topAndApronParts';
 import { appendLegsWallAndShelfParts } from './engine/legsWallShelfParts';
+import { computeExposedPaintAreaM2 } from './cuttingGroups';
 import {
   buildHardwareList,
   computeWeightAndValidations
@@ -29,7 +30,8 @@ export function computeWorkbenchModel(
   appendTopAndApronParts(config, ctx, helpers);
   appendLegsWallAndShelfParts(config, ctx, helpers);
 
-  const hardware = buildHardwareList(config, ctx);
+  const paintArea = computeExposedPaintAreaM2(parts, Boolean(config.doubleTop));
+  const hardware = buildHardwareList(config, ctx, paintArea.totalM2);
   const summary = computeWeightAndValidations(config, ctx, parts, hardware, sheetLimit);
 
   return {

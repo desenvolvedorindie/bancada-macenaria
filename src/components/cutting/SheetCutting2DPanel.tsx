@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CuttingSettings, SheetGroupOverride } from '../../types/workbench';
-import { SheetCuttingToolbar, SheetMachiningLegend } from './SheetCuttingToolbar';
+import { SheetCuttingToolbar, SheetKpiGrid, SheetMachiningLegend } from './SheetCuttingToolbar';
 import { SheetMachiningTooltipAndInspector } from './SheetMachiningTooltipAndInspector';
 import { resolveSheetSettingsForGroup } from '../../utils/cuttingGroups';
 import {
@@ -17,6 +17,7 @@ import {
   MachiningCategory
 } from '../../utils/pieceMachining2D';
 import { printSheetCuttingPlan } from '../../utils/printPlans';
+import { downloadSheetDxf } from '../../utils/dxfExporter';
 import { SheetStraightCutLinesSvg } from './SheetStraightCutLinesSvg';
 import {
   HoveredMachiningInfo,
@@ -32,6 +33,8 @@ interface SheetCutting2DPanelProps {
   onUpdateSettings: (patch: Partial<CuttingSettings>) => void;
   selectedPartKey: string | null;
   onSelectPartKey: (key: string | null) => void;
+  paintGroupM2?: number;
+  paintTotalM2?: number;
 }
 
 const PIECE_COLORS = [
@@ -49,7 +52,9 @@ export const SheetCutting2DPanel: React.FC<SheetCutting2DPanelProps> = ({
   settings,
   onUpdateSettings,
   selectedPartKey,
-  onSelectPartKey
+  onSelectPartKey,
+  paintGroupM2,
+  paintTotalM2
 }) => {
   const { model } = useWorkbench();
   const machiningSummary = useMemo(() => computeBenchMachiningSummary(model), [model]);
@@ -272,37 +277,39 @@ export const SheetCutting2DPanel: React.FC<SheetCutting2DPanelProps> = ({
         onToggleCategory={toggleCategory}
         onReoptimize={() => setLocalPlan(plan)}
         onAddBlankSheet={handleAddBlankSheet}
+        onExportDxf={() => {
+          if (currentSheet) {
+            downloadSheetDxf(projectName, localPlan.material, localPlan.thicknessMm, currentSheet, model);
+          }
+        }}
         onPrint={() => printSheetCuttingPlan(projectName, allPlans)}
       />
 
-      {/* KPIs e Navegador de Chapas */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          {localPlan.sheets.map((s, idx) => (
-            <button
-              key={s.sheetIndex}
-              className={`btn ${idx === activeSheetIdx ? 'active' : ''}`}
-              onClick={() => setActiveSheetIdx(idx)}
-            >
-              Chapa #{s.sheetIndex} ({s.placedPieces.length} pç • {s.efficiencyPct.toFixed(0)}%)
-            </button>
-          ))}
-        </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <span className="badge badge-info">Total: {localPlan.totalSheets} chapa(s)</span>
-          <span className="badge badge-ok">
-            Aproveitamento: {localPlan.overallEfficiencyPct.toFixed(1)}%
-          </span>
-          <span className="badge badge-warn">
-            Perda: {(100 - localPlan.overallEfficiencyPct).toFixed(1)}%
-          </span>
-          <span
-            className="badge badge-info"
-            title={`Dog Holes: ${machiningSummary.dogHoles} • Chumbadores Parede: ${machiningSummary.wallAnchorHoles} • Ferrolhos: ${machiningSummary.latchBoltHoles} • Pocket Holes: ${machiningSummary.pocketHoles} • Recortes/Canais: ${machiningSummary.cutoutsAndTracks}`}
+      {/* KPIs estilo barrotes */}
+      <SheetKpiGrid
+        thicknessMm={localPlan.thicknessMm}
+        material={localPlan.material}
+        sheetW={currentSheet?.sheetWidthMm ?? 2440}
+        sheetH={currentSheet?.sheetHeightMm ?? 1220}
+        totalSheets={localPlan.totalSheets}
+        totalPieces={localPlan.sheets.reduce((a, s) => a + s.placedPieces.length, 0)}
+        overallEfficiencyPct={localPlan.overallEfficiencyPct}
+        machiningSummary={machiningSummary}
+        paintGroupM2={paintGroupM2}
+        paintTotalM2={paintTotalM2}
+      />
+
+      {/* Navegador de Chapas */}
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        {localPlan.sheets.map((s, idx) => (
+          <button
+            key={s.sheetIndex}
+            className={`btn ${idx === activeSheetIdx ? 'active' : ''}`}
+            onClick={() => setActiveSheetIdx(idx)}
           >
-            Furos: {machiningSummary.totalCircularHoles} • Pocket: {machiningSummary.pocketHoles}
-          </span>
-        </div>
+            Chapa #{s.sheetIndex} ({s.placedPieces.length} pç • {s.efficiencyPct.toFixed(0)}%)
+          </button>
+        ))}
       </div>
 
       {/* Filtros individuais de elementos de usinagem */}

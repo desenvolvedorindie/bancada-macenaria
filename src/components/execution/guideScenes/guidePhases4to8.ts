@@ -9,7 +9,7 @@ import type { SceneBuildContext } from '../../../three/builders/sceneBuildTypes'
 import { buildBoschMiterSaw254 } from '../../../three/miterSawGcm254';
 import { buildBoschGts254 } from '../../../three/tableSawGts254';
 import { buildFnicelC8RouterTable, buildRouterTableRt0700 } from '../../../three/routerTableRt0700';
-import { buildGuideMiterAndWall } from './guideMiterAndWall';
+import { addPhase4StepDetails, buildGuideMiterAndWall, createGlueBottle } from './guideMiterAndWall';
 import { buildBenchOverview, buildMachinedTopGroup, GuideSceneContext } from './guideSceneTypes';
 
 export function buildGuidePhase4to8(ctx: GuideSceneContext, stepId: string): THREE.Group | null {
@@ -17,7 +17,7 @@ export function buildGuidePhase4to8(ctx: GuideSceneContext, stepId: string): THR
   const { config: cfg, dims } = model;
 
   // FASE 4: Quadro Estrutural & Tampo (usa buildApronSection real)
-  if (stepId === 'fase-4-intro' || stepId === 'f4-1' || stepId === 'f4-2' || stepId === 'f4-3') {
+  if (stepId === 'fase-4-intro' || stepId === 'f4-1' || stepId === 'f4-2' || stepId === 'f4-3' || stepId === 'f4-4' || stepId === 'f4-5') {
     const g = new THREE.Group();
     const layout = computeTopLayoutData(model);
     const apronGroup = new THREE.Group();
@@ -59,7 +59,7 @@ export function buildGuidePhase4to8(ctx: GuideSceneContext, stepId: string): THR
     apronGroup.position.z = 0;
     g.add(apronGroup);
 
-    if (stepId === 'fase-4-intro' || stepId === 'f4-1') {
+    if (stepId === 'fase-4-intro' || stepId === 'f4-1' || stepId === 'f4-2') {
       const boxWire = new THREE.Mesh(
         new THREE.BoxGeometry(frameL + 0.02, apronH + 0.02, frameD + 0.02),
         new THREE.MeshBasicMaterial({ color: '#38bdf8', wireframe: true })
@@ -68,18 +68,56 @@ export function buildGuidePhase4to8(ctx: GuideSceneContext, stepId: string): THR
       g.add(boxWire);
     }
 
-    if (stepId === 'f4-2' || stepId === 'f4-3' || stepId === 'fase-4-intro') {
+    if (stepId === 'f4-1' || stepId === 'f4-3') {
+      // Destaca todos os rasgos Pocket Hole do topo (via topPocketScrews reais)
+      for (const sc of miniCtx.topPocketScrews) {
+        const hl = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.04, 0.016), accentMat);
+        hl.position.set(sc.basePos.x, sc.basePos.y + apronH / 2, sc.basePos.z);
+        hl.userData.animType = 'pulse';
+        g.add(hl);
+      }
+    }
+
+    if (stepId === 'f4-1' || stepId === 'f4-2') {
+      // Destaca os rasgos Pocket Hole dos 4 cantos (união da caixa)
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          for (const dy of [-apronH * 0.25, apronH * 0.25]) {
+            const cHl = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.016, 0.042), accentMat);
+            cHl.position.set(sx * (frameL / 2 - apronT - 0.008), dy, sz * (frameD / 2 - apronT - 0.035));
+            cHl.userData.animType = 'pulse';
+            g.add(cHl);
+          }
+        }
+      }
+    }
+
+    addPhase4StepDetails(
+      g,
+      stepId,
+      frameL,
+      frameD,
+      apronT,
+      apronH,
+      topT,
+      Boolean(cfg.includeTTrack),
+      Boolean(cfg.includeFrontApronTTrack),
+      !layout.hasMiterCutout || layout.miterCenterX >= 0
+    );
+
+    if (stepId === 'f4-3' || stepId === 'f4-4' || stepId === 'f4-5' || stepId === 'fase-4-intro') {
+      const showTTracks = (stepId === 'f4-4' || stepId === 'f4-5') && cfg.includeTTrack;
       const top = buildMachinedTopGroup(ctx, layout, {
         withSawCutout: true,
         withRouterCutout: true,
         withMiterCutout: true,
         withDogHoles: cfg.includeDogHoles,
-        withTTracks: cfg.includeTTrack
+        withTTracks: showTTracks
       });
       const targetTopY = apronH / 2 + topT / 2;
       if (stepId === 'fase-4-intro') {
         top.position.set(0, targetTopY + 0.16, 0);
-      } else if (stepId === 'f4-2') {
+      } else if (stepId === 'f4-3') {
         top.position.set(0, targetTopY + 0.22, 0);
         top.userData.animType = 'pressTop';
         top.userData.baseY = targetTopY;
@@ -88,7 +126,7 @@ export function buildGuidePhase4to8(ctx: GuideSceneContext, stepId: string): THR
       }
       g.add(top);
 
-      if (stepId === 'f4-3') {
+      if (stepId === 'f4-5') {
         if (layout.hasSawCutout) {
           const saw = buildBoschGts254(0);
           saw.rotation.y = -Math.PI / 2;
@@ -113,7 +151,7 @@ export function buildGuidePhase4to8(ctx: GuideSceneContext, stepId: string): THR
   }
 
   // FASE 5: Pernas, Dobradiças & Rodízios (usa buildLegsSection + buildApronSection reais)
-  if (stepId === 'fase-5-intro' || stepId === 'f5-1' || stepId === 'f5-2' || stepId === 'f5-3' || stepId === 'f5-4') {
+  if (stepId === 'fase-5-intro' || stepId === 'f5-1' || stepId === 'f5-2' || stepId === 'f5-3' || stepId === 'f5-4' || stepId === 'f5-5' || stepId === 'f5-6') {
     const g = new THREE.Group();
     const layout = computeTopLayoutData(model);
     const apronGroup = new THREE.Group();
@@ -172,7 +210,7 @@ export function buildGuidePhase4to8(ctx: GuideSceneContext, stepId: string): THR
       casterPlate: dims.casterPlateMm / 1000
     });
 
-    if (stepId === 'f5-1' || stepId === 'f5-2') {
+    if (stepId === 'f5-1' || stepId === 'f5-2' || stepId === 'f5-3') {
       // Foca apenas nos conjuntos de pernas (sem tampo/quadro)
       leftLegPivot.position.y = H / 2 - topT;
       leftLegPivot.position.z = 0;
@@ -180,24 +218,51 @@ export function buildGuidePhase4to8(ctx: GuideSceneContext, stepId: string): THR
       rightLegPivot.position.z = 0;
       g.add(leftLegPivot, rightLegPivot);
 
-      if (stepId === 'f5-2') {
-        if (cfg.flipCasters) {
-          for (const fc of flipCasterPivots) {
-            fc.pivot.userData.animType = 'flipCaster';
-            fc.pivot.userData.inwardDir = fc.inwardDir;
-            // Adiciona diretamente sob g? Não, animType no filho direto de g ou percorrer descendentes!
+      if (stepId === 'f5-1') {
+        const glueMat = new THREE.MeshStandardMaterial({
+          color: '#fef08a',
+          emissive: '#eab308',
+          emissiveIntensity: 0.45,
+          roughness: 0.35
+        });
+        const legBaseY = H / 2 - topT - dims.woodLegLength / 1000 + 0.06;
+        for (const sx of [-1, 1]) {
+          for (const sz of [-1, 1]) {
+            const legJointGlue = new THREE.Mesh(new THREE.BoxGeometry(legW * 1.1, 0.055, 0.012), glueMat);
+            legJointGlue.position.set(sx * (frameL / 2 - apronT - legW / 2), legBaseY, sz * (dims.legFrameDepth / 2000 - legD / 2));
+            legJointGlue.userData.animType = 'pulse';
+            g.add(legJointGlue);
           }
-          // Anima os pivôs retráteis no loop via referência no userData de left/rightLegPivot
-          leftLegPivot.userData.flipCasters = flipCasterPivots.filter((f) => f.inwardDir === 1);
-          rightLegPivot.userData.flipCasters = flipCasterPivots.filter((f) => f.inwardDir === -1);
-          leftLegPivot.userData.animType = 'animateFlipCasters';
-          rightLegPivot.userData.animType = 'animateFlipCasters';
         }
+        const bottle = createGlueBottle();
+        bottle.position.set(0, legBaseY + 0.14, 0.15);
+        bottle.rotation.set(0.35, 0, -0.4);
+        bottle.userData.animType = 'float';
+        bottle.userData.baseY = legBaseY + 0.14;
+        g.add(bottle);
+      } else if (stepId === 'f5-2') {
+        const casterY = H / 2 - topT - dims.woodLegLength / 1000 - 0.02;
+        for (const sx of [-1, 1]) {
+          for (const sz of [-1, 1]) {
+            const cRing = new THREE.Mesh(
+              new THREE.BoxGeometry(0.08, 0.07, 0.08),
+              new THREE.MeshBasicMaterial({ color: '#38bdf8', wireframe: true })
+            );
+            cRing.position.set(sx * (frameL / 2 - apronT - legW / 2), casterY, sz * (dims.legFrameDepth / 2000 - legD / 2));
+            cRing.userData.animType = 'pulse';
+            g.add(cRing);
+          }
+        }
+      } else if (stepId === 'f5-3' && cfg.flipCasters) {
+        leftLegPivot.userData.flipCasters = flipCasterPivots.filter((f) => f.inwardDir === 1);
+        rightLegPivot.userData.flipCasters = flipCasterPivots.filter((f) => f.inwardDir === -1);
+        leftLegPivot.userData.animType = 'animateFlipCasters';
+        rightLegPivot.userData.animType = 'animateFlipCasters';
       }
       return g;
     }
 
-    // fase-5-intro, f5-3, f5-4: Bancada completa com tampo usinado + quadro real + pernas reais
+    // fase-5-intro, f5-4, f5-5, f5-6: Bancada completa com tampo usinado + quadro real + pernas reais
     const topY = H / 2 - topT / 2;
     const top = buildMachinedTopGroup(ctx, layout, {
       withSawCutout: true,
@@ -219,18 +284,18 @@ export function buildGuidePhase4to8(ctx: GuideSceneContext, stepId: string): THR
     rightLegPivot.position.z = 0;
     g.add(leftLegPivot, rightLegPivot);
 
-    if (stepId === 'f5-3') {
+    if (stepId === 'f5-4' || stepId === 'f5-5') {
       const hingeX = frameL / 2 - apronT - legW;
       for (const xSign of [-1, 1]) {
         const ring = new THREE.Mesh(
           new THREE.BoxGeometry(0.08, 0.08, frameD * 0.9),
-          new THREE.MeshBasicMaterial({ color: '#38bdf8', wireframe: true })
+          new THREE.MeshBasicMaterial({ color: stepId === 'f5-4' ? '#f59e0b' : '#38bdf8', wireframe: true })
         );
         ring.position.set(xSign * hingeX, topY - topT / 2 - 0.02, 0);
         ring.userData.animType = 'pulse';
         g.add(ring);
       }
-    } else if (stepId === 'f5-4') {
+    } else if (stepId === 'f5-6') {
       leftLegPivot.userData.animType = 'foldLeg';
       leftLegPivot.userData.xSign = -1;
       rightLegPivot.userData.animType = 'foldLeg';

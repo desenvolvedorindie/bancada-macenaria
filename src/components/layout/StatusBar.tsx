@@ -1,6 +1,7 @@
 import React from 'react';
 import { AlertTriangle, CheckCircle2, XCircle } from 'lucide-react';
 import { useWorkbench } from '../../context/WorkbenchContext';
+import { computeExposedPaintAreaM2 } from '../../utils/cuttingGroups';
 
 const formatBRL = (v: number) =>
   new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v);
@@ -8,6 +9,7 @@ const formatBRL = (v: number) =>
 export const StatusBar: React.FC = () => {
   const { model, cutting, purchases } = useWorkbench();
   const totalCost = purchases.reduce((acc, it) => acc + it.qty * it.unitPriceBRL, 0);
+  const paintArea = computeExposedPaintAreaM2(model.parts, Boolean(model.config.doubleTop));
 
   return (
     <footer className="ide-statusbar">
@@ -34,6 +36,9 @@ export const StatusBar: React.FC = () => {
       <div className="status-group">
         <span>Chapas: {cutting.totalSheets}</span>
         <span>Barrotes: {cutting.totalBars}</span>
+        <span title={`Área exposta para pintura — Chapas ${paintArea.sheetM2.toFixed(2)} m² • Maciça ${paintArea.lumberM2.toFixed(2)} m²`}>
+          Pintura: {paintArea.totalM2.toFixed(2)} m²
+        </span>
         <span>Peso est.: {model.weight.totalBenchKg} kg</span>
         <span style={{ color: 'var(--primary)', fontWeight: 700 }}>
           Orçamento: {formatBRL(totalCost)}

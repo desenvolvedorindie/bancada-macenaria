@@ -3,6 +3,7 @@ import { buildBoschMiterSaw254 } from '../miterSawGcm254';
 import { computeMiterCleatLocalZ } from '../../utils/engine/dimensions';
 import type { SceneBuildContext } from './sceneBuildTypes';
 import type { TopLayoutData } from './topLayoutComputed';
+import { buildMiterCoverAssembly, buildStowedCoverOnShelf } from './miterCoverHelper';
 
 export function buildMiterSawAndStandSection(ctx: SceneBuildContext, layout: TopLayoutData) {
   const { config, dims } = ctx.model;
@@ -28,7 +29,11 @@ export function buildMiterSawAndStandSection(ctx: SceneBuildContext, layout: Top
     miterOpenLeft,
     miterOpenRight,
     miterCenterX,
-    miterCenterZ
+    miterCenterZ,
+    mCutMinX,
+    mCutMaxX,
+    mCutMinZ,
+    mCutMaxZ
   } = layout;
 
   const miterTableH = 0.1;
@@ -61,6 +66,7 @@ export function buildMiterSawAndStandSection(ctx: SceneBuildContext, layout: Top
       ctx.selectableMeshes.push(m);
     }
   });
+  miterModel.visible = !config.closeMiterCutout;
   ctx.miterSawGroup.add(miterModel);
 
   if (!hasMiterCutout) return;
@@ -433,4 +439,37 @@ export function buildMiterSawAndStandSection(ctx: SceneBuildContext, layout: Top
   }
 
   ctx.miterSawGroup.add(standGroup);
+
+  if (config.closeMiterCutout) {
+    buildMiterCoverAssembly(ctx, layout, {
+      effTopTM,
+      miterTableH,
+      miterBaseY,
+      pedT,
+      standX0,
+      standX1,
+      standZ0,
+      standZ1
+    });
+    if (config.includeLowerShelf) {
+      const standSpanX = standX1 - standX0;
+      const standSpanZ = standZ1 - standZ0;
+      const coverW = Math.max(0.12, mCutMaxX - mCutMinX - 0.008);
+      const coverD = Math.max(0.12, mCutMaxZ - mCutMinZ - 0.004);
+      buildStowedCoverOnShelf(ctx, {
+        cx: (standX0 + standX1) / 2,
+        cz: (standZ0 + standZ1) / 2,
+        botW: standSpanX,
+        botD: standSpanZ,
+        riserH: Math.max(0.015, miterTableH - effTopTM - pedT),
+        riserL: Math.max(0.1, Math.min(standSpanZ - 0.004, coverD - 0.02)),
+        coverW,
+        coverD,
+        holes: layout.miterCoverDogHolePoints,
+        cutCenterX: (mCutMinX + mCutMaxX) / 2,
+        cutCenterZ: (mCutMinZ + mCutMaxZ) / 2,
+        labelPrefix: 'miter_cover'
+      });
+    }
+  }
 }

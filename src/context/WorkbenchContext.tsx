@@ -24,6 +24,7 @@ import {
 } from '../types/workbench';
 import { syncPurchasesFromModel } from '../utils/bomSync';
 import { computeAllCuttingPlans, resolveSheetDimensions } from '../utils/cuttingGroups';
+import { getUrlParam, setUrlParams } from '../utils/urlState';
 import { computeWorkbenchModel } from '../utils/workbenchEngine';
 import { DEFAULT_GROUP_VISIBILITY, WorkbenchContextValue } from './workbenchContextTypes';
 
@@ -69,7 +70,15 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [projects, setProjects] = useState<WorkbenchProject[]>(initialData.projects);
   const [activeProjectId, setActiveProjectId] = useState<string>(initialData.activeProjectId);
 
-  const [viewMode, setViewMode] = useState<ViewMode>('3d');
+  const [viewMode, setViewMode] = useState<ViewMode>(() => {
+    const t = getUrlParam('tab');
+    const valid: ViewMode[] = ['3d', 'cutting', 'materials', 'weights', 'execution', 'tools', 'guide'];
+    return valid.includes(t as ViewMode) ? (t as ViewMode) : '3d';
+  });
+
+  useEffect(() => {
+    setUrlParams({ tab: viewMode });
+  }, [viewMode]);
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     try {
       return window.localStorage.getItem('bancada_theme') === 'light' ? 'light' : 'dark';
@@ -242,8 +251,16 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             Math.round(merged.workingHeightMm - 340 - strH / 2 - merged.shelfThicknessMm)
           );
         }
+        let nextCuttingSettings = p.cuttingSettings;
+        if (patch.tTrackBarLengthMm !== undefined && p.cuttingSettings.barGroupOverrides) {
+          const filteredOverrides = Object.fromEntries(
+            Object.entries(p.cuttingSettings.barGroupOverrides).filter(([k]) => !k.startsWith('ttrack::'))
+          );
+          nextCuttingSettings = { ...p.cuttingSettings, barGroupOverrides: filteredOverrides };
+        }
         return {
           ...p,
+          cuttingSettings: nextCuttingSettings,
           config: {
             ...merged,
             tableLengthMm: Math.min(merged.tableLengthMm, maxL),

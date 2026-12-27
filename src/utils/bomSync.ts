@@ -102,7 +102,7 @@ export function syncPurchasesFromModel(
   }
 
   const tTrackPlan = cutting.linearPlans.find((lp) => lp.groupKey === 'ttrack::19x9.5');
-  const tTrackBarLenM = resolveBarLengthMm(settings, 'ttrack::19x9.5') / 1000;
+  const tTrackBarLenM = (tTrackPlan ? tTrackPlan.barLengthMm : resolveBarLengthMm(settings, 'ttrack::19x9.5')) / 1000;
 
   // 3. Ferragens & Insumos
   for (const hw of model.hardware) {

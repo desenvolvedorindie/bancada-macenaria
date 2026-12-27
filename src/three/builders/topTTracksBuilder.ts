@@ -41,11 +41,12 @@ export function buildTopTTracksSection(ctx: SceneBuildContext, layout: TopLayout
     customKey = 'hw_ttrack'
   ) => {
     const h = 0.0095;
-    const parts = lenM > 1.001 ? Math.ceil(lenM / 1.0) : 1;
+    const maxBarM = Math.max(0.2, (config.tTrackBarLengthMm ?? 1000) / 1000);
+    const parts = lenM > maxBarM + 0.001 ? Math.ceil(lenM / maxBarM) : 1;
     let rem = lenM;
     let cursor = -lenM / 2;
     for (let p = 1; p <= parts; p++) {
-      const segLen = parts === 1 ? lenM : Math.min(1.0, rem);
+      const segLen = parts === 1 ? lenM : Math.min(maxBarM, rem);
       rem -= segLen;
       const visualSegLen = segLen;
       const segCenterOffset = cursor + segLen / 2;

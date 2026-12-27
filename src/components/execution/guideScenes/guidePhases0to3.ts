@@ -5,7 +5,14 @@ import type { SceneBuildContext } from '../../../three/builders/sceneBuildTypes'
 import { computeTopLayoutData } from '../../../three/builders/topLayoutComputed';
 import { buildDetailedHardwareKit } from './guideHardwareKit';
 import { buildGuidePhase2to3 } from './guidePhases2to3';
-import { buildBenchOverview, buildMachinedTopGroup, GuideSceneContext } from './guideSceneTypes';
+import {
+  buildBenchOverview,
+  buildMachinedTopGroup,
+  createGoingmakeJig,
+  createGuideBadgeSprite,
+  createGuideMiniSceneCtx,
+  GuideSceneContext
+} from './guideSceneTypes';
 
 export function buildGuidePhase0to3(ctx: GuideSceneContext, stepId: string): THREE.Group | null {
   const { model, L, D, topT, frameL, apronT, apronH, legW, legD, legH, shelfT, woodMat, darkWoodMat, topMat, accentMat } = ctx;
@@ -15,7 +22,37 @@ export function buildGuidePhase0to3(ctx: GuideSceneContext, stepId: string): THR
   if (stepId === 'fase-0-intro') return buildBenchOverview(ctx, false);
   if (stepId === 'f0-1') return buildBenchOverview(ctx, true);
 
-  if (stepId === 'f0-2' || stepId === 'f1-1') {
+  if (stepId === 'f0-2') {
+    const g = new THREE.Group();
+    const sheetPlans = ctx.cutting?.sheetPlans ?? [];
+    if (sheetPlans.length > 0) {
+      const gapX = 0.22;
+      const totalSpanX = sheetPlans.reduce((acc, sp) => acc + ((sp.sheets[0]?.sheetWidthMm ?? 2440) / 1000) * 0.45, 0) + (sheetPlans.length - 1) * gapX;
+      let xCur = -totalSpanX / 2;
+      sheetPlans.forEach((sp, gIdx) => {
+        const sw = ((sp.sheets[0]?.sheetWidthMm ?? 2440) / 1000) * 0.45;
+        const sh = ((sp.sheets[0]?.sheetHeightMm ?? 1220) / 1000) * 0.45;
+        const pt = Math.max(0.014, (sp.thicknessMm / 1000) * 1.4);
+        const cx = xCur + sw / 2;
+        xCur += sw + gapX;
+        const mat = gIdx % 2 === 0 ? topMat : darkWoodMat;
+        for (let q = 0; q < sp.totalSheets; q++) {
+          const m = new THREE.Mesh(new THREE.BoxGeometry(sw, pt, sh), mat);
+          m.position.set(cx, -0.25 + q * (pt + 0.025), 0);
+          m.userData.animType = 'float';
+          m.userData.floatIdx = gIdx * 4 + q;
+          m.userData.baseY = m.position.y;
+          g.add(m);
+        }
+        const badge = createGuideBadgeSprite(`${sp.totalSheets}× ${sp.thicknessMm} mm`);
+        badge.position.set(cx, -0.25 + sp.totalSheets * (pt + 0.025) + 0.14, 0);
+        g.add(badge);
+      });
+    }
+    return g;
+  }
+
+  if (stepId === 'f1-1') {
     const g = new THREE.Group();
     const sheets: Array<{ size: [number, number, number]; y: number; mat: THREE.Material }> = [
       { size: [L, cfg.topThicknessMm / 1000, D], y: 0.44, mat: topMat }
@@ -43,30 +80,26 @@ export function buildGuidePhase0to3(ctx: GuideSceneContext, stepId: string): THR
 
   if (stepId === 'f0-lumber') {
     const g = new THREE.Group();
-    for (let i = 0; i < 4; i++) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(legW, legH, legD), woodMat);
-      leg.position.set((i - 1.5) * 0.18, 0.12, -0.34);
-      g.add(leg);
+    const lumberPlans = (ctx.cutting?.linearPlans ?? []).filter((lp) => !lp.groupKey.startsWith('ttrack::'));
+    if (lumberPlans.length > 0) {
+      let zCur = -((lumberPlans.length - 1) * 0.28) / 2;
+      lumberPlans.forEach((lp, idx) => {
+        const bl = Math.min(2.2, (lp.barLengthMm / 1000) * 0.65);
+        const bw = Math.max(0.024, lp.widthMm / 1000);
+        const bt = Math.max(0.024, lp.thicknessMm / 1000);
+        const mat = idx % 2 === 0 ? woodMat : darkWoodMat;
+        for (let q = 0; q < lp.totalBars; q++) {
+          const m = new THREE.Mesh(new THREE.BoxGeometry(bl, bt, bw), mat);
+          m.position.set(0, -0.22 + q * (bt + 0.016), zCur);
+          g.add(m);
+        }
+        const badge = createGuideBadgeSprite(`${lp.totalBars}× ${lp.sectionLabel}`);
+        badge.position.set(0, -0.22 + lp.totalBars * (bt + 0.016) + 0.12, zCur);
+        g.add(badge);
+        zCur += Math.max(0.24, bw + 0.14);
+      });
+      return g;
     }
-    const crossL = dims.legCrossRailLength / 1000;
-    for (const z of [0.02, 0.16]) {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(crossL, dims.railH / 1000, dims.railT / 1000), darkWoodMat);
-      rail.position.set(0, -0.18, z);
-      g.add(rail);
-    }
-    const strL = dims.stretcherLength / 1000;
-    const strCount = cfg.stretcherCount ?? 1;
-    for (let i = 0; i < strCount; i++) {
-      const str = new THREE.Mesh(new THREE.BoxGeometry(strL, dims.strH / 1000, dims.strT / 1000), woodMat);
-      str.position.set(0, -0.18, 0.32 + i * 0.14);
-      g.add(str);
-    }
-    const wl = new THREE.Mesh(
-      new THREE.BoxGeometry(dims.wallLedgerLength / 1000, dims.wallLedgerH / 1000, dims.wallLedgerT / 1000),
-      darkWoodMat
-    );
-    wl.position.set(0, -0.18, 0.62);
-    g.add(wl);
     return g;
   }
 
@@ -75,7 +108,57 @@ export function buildGuidePhase0to3(ctx: GuideSceneContext, stepId: string): THR
   }
 
   // FASE 1: Cortes & Usinagem de Chapas
-  if (stepId === 'fase-1-intro') return buildBenchOverview(ctx, false);
+  if (stepId === 'fase-1-intro') {
+    const g = new THREE.Group();
+    const { steelMat, chromeMat } = ctx;
+    const sheet = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.032, 1.15), topMat);
+    sheet.position.set(0, -0.05, 0);
+    g.add(sheet);
+
+    // Trilho guia + rasgo de corte da serra circular
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.01, 0.13), steelMat);
+    rail.position.set(0, -0.028, -0.26);
+    const kerf = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.004, 0.008), accentMat);
+    kerf.position.set(0, -0.032, -0.185);
+    g.add(rail, kerf);
+
+    // Serra Circular de Trilho animada
+    const sawGroup = new THREE.Group();
+    const sawBodyMat = new THREE.MeshStandardMaterial({ color: '#0284c7', roughness: 0.35, metalness: 0.25 });
+    const sawBase = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.01, 0.17), steelMat);
+    const sawHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.04, 24, 1, false, 0, Math.PI), sawBodyMat);
+    sawHousing.rotation.x = Math.PI / 2;
+    sawHousing.position.set(0, 0.05, 0.055);
+    const sawMotor = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.16, 16), sawBodyMat);
+    sawMotor.rotation.x = Math.PI / 2;
+    sawMotor.position.set(-0.02, 0.08, -0.03);
+    const sawBlade = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.082, 0.005, 24), chromeMat);
+    sawBlade.rotation.x = Math.PI / 2;
+    sawBlade.position.set(0, 0.012, 0.075);
+    sawGroup.add(sawBase, sawHousing, sawMotor, sawBlade);
+    sawGroup.position.set(0, -0.018, -0.26);
+    sawGroup.userData = { animType: 'sawPass', baseX: 0, rangeX: 0.7, blade: sawBlade };
+    g.add(sawGroup);
+
+    // Canal / rebaixo fresado + Tupia Manual animada
+    const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.004, 0.36), accentMat);
+    pocket.position.set(0.15, -0.032, 0.28);
+    g.add(pocket);
+
+    const routerGroup = new THREE.Group();
+    const routerMat = new THREE.MeshStandardMaterial({ color: '#0d9488', roughness: 0.35, metalness: 0.3 });
+    const rBase = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.014, 24), steelMat);
+    const rBody = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.15, 20), routerMat);
+    rBody.position.set(0, 0.08, 0);
+    const rBit = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.04, 10), chromeMat);
+    rBit.position.set(0, -0.012, 0);
+    routerGroup.add(rBase, rBody, rBit);
+    routerGroup.position.set(0.15, -0.025, 0.28);
+    routerGroup.userData = { animType: 'routerPass', baseX: 0.15, baseZ: 0.28, rangeX: 0.24, rangeZ: 0.12, bit: rBit };
+    g.add(routerGroup);
+
+    return g;
+  }
 
   if (stepId === 'f1-double') {
     const g = new THREE.Group();
@@ -182,13 +265,22 @@ export function buildGuidePhase0to3(ctx: GuideSceneContext, stepId: string): THR
 
   if (stepId === 'f1-dogholes') {
     const layout = computeTopLayoutData(model);
-    return buildMachinedTopGroup(ctx, layout, {
+    const g = buildMachinedTopGroup(ctx, layout, {
       withSawCutout: true,
       withRouterCutout: true,
       withMiterCutout: true,
       withDogHoles: true,
       highlightDogHoles: true
     });
+    const edgeRefM = (cfg.dogHoleEdgeGuideMm ?? 96) / 1000;
+    const refX = L / 2 - edgeRefM;
+    const refZ = D / 2 - edgeRefM;
+    const jigGroup = createGoingmakeJig();
+    jigGroup.position.set(refX, topT / 2 + 0.004, refZ);
+    const badge = createGuideBadgeSprite(`INÍCIO: FRONTAL DIREITO (${cfg.dogHoleEdgeGuideMm ?? 96} mm)`);
+    badge.position.set(refX - 0.14, topT / 2 + 0.14, refZ);
+    g.add(jigGroup, badge);
+    return g;
   }
 
   if (stepId === 'f1-ttrack') {
@@ -198,7 +290,8 @@ export function buildGuidePhase0to3(ctx: GuideSceneContext, stepId: string): THR
       withRouterCutout: true,
       withMiterCutout: true,
       withDogHoles: cfg.includeDogHoles,
-      withTTracks: true
+      withTTracks: true,
+      highlightTTracks: true
     });
   }
 
@@ -210,60 +303,7 @@ export function buildGuidePhase0to3(ctx: GuideSceneContext, stepId: string): THR
   ) {
     const layout = computeTopLayoutData(model);
     const apronGroup = new THREE.Group();
-    const noop = () => {};
-    const miniCtx: SceneBuildContext = {
-      model,
-      topGroup: new THREE.Group(),
-      apronGroup,
-      leftLegPivot: new THREE.Group(),
-      rightLegPivot: new THREE.Group(),
-      centralStretcherMesh: new THREE.Group(),
-      lowerShelfGroup: new THREE.Group(),
-      bottomShelfGroup: new THREE.Group(),
-      wallMountGroup: new THREE.Group(),
-      tableSawGroup: new THREE.Group(),
-      routerGroup: new THREE.Group(),
-      miterSawGroup: new THREE.Group(),
-      humanGroup: new THREE.Group(),
-      woodTexH: ctx.darkWoodMat.map as THREE.CanvasTexture,
-      woodTexV: ctx.woodMat.map as THREE.CanvasTexture,
-      topTex: ctx.topMat.map as THREE.CanvasTexture,
-      hingeSteelMat: ctx.chromeMat,
-      metalDarkMat: ctx.steelMat,
-      makeWoodMat: (tex) => new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7, metalness: 0.04 }),
-      makeTopMat: () => ctx.topMat,
-      tagPart: (mesh, key, label) => {
-        mesh.userData.guideKey = key;
-        mesh.userData.guideLabel = label;
-      },
-      tagHardware: noop,
-      registerExplode: noop,
-      latchLevers: [],
-      shelfLatchBars: [],
-      flipCasterPivots: [],
-      legMovingHingeLeaves: [],
-      topPocketScrews: [],
-      selectableMeshes: []
-    };
-    buildApronSection(miniCtx, layout);
-
-    const isFront = stepId === 'f1-apron-front-ttrack' || stepId === 'f1-apron-front-dogs';
-    for (let i = apronGroup.children.length - 1; i >= 0; i--) {
-      const ch = apronGroup.children[i];
-      const lbl = (ch.userData.guideLabel as string) || '';
-      const key = (ch.userData.guideKey as string) || '';
-      const keep = isFront
-        ? lbl.includes('(Frontal)') || lbl.includes('Trilho T-Track Frontal')
-        : key === 'apron_side' || lbl.includes('Trilho T-Track Lateral');
-      if (!keep) {
-        apronGroup.remove(ch);
-      }
-    }
-
-    const frameD = dims.frameD / 1000;
-    apronGroup.position.set(0, apronH / 2, isFront ? -(frameD / 2 - apronT / 2) : 0);
-    const g = new THREE.Group();
-    g.add(apronGroup);
+    buildApronSection(createGuideMiniSceneCtx(ctx, { apronGroup }), layout);
 
     const frameOffsetZ = layout.isBackOnlyOverhang ? layout.ovM / 2 : 0;
     const miterNotchDepthM = layout.hasMiterCutout ? Math.max(0, 0.05 - topT) : 0;
@@ -275,6 +315,29 @@ export function buildGuidePhase0to3(ctx: GuideSceneContext, stepId: string): THR
       ...(leftSideFree ? [-1] : []),
       ...(rightSideFree ? [1] : [])
     ];
+
+    const isFront = stepId === 'f1-apron-front-ttrack' || stepId === 'f1-apron-front-dogs';
+    for (let i = apronGroup.children.length - 1; i >= 0; i--) {
+      const ch = apronGroup.children[i];
+      const lbl = (ch.userData.guideLabel as string) || '';
+      const key = (ch.userData.guideKey as string) || '';
+      const keepSide =
+        (key === 'apron_side' || lbl.includes('Trilho T-Track Lateral')) &&
+        !(ch.position.x < -0.1 && !leftSideFree) &&
+        !(ch.position.x > 0.1 && !rightSideFree);
+      const keep = isFront
+        ? lbl.includes('(Frontal)') || lbl.includes('Trilho T-Track Frontal')
+        : keepSide;
+      if (!keep) {
+        apronGroup.remove(ch);
+      }
+    }
+
+    const frameD = dims.frameD / 1000;
+    const singleSideShiftX = !isFront && freeSideSigns.length === 1 ? -freeSideSigns[0] * (frameL / 2 - apronT / 2) : 0;
+    apronGroup.position.set(singleSideShiftX, apronH / 2, isFront ? -(frameD / 2 - apronT / 2) : 0);
+    const g = new THREE.Group();
+    g.add(apronGroup);
 
     if (stepId === 'f1-apron-front-ttrack') {
       const ring = new THREE.Mesh(
@@ -290,27 +353,44 @@ export function buildGuidePhase0to3(ctx: GuideSceneContext, stepId: string): THR
           new THREE.BoxGeometry(apronT + 0.02, 0.032, frameD + 0.02),
           new THREE.MeshBasicMaterial({ color: '#38bdf8', wireframe: true })
         );
-        ring.position.set(sx * (frameL / 2 - apronT / 2), -apronH / 2 + 0.035, 0);
+        ring.position.set(sx * (frameL / 2 - apronT / 2) + singleSideShiftX, -apronH / 2 + 0.035, 0);
         ring.userData.animType = 'pulse';
         g.add(ring);
       }
     } else if (stepId === 'f1-apron-front-dogs') {
+      const edgeRefM = (cfg.dogHoleEdgeGuideMm ?? 96) / 1000;
+      const dogY = apronH / 2 - Math.max(0.064, apronH / 3);
       const ring = new THREE.Mesh(
         new THREE.BoxGeometry(frameL - 0.1, 0.04, apronT + 0.02),
         new THREE.MeshBasicMaterial({ color: '#38bdf8', wireframe: true })
       );
-      ring.position.set(0, apronH / 2 - apronH * (1 / 3), 0);
+      ring.position.set(0, dogY, 0);
       ring.userData.animType = 'pulse';
-      g.add(ring);
+      const jig = createGoingmakeJig();
+      jig.rotation.x = Math.PI / 2;
+      jig.position.set(frameL / 2 - edgeRefM, dogY, apronT / 2 + 0.004);
+      const badge = createGuideBadgeSprite(`INÍCIO: DIREITA (${cfg.dogHoleEdgeGuideMm ?? 96} mm) • 64 mm DO TOPO`);
+      badge.position.set(frameL / 2 - edgeRefM - 0.18, apronH / 2 + 0.14, apronT / 2 + 0.02);
+      g.add(ring, jig, badge);
     } else {
+      const edgeRefM = (cfg.dogHoleEdgeGuideMm ?? 96) / 1000;
+      const dogY = apronH / 2 - Math.max(0.064, apronH / 3);
       for (const sx of freeSideSigns) {
         const ring = new THREE.Mesh(
           new THREE.BoxGeometry(apronT + 0.02, 0.04, frameD - 0.1),
           new THREE.MeshBasicMaterial({ color: '#38bdf8', wireframe: true })
         );
-        ring.position.set(sx * (frameL / 2 - apronT / 2), apronH / 2 - apronH * (1 / 3), 0);
+        ring.position.set(sx * (frameL / 2 - apronT / 2) + singleSideShiftX, dogY, 0);
         ring.userData.animType = 'pulse';
-        g.add(ring);
+        const jigHolder = new THREE.Group();
+        const jig = createGoingmakeJig();
+        jig.rotation.x = Math.PI / 2;
+        jigHolder.add(jig);
+        jigHolder.rotation.y = sx * (Math.PI / 2);
+        jigHolder.position.set(sx * (frameL / 2 + 0.004) + singleSideShiftX, dogY, frameOffsetZ + (dims.innerFrameD / 2000 - edgeRefM));
+        const badge = createGuideBadgeSprite(`INÍCIO: DIREITA (${cfg.dogHoleEdgeGuideMm ?? 96} mm) • 64 mm DO TOPO`);
+        badge.position.set(sx * (frameL / 2 + 0.06) + singleSideShiftX, apronH / 2 + 0.14, frameOffsetZ + (dims.innerFrameD / 2000 - edgeRefM));
+        g.add(ring, jigHolder, badge);
       }
     }
     void frameOffsetZ;
@@ -321,38 +401,7 @@ export function buildGuidePhase0to3(ctx: GuideSceneContext, stepId: string): THR
     const layout = computeTopLayoutData(model);
     const lowerShelfGroup = new THREE.Group();
     const bottomShelfGroup = new THREE.Group();
-    const noop = () => {};
-    const miniCtx: SceneBuildContext = {
-      model,
-      topGroup: new THREE.Group(),
-      apronGroup: new THREE.Group(),
-      leftLegPivot: new THREE.Group(),
-      rightLegPivot: new THREE.Group(),
-      centralStretcherMesh: new THREE.Group(),
-      lowerShelfGroup,
-      bottomShelfGroup,
-      wallMountGroup: new THREE.Group(),
-      tableSawGroup: new THREE.Group(),
-      routerGroup: new THREE.Group(),
-      miterSawGroup: new THREE.Group(),
-      humanGroup: new THREE.Group(),
-      woodTexH: ctx.darkWoodMat.map as THREE.CanvasTexture,
-      woodTexV: ctx.woodMat.map as THREE.CanvasTexture,
-      topTex: ctx.topMat.map as THREE.CanvasTexture,
-      hingeSteelMat: ctx.chromeMat,
-      metalDarkMat: ctx.steelMat,
-      makeWoodMat: (tex) => new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7, metalness: 0.04 }),
-      makeTopMat: () => ctx.topMat,
-      tagPart: noop,
-      tagHardware: noop,
-      registerExplode: noop,
-      latchLevers: [],
-      shelfLatchBars: [],
-      flipCasterPivots: [],
-      legMovingHingeLeaves: [],
-      topPocketScrews: [],
-      selectableMeshes: []
-    };
+    const miniCtx = createGuideMiniSceneCtx(ctx, { lowerShelfGroup, bottomShelfGroup });
 
     const frameOffsetZ = layout.isBackOnlyOverhang ? layout.ovM / 2 : 0;
     buildShelvesSection(miniCtx, {
@@ -385,6 +434,45 @@ export function buildGuidePhase0to3(ctx: GuideSceneContext, stepId: string): THR
     const targetGroup = stepId === 'f1-shelf' ? lowerShelfGroup : bottomShelfGroup;
     targetGroup.position.set(0, 0, -frameOffsetZ);
     g.add(targetGroup);
+
+    const hlMat = new THREE.MeshBasicMaterial({ color: '#38bdf8', wireframe: true });
+    const addHlBox = (w: number, d: number, x: number, z: number) => {
+      const box = new THREE.Mesh(new THREE.BoxGeometry(w, shelfT + 0.012, d), hlMat);
+      box.position.set(x, 0, z);
+      box.userData.animType = 'pulse';
+      g.add(box);
+    };
+    const shL = dims.lowerShelfLength / 1000;
+    const shD = dims.lowerShelfDepth / 1000;
+    if (stepId === 'f1-shelf') {
+      const topHandleX = cfg.includeBottomShelf ? shL * 0.14 : shL * 0.28;
+      const handleZ = dims.strT / 1000 / 2 + 0.024;
+      for (const sx of [-1, 1]) addHlBox(0.095, 0.048, sx * topHandleX, handleZ);
+      const wingX = shL * 0.28;
+      const strCount = cfg.stretcherCount ?? 1;
+      const strPairZ = Math.min(dims.legCrossRailLength / 2000 - dims.strT / 1000 - 0.04, (dims.legCrossRailLength / 1000) * 0.28);
+      for (const bx of [-wingX, wingX]) {
+        for (const bz of strCount === 2 ? [-strPairZ, strPairZ] : [0]) {
+          const wHole = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, shelfT + 0.014, 12), accentMat);
+          wHole.position.set(bx, 0, bz);
+          wHole.userData.animType = 'pulse';
+          g.add(wHole);
+        }
+      }
+      if ((cfg.lowerShelfCleatDirection ?? 'transversal') === 'full') {
+        const nX = legW + 0.008;
+        const nD = legD + 0.008;
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) addHlBox(nX, nD, sx * (shL / 2 - nX / 2), sz * (shD / 2 - nD / 2));
+      }
+    } else {
+      const bL = (dims.innerFrameL - 4) / 1000;
+      const bD = (dims.innerFrameD - 4) / 1000;
+      const nX = legW + 0.004;
+      const nD = legD + 0.004;
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) addHlBox(nX, nD, sx * (bL / 2 - nX / 2), sz * (bD / 2 - nD / 2));
+      const bHandleX = Math.min(shL * 0.28, Math.max(0.18, bL * 0.22));
+      for (const sx of [-1, 1]) addHlBox(0.095, 0.048, sx * bHandleX, 0);
+    }
     return g;
   }
 

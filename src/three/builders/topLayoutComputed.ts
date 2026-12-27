@@ -84,6 +84,8 @@ export interface TopLayoutData {
   filterTrackX: (zPos: number, baseIntervals: Array<[number, number]>) => Array<[number, number]>;
   filterTrackZ: (xPos: number, baseIntervals: Array<[number, number]>) => Array<[number, number]>;
   dogHolePoints: Array<{ x: number; z: number; r: number }>;
+  miterCoverDogHolePoints: Array<{ x: number; z: number; r: number }>;
+  sawCoverDogHolePoints: Array<{ x: number; z: number; r: number }>;
 }
 
 export function computeTopLayoutData(model: BenchGeometryModel): TopLayoutData {
@@ -393,6 +395,8 @@ export function computeTopLayoutData(model: BenchGeometryModel): TopLayoutData {
   const ribXsM = computeCenterRibXsMm(config, dims).map((xMm) => xMm / 1000);
   const strT = dims.strT / 1000;
   const dogHolePoints: Array<{ x: number; z: number; r: number }> = [];
+  const miterCoverDogHolePoints: Array<{ x: number; z: number; r: number }> = [];
+  const sawCoverDogHolePoints: Array<{ x: number; z: number; r: number }> = [];
   if (config.includeDogHoles) {
     for (let ix = 0; ix < countX; ix++) {
       const hx = startX + ix * spacing;
@@ -401,7 +405,17 @@ export function computeTopLayoutData(model: BenchGeometryModel): TopLayoutData {
       }
       for (let iz = 0; iz < countZ; iz++) {
         const hz = startZ + iz * spacing;
-        if (hasSawCutout && hx >= cutMinX - dogHoleR - 0.015 && hx <= cutMaxX + dogHoleR + 0.015 && hz >= cutMinZ - dogHoleR - 0.015) continue;
+        if (hasSawCutout && hx >= cutMinX - dogHoleR - 0.015 && hx <= cutMaxX + dogHoleR + 0.015 && hz >= cutMinZ - dogHoleR - 0.015) {
+          if (
+            hx >= cutMinX + dogHoleR + 0.015 &&
+            hx <= cutMaxX - dogHoleR - 0.015 &&
+            hz >= cutMinZ + dogHoleR + 0.015 &&
+            hz <= cutMaxZ - dogHoleR - 0.015
+          ) {
+            sawCoverDogHolePoints.push({ x: hx, z: hz, r: dogHoleR });
+          }
+          continue;
+        }
         if (
           hasRouterCutout &&
           hx >= rMinX - dogHoleR - 0.015 &&
@@ -412,14 +426,23 @@ export function computeTopLayoutData(model: BenchGeometryModel): TopLayoutData {
           continue;
         if (
           hasMiterCutout &&
-          hx >= mCutMinX - dogHoleR - 0.015 &&
-          hx <= mCutMaxX + dogHoleR + 0.015 &&
-          hz >= mCutMinZ - dogHoleR - 0.015 &&
-          hz <= mCutMaxZ + dogHoleR + 0.015
-        )
+          hx >= mCutMinX - dogHoleR - 0.004 &&
+          hx <= mCutMaxX + dogHoleR + 0.004 &&
+          hz >= mCutMinZ - dogHoleR - 0.004 &&
+          hz <= mCutMaxZ + dogHoleR + 0.004
+        ) {
+          if (
+            hx >= mCutMinX + dogHoleR + 0.015 &&
+            hx <= mCutMaxX - dogHoleR - 0.015 &&
+            hz >= mCutMinZ + dogHoleR + 0.015 &&
+            hz <= mCutMaxZ - dogHoleR - 0.015
+          ) {
+            miterCoverDogHolePoints.push({ x: hx, z: hz, r: dogHoleR });
+          }
           continue;
+        }
         if (config.includeTTrack) {
-          const ttMargin = dogHoleR + 0.016;
+          const ttMargin = dogHoleR + 0.010;
           if (Math.abs(hz - tTrackBackZ) < ttMargin && activeBackSegs.some(([x0, x1]) => hx >= x0 - ttMargin && hx <= x1 + ttMargin)) continue;
           if (Math.abs(hz - tTrackMidZ) < ttMargin && activeMidSegs.some(([x0, x1]) => hx >= x0 - ttMargin && hx <= x1 + ttMargin)) continue;
           if (activeLShapeTransSegs.some((t) => Math.abs(hx - t.x) < ttMargin && hz >= t.z0 - ttMargin && hz <= t.z1 + ttMargin)) continue;
@@ -444,6 +467,6 @@ export function computeTopLayoutData(model: BenchGeometryModel): TopLayoutData {
     countX, countZ, startX, startZ, lastZ,
     tTrackLayout, isZoned, isLShape, cornerLen, cornerGap,
     tTrackBackZ, tTrackMidZ, tTrackFrontZ, hasFrontLine, transLeftX, transRightX,
-    tTrackLeftBound, tTrackRightBound, zonedTransTracks, filterTrackX, filterTrackZ, dogHolePoints
+    tTrackLeftBound, tTrackRightBound, zonedTransTracks, filterTrackX, filterTrackZ, dogHolePoints, miterCoverDogHolePoints, sawCoverDogHolePoints
   };
 }

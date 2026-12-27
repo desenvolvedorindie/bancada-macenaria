@@ -1,24 +1,31 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pause, Play, RotateCcw, SkipBack, SkipForward, Volume2, VolumeX } from 'lucide-react';
 import { useWorkbench } from '../../context/WorkbenchContext';
+import { getUrlParam, setUrlParams } from '../../utils/urlState';
 import { ExecutionGuideTreeNav } from './ExecutionGuideTreeNav';
 import { ExecutionLiveThreeStage } from './ExecutionLiveThreeStage';
 import { buildLiveSlides, fetchNeuralTtsBlobUrl, pickPtBrVoice } from './executionGuideTts';
 import { buildExecutionPhases } from './executionPhasesBuilder';
 
 export const ExecutionGuideWorkspace: React.FC = () => {
-  const { model } = useWorkbench();
+  const { model, cutting } = useWorkbench();
   const { config: cfg, dims } = model;
 
-  const phases = useMemo(() => buildExecutionPhases(cfg, dims, []), [cfg, dims]);
-  const [selectedPhaseId, setSelectedPhaseId] = useState<string>(phases[0]?.id ?? 'fase-0');
+  const phases = useMemo(() => buildExecutionPhases(cfg, dims, [], cutting, model.hardware), [cfg, dims, cutting, model.hardware]);
+  const [selectedPhaseId, setSelectedPhaseId] = useState<string>(() => {
+    const p = getUrlParam('gPhase');
+    return p && phases.some((ph) => ph.id === p) ? p : (phases[0]?.id ?? 'fase-0');
+  });
   const activePhase = useMemo(
     () => phases.find((p) => p.id === selectedPhaseId) ?? phases[0],
     [phases, selectedPhaseId]
   );
 
   const slides = useMemo(() => (activePhase ? buildLiveSlides(activePhase) : []), [activePhase]);
-  const [slideIdx, setSlideIdx] = useState(0);
+  const [slideIdx, setSlideIdx] = useState(() => {
+    const raw = Number(getUrlParam('gSlide'));
+    return Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : 0;
+  });
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [speechRate, setSpeechRate] = useState(1.0);
@@ -31,7 +38,11 @@ export const ExecutionGuideWorkspace: React.FC = () => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const fallbackTimerRef = useRef<number | null>(null);
   const audioCacheRef = useRef<Map<string, Promise<string | null>>>(new Map());
-  const pendingSlideIdxRef = useRef<number>(0);
+  const pendingSlideIdxRef = useRef<number>(Math.max(0, Math.floor(Number(getUrlParam('gSlide')) || 0)));
+
+  useEffect(() => {
+    setUrlParams({ gPhase: selectedPhaseId, gSlide: String(slideIdx) });
+  }, [selectedPhaseId, slideIdx]);
 
   useEffect(() => {
     const cache = audioCacheRef.current;
@@ -253,7 +264,7 @@ export const ExecutionGuideWorkspace: React.FC = () => {
       {/* Área principal em tela cheia: Cena 3D + Card HUD + Controles */}
       <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0, background: '#0b111a' }}>
         <div style={{ position: 'relative', flex: 1, minHeight: 0 }}>
-          <ExecutionLiveThreeStage model={model} activeStepId={activeSlide.id} isPlaying={isPlaying} />
+          <ExecutionLiveThreeStage model={model} cutting={cutting} activeStepId={activeSlide.id} isPlaying={isPlaying} />
 
           {/* Badge superior esquerdo com medidas ativas */}
           <div
@@ -344,7 +355,15 @@ export const ExecutionGuideWorkspace: React.FC = () => {
               {activeSlide.title}
             </div>
             <div style={{ fontSize: 13.5, color: '#cbd5e1', lineHeight: 1.45, marginBottom: 12 }}>
-              {activeSlide.detail}
+              {activeSlide.detail.includes('\n') ? (
+                <ul style={{ margin: 0, paddingLeft: 16, display: 'flex', flexDirection: 'column', gap: 3 }}>
+                  {activeSlide.detail.split('\n').map((line, i) => (
+                    <li key={i}>{line}</li>
+                  ))}
+                </ul>
+              ) : (
+                activeSlide.detail
+              )}
             </div>
             {activeSlide.safetyTip && (
               <div

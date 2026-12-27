@@ -119,7 +119,9 @@ export function computeWeightAnalysis(
     'hw_caster_bolts',
     'hw_ttrack',
     'hw_ttrack_corner',
-    'hw_vise'
+    'hw_vise',
+    'hw_power_strip',
+    'hw_edge_banding'
   ]);
   const removableHardwareIds = new Set([
     'hw_table_saw',
@@ -127,7 +129,7 @@ export function computeWeightAnalysis(
     'hw_miter_saw',
     'hw_bench_dogs'
   ]);
-  const wallHardwareIds = new Set(['hw_latches', 'hw_wall_anchors']);
+  const wallHardwareIds = new Set(['hw_latches', 'hw_wall_anchors', 'hw_safety_chains', 'hw_safety_chain_hooks', 'hw_uhmw_tape']);
 
   for (const hw of model.hardware) {
     if (!benchHardwareIds.has(hw.id) && !removableHardwareIds.has(hw.id) && !wallHardwareIds.has(hw.id)) continue;

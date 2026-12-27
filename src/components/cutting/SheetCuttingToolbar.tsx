@@ -1,5 +1,5 @@
 import React from 'react';
-import { Plus, Printer, RefreshCw } from 'lucide-react';
+import { Download, Plus, Printer, RefreshCw } from 'lucide-react';
 import { SHEET_STANDARDS } from '../../data/catalogs';
 import { SheetGroupOverride, SheetStandardId } from '../../types/workbench';
 import { MachiningCategory } from '../../utils/pieceMachining2D';
@@ -15,6 +15,7 @@ interface SheetCuttingToolbarProps {
   onToggleCategory: (cat: MachiningCategory) => void;
   onReoptimize: () => void;
   onAddBlankSheet: () => void;
+  onExportDxf: () => void;
   onPrint: () => void;
 }
 
@@ -42,6 +43,7 @@ export const SheetCuttingToolbar: React.FC<SheetCuttingToolbarProps> = ({
   onToggleCategory,
   onReoptimize,
   onAddBlankSheet,
+  onExportDxf,
   onPrint
 }) => {
   return (
@@ -158,6 +160,13 @@ export const SheetCuttingToolbar: React.FC<SheetCuttingToolbarProps> = ({
           <button className="btn" onClick={onAddBlankSheet}>
             <Plus size={13} /> Chapa
           </button>
+          <button
+            className="btn"
+            onClick={onExportDxf}
+            title="Exportar chapa atual em DXF R12 (mm) com layers CNC (OUTLINE, CUTOUTS, POCKETS, DRILLING)"
+          >
+            <Download size={13} /> Exportar DXF (CNC)
+          </button>
           <button className="btn btn-primary" onClick={onPrint}>
             <Printer size={13} /> Imprimir / PDF
           </button>
@@ -207,5 +216,91 @@ export const SheetMachiningLegend: React.FC<{
         <span>{item.label}</span>
       </label>
     ))}
+  </div>
+);
+
+interface SheetKpiGridProps {
+  thicknessMm: number;
+  material: string;
+  sheetW: number;
+  sheetH: number;
+  totalSheets: number;
+  totalPieces: number;
+  overallEfficiencyPct: number;
+  machiningSummary: {
+    dogHoles: number;
+    wallAnchorHoles: number;
+    latchBoltHoles: number;
+    pocketHoles: number;
+    cutoutsAndTracks: number;
+    totalCircularHoles: number;
+  };
+  paintGroupM2?: number;
+  paintTotalM2?: number;
+}
+
+export const SheetKpiGrid: React.FC<SheetKpiGridProps> = ({
+  thicknessMm,
+  material,
+  sheetW,
+  sheetH,
+  totalSheets,
+  totalPieces,
+  overallEfficiencyPct,
+  machiningSummary,
+  paintGroupM2,
+  paintTotalM2
+}) => (
+  <div className="kpi-grid">
+    <div className="kpi-card">
+      <span className="kpi-label">Chapa / Espessura</span>
+      <span className="kpi-value" style={{ fontSize: 15 }}>
+        {thicknessMm} mm
+      </span>
+      <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+        {material} ({sheetW}×{sheetH} mm)
+      </span>
+    </div>
+    <div className="kpi-card">
+      <span className="kpi-label">Chapas Comerciais</span>
+      <span className="kpi-value" style={{ color: 'var(--accent)' }}>
+        {totalSheets} un
+      </span>
+      <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+        {totalPieces} peças distribuídas
+      </span>
+    </div>
+    <div className="kpi-card">
+      <span className="kpi-label">Aproveitamento</span>
+      <span className="kpi-value" style={{ color: 'var(--success)' }}>
+        {overallEfficiencyPct.toFixed(1)}%
+      </span>
+      <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+        Perda: {(100 - overallEfficiencyPct).toFixed(1)}%
+      </span>
+    </div>
+    <div
+      className="kpi-card"
+      title={`Dog Holes: ${machiningSummary.dogHoles} • Chumbadores Parede: ${machiningSummary.wallAnchorHoles} • Ferrolhos: ${machiningSummary.latchBoltHoles} • Pocket Holes: ${machiningSummary.pocketHoles} • Recortes/Canais: ${machiningSummary.cutoutsAndTracks}`}
+    >
+      <span className="kpi-label">Usinagem</span>
+      <span className="kpi-value" style={{ fontSize: 15, color: 'var(--primary)' }}>
+        {machiningSummary.totalCircularHoles} furos
+      </span>
+      <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+        Pocket: {machiningSummary.pocketHoles} • Rasgos: {machiningSummary.cutoutsAndTracks}
+      </span>
+    </div>
+    {paintGroupM2 !== undefined && (
+      <div className="kpi-card">
+        <span className="kpi-label">Área Exposta (Pintura)</span>
+        <span className="kpi-value" style={{ fontSize: 15, color: '#38bdf8' }}>
+          {paintGroupM2.toFixed(2)} m²
+        </span>
+        <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+          Total projeto: {(paintTotalM2 ?? paintGroupM2).toFixed(2)} m²
+        </span>
+      </div>
+    )}
   </div>
 );

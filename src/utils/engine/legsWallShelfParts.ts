@@ -443,5 +443,58 @@ export function appendLegsWallAndShelfParts(
       1,
       `Base inferior rebaixada na frente do apoio • c/ 2 rasgos Pocket Hole p/ laterais e 2 furos Ø 8 mm passantes p/ prender a caixa na prateleira com parafuso e porca borboleta`
     );
+
+    const coverD = Math.max(120, Math.round(mbEng.mCutMaxZ - mbEng.mCutMinZ - 6));
+    const coverBottomW = Math.round(spanX);
+    const coverBottomD = Math.round(spanZ);
+    const coverRiserH = Math.max(15, 100 - dims.effectiveTopT - pedT);
+    const coverRiserL = Math.max(100, Math.min(coverBottomD - 4, coverD - 20));
+    addSheetPart(
+      'miter_cover_bottom',
+      'Base Inferior do Fechamento (Serra de Esquadria)',
+      'Prateleira Inferior',
+      coverBottomW,
+      coverBottomD,
+      pedT,
+      1,
+      `Base apoiada e parafusável sobre o apoio da serra de esquadria (${pedW} × ${pedD} mm)`
+    );
+    addSheetPart(
+      'miter_cover_riser',
+      'Lateral da Base de Fechamento (Serra de Esquadria)',
+      'Prateleira Inferior',
+      coverRiserL,
+      coverRiserH,
+      pedT,
+      2,
+      `2 laterais entre a base inferior do fechamento e o recorte reaproveitado do tampo (${dims.effectiveTopT} mm)`
+    );
+  }
+
+  if (config.includeTableSaw && config.includeLowerShelf && config.tableLengthMm >= 1100 && config.tableDepthMm >= 800) {
+    const pedT = config.shelfThicknessMm;
+    const shelfTopBelowTopMm =
+      config.workingHeightMm - config.stretcherHeightFromFloorMm - strH / 2 - config.shelfThicknessMm;
+    const sawRiserH = Math.max(20, Math.round(shelfTopBelowTopMm - dims.effectiveTopT - pedT));
+    addSheetPart(
+      'saw_cover_bottom',
+      'Base Inferior do Fechamento (Serra de Bancada)',
+      'Prateleira Inferior',
+      540,
+      520,
+      pedT,
+      1,
+      'Base apoiada e parafusável sobre a prateleira inferior no nicho da Bosch GTS 254'
+    );
+    addSheetPart(
+      'saw_cover_riser',
+      'Lateral da Base de Fechamento (Serra de Bancada)',
+      'Prateleira Inferior',
+      500,
+      sawRiserH,
+      pedT,
+      2,
+      `2 laterais entre a base inferior do fechamento e o recorte reaproveitado do tampo (${dims.effectiveTopT} mm)`
+    );
   }
 }

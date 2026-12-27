@@ -277,3 +277,47 @@ export function buildApronPanelWithCuts(ctx: SceneBuildContext, opts: ApronPanel
   ctx.registerExplode(innerMesh, expX, 0, expZ);
   ctx.apronGroup.add(innerMesh);
 }
+
+/** Régua elétrica 20A com botão de emergência na longarina frontal ao lado da Serra de Bancada. */
+export function addApronPowerStrip(
+  ctx: SceneBuildContext,
+  sawCenterX: number,
+  frameL: number,
+  frameD: number,
+  apronT: number,
+  apronH: number
+): void {
+  const stripW = 0.24;
+  const stripH = 0.044;
+  const stripD = 0.032;
+  const canPlaceLeft = sawCenterX - 0.345 - stripW - 0.04 > -frameL / 2 + apronT;
+  const stripX = canPlaceLeft ? sawCenterX - 0.345 - stripW / 2 - 0.04 : sawCenterX + 0.345 + stripW / 2 + 0.04;
+  const stripY = -Math.min(apronH * 0.52, apronH - 0.03);
+  const stripZ = frameD / 2 + stripD / 2;
+
+  const stripBody = new THREE.Mesh(
+    new THREE.BoxGeometry(stripW, stripH, stripD),
+    new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.45, metalness: 0.4 })
+  );
+  stripBody.position.set(stripX, stripY, stripZ);
+  ctx.tagHardware(stripBody, 'hw_power_strip');
+  ctx.apronGroup.add(stripBody);
+
+  const emgCollar = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.015, 0.015, 0.008, 12),
+    new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.4 })
+  );
+  emgCollar.rotation.x = Math.PI / 2;
+  emgCollar.position.set(stripX - stripW * 0.32, stripY, stripZ + stripD / 2 + 0.004);
+  ctx.tagHardware(emgCollar, 'hw_power_strip');
+  ctx.apronGroup.add(emgCollar);
+
+  const emgBtn = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.011, 0.011, 0.012, 12),
+    new THREE.MeshStandardMaterial({ color: '#ef4444', roughness: 0.35 })
+  );
+  emgBtn.rotation.x = Math.PI / 2;
+  emgBtn.position.set(stripX - stripW * 0.32, stripY, stripZ + stripD / 2 + 0.01);
+  ctx.tagHardware(emgBtn, 'hw_power_strip');
+  ctx.apronGroup.add(emgBtn);
+}

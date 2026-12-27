@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { getUrlParam, setUrlParams } from '../../utils/urlState';
 import { Download, Plus, Printer, RotateCcw, Search, Trash2 } from 'lucide-react';
 import { useWorkbench } from '../../context/WorkbenchContext';
 import { PurchaseCategory } from '../../types/workbench';
@@ -31,7 +32,16 @@ export const MaterialsWorkspace: React.FC = () => {
     resetDefaultPrices
   } = useWorkbench();
 
-  const [categoryFilter, setCategoryFilter] = useState<'Todas' | PurchaseCategory>('Todas');
+  const [categoryFilter, setCategoryFilter] = useState<'Todas' | PurchaseCategory>(() => {
+    const c = getUrlParam('matCat');
+    return c && CATEGORIES.includes(c as 'Todas' | PurchaseCategory)
+      ? (c as 'Todas' | PurchaseCategory)
+      : 'Todas';
+  });
+
+  useEffect(() => {
+    setUrlParams({ matCat: categoryFilter });
+  }, [categoryFilter]);
   const [search, setSearch] = useState('');
   const [showAddForm, setShowAddForm] = useState(false);
   const [newName, setNewName] = useState('');

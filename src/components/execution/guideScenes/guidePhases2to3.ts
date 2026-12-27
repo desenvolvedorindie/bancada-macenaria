@@ -38,7 +38,23 @@ export function buildGuidePhase2to3(ctx: GuideSceneContext, stepId: string): THR
         const hole = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, legD + 0.006, 12), accentMat);
         hole.rotation.x = Math.PI / 2;
         hole.position.set(x, dy, 0);
+        hole.userData.animType = 'pulse';
         g.add(hole);
+      }
+      if (cfg.flipCasters) {
+        const latchHole = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, legD + 0.008, 12), accentMat);
+        latchHole.rotation.x = Math.PI / 2;
+        latchHole.position.set(x, -legH / 2 + 0.025, 0);
+        latchHole.userData.animType = 'pulse';
+        g.add(latchHole);
+      } else {
+        for (const dx of [-0.016, 0.016]) {
+          for (const dz of [-0.016, 0.016]) {
+            const cHole = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.012, 10), accentMat);
+            cHole.position.set(x + dx, -legH / 2, dz);
+            g.add(cHole);
+          }
+        }
       }
     }
     return g;
@@ -86,6 +102,15 @@ export function buildGuidePhase2to3(ctx: GuideSceneContext, stepId: string): THR
         endNotch.position.set(sx * (strL / 2 - 0.045), -sH * 0.24, z);
         g.add(endNotch);
       }
+      if (cfg.includeLowerShelf) {
+        const wingX = (dims.lowerShelfLength / 1000) * 0.28;
+        for (const bx of [-wingX, wingX]) {
+          const hole = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, sH + 0.014, 12), accentMat);
+          hole.position.set(bx, 0, z);
+          hole.userData.animType = 'pulse';
+          g.add(hole);
+        }
+      }
     }
     return g;
   }
@@ -97,6 +122,12 @@ export function buildGuidePhase2to3(ctx: GuideSceneContext, stepId: string): THR
       const rib = new THREE.Mesh(new THREE.BoxGeometry(dims.strT / 1000, dims.strH / 1000, ribL), darkWoodMat);
       rib.position.set(x, 0, 0);
       g.add(rib);
+      for (const sz of [-1, 1]) {
+        const pHole = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, dims.strH / 1000 + 0.01, 10), accentMat);
+        pHole.position.set(x, 0, sz * (ribL / 2 - 0.035));
+        pHole.userData.animType = 'pulse';
+        g.add(pHole);
+      }
     }
     return g;
   }
@@ -108,10 +139,15 @@ export function buildGuidePhase2to3(ctx: GuideSceneContext, stepId: string): THR
       const bar = new THREE.Mesh(new THREE.BoxGeometry(barL, legW, legD), woodMat);
       bar.position.set(0, 0, z);
       g.add(bar);
-      for (const sx of [-barL * 0.35, barL * 0.35]) {
-        const hole = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, legW + 0.008, 12), accentMat);
-        hole.position.set(sx, 0, z);
-        g.add(hole);
+      for (const cx of [-barL * 0.38, barL * 0.38]) {
+        for (const dx of [-0.018, 0.018]) {
+          for (const dz of [-0.014, 0.014]) {
+            const hole = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.0045, legW + 0.01, 10), accentMat);
+            hole.position.set(cx + dx, 0, z + dz);
+            hole.userData.animType = 'pulse';
+            g.add(hole);
+          }
+        }
       }
     }
     return g;
@@ -128,41 +164,115 @@ export function buildGuidePhase2to3(ctx: GuideSceneContext, stepId: string): THR
       const hole = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, wlT + 0.008, 12), accentMat);
       hole.rotation.x = Math.PI / 2;
       hole.position.set(x, 0, 0);
+      hole.userData.animType = 'pulse';
       g.add(hole);
-    }
-    for (const x of [-wlL * 0.3, wlL * 0.3]) {
-      const block = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.045, 0.045), darkWoodMat);
-      block.position.set(x, -0.18, 0);
-      g.add(block);
     }
     return g;
   }
 
+  if (stepId === 'f2-latch-blocks') {
+    const g = new THREE.Group();
+    const bW = dims.railH / 1000;
+    const bH = 0.16;
+    const bT = dims.railT / 1000;
+    for (const x of [-0.18, 0.18]) {
+      const block = new THREE.Mesh(new THREE.BoxGeometry(bW, bH, bT), darkWoodMat);
+      block.position.set(x, 0, 0);
+      g.add(block);
+      // Furo superior escareado Ø 24 mm + passante Ø 10 mm
+      const cbHole = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, bT + 0.008, 16), accentMat);
+      cbHole.rotation.x = Math.PI / 2;
+      cbHole.position.set(x, 0.054, 0);
+      cbHole.userData.animType = 'pulse';
+      g.add(cbHole);
+      // 4 furos Ø 4 mm para chapa do trinco ferrolho 4"
+      for (const dx of [-0.012, 0.012]) {
+        for (const dy of [-0.042, 0.002]) {
+          const sHole = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, bT + 0.008, 10), accentMat);
+          sHole.rotation.x = Math.PI / 2;
+          sHole.position.set(x + dx, dy, 0);
+          g.add(sHole);
+        }
+      }
+    }
+    g.scale.setScalar(2.4);
+    return g;
+  }
+
   // FASE 3: Lixamento & Acabamento
-  if (stepId === 'fase-3-intro' || stepId === 'f3-0' || stepId === 'f3-1' || stepId === 'f3-2') {
+  if (stepId === 'f3-1-pinus') {
+    const g = new THREE.Group();
+    const barLen = Math.min(2.0, dims.stretcherLength / 1000);
+    for (let i = -1; i <= 1; i++) {
+      const bar = new THREE.Mesh(
+        new THREE.BoxGeometry(barLen, dims.strH / 1000, dims.strT / 1000),
+        woodMat
+      );
+      bar.position.set(0, 0, i * 0.14);
+      g.add(bar);
+    }
+    const sander = new THREE.Group();
+    const pad = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.075, 0.075, 0.018, 20),
+      new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.7 })
+    );
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.09, 18), accentMat);
+    body.position.set(0, 0.055, 0);
+    sander.add(pad, body);
+    sander.position.set(0, dims.strH / 2000 + 0.012, 0);
+    sander.userData.animType = 'orbitalSand';
+    sander.userData.rangeX = barLen * 0.42;
+    sander.userData.rangeZ = 0.14;
+    g.add(sander);
+    return g;
+  }
+
+  if (
+    stepId === 'fase-3-intro' ||
+    stepId === 'f3-0' ||
+    stepId === 'f3-1' ||
+    stepId === 'f3-1-plywood' ||
+    stepId === 'f3-edge-banding' ||
+    stepId === 'f3-2'
+  ) {
     const layout = computeTopLayoutData(model);
     const g = buildMachinedTopGroup(ctx, layout, {
       withSawCutout: true,
       withRouterCutout: true,
       withMiterCutout: true,
       withDogHoles: cfg.includeDogHoles,
-      withTTracks: cfg.includeTTrack
+      withTTracks: false,
+      highlightDogHoles: stepId === 'f3-0' && cfg.includeDogHoles
     });
 
     const lip = new THREE.Mesh(
       new THREE.BoxGeometry(L, 0.08, 0.036),
-      stepId === 'f3-0' || stepId === 'f3-2' ? accentMat : darkWoodMat
+      stepId === 'f3-2' ? accentMat : darkWoodMat
     );
     lip.position.set(0, -0.16, -D / 2);
     g.add(lip);
 
     if (stepId === 'f3-0') {
-      const edgeWire = new THREE.Mesh(
-        new THREE.BoxGeometry(L + 0.015, topT + 0.012, D + 0.015),
-        new THREE.MeshBasicMaterial({ color: '#38bdf8', wireframe: true })
-      );
-      g.add(edgeWire);
-    } else if (stepId === 'f3-1') {
+      // Destaca apenas a crista superior do Sarrafo Batente Frontal (R14/R4 mm) e as 4 arestas do tampo (quebra-quina R2-R3 mm)
+      const lipTopHl = new THREE.Mesh(new THREE.BoxGeometry(L + 0.008, 0.014, 0.042), accentMat);
+      lipTopHl.position.set(0, -0.16 + 0.04, -D / 2);
+      lipTopHl.userData.animType = 'pulse';
+      g.add(lipTopHl);
+
+      const hlMat = new THREE.MeshBasicMaterial({ color: '#38bdf8' });
+      for (const sz of [-1, 1]) {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(L, 0.006, 0.012), hlMat);
+        bar.position.set(0, topT / 2 + 0.003, sz * (D / 2 - 0.006));
+        bar.userData.animType = 'pulse';
+        g.add(bar);
+      }
+      for (const sx of [-1, 1]) {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.006, D), hlMat);
+        bar.position.set(sx * (L / 2 - 0.006), topT / 2 + 0.003, 0);
+        bar.userData.animType = 'pulse';
+        g.add(bar);
+      }
+    } else if (stepId === 'fase-3-intro') {
       const sander = new THREE.Group();
       const pad = new THREE.Mesh(
         new THREE.CylinderGeometry(0.075, 0.075, 0.018, 20),
@@ -176,14 +286,117 @@ export function buildGuidePhase2to3(ctx: GuideSceneContext, stepId: string): THR
       sander.userData.rangeX = L * 0.34;
       sander.userData.rangeZ = D * 0.28;
       g.add(sander);
+
+      // Lata de Verniz Stain + Rolo de Acabamento animado
+      const canMat = new THREE.MeshStandardMaterial({ color: '#1d4ed8', metalness: 0.4, roughness: 0.35 });
+      const can = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.14, 20), canMat);
+      can.position.set(-L * 0.38, topT / 2 + 0.07, D * 0.32);
+      g.add(can);
+
+      const rollerGroup = new THREE.Group();
+      const roller = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.024, 0.024, 0.18, 16),
+        new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: 0.5 })
+      );
+      roller.rotation.x = Math.PI / 2;
+      const handle = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.01, 0.01, 0.16, 10),
+        new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.6 })
+      );
+      handle.rotation.z = Math.PI / 4;
+      handle.position.set(0.07, 0.06, 0);
+      rollerGroup.add(roller, handle);
+      rollerGroup.position.set(0, topT / 2 + 0.026, -D * 0.26);
+      rollerGroup.userData = { animType: 'sawPass', baseX: 0, rangeX: L * 0.32 };
+      g.add(rollerGroup);
+    } else if (stepId === 'f3-1' || stepId === 'f3-1-plywood') {
+      const sander = new THREE.Group();
+      const pad = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.075, 0.075, 0.018, 20),
+        new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.7 })
+      );
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.09, 18), accentMat);
+      body.position.set(0, 0.055, 0);
+      sander.add(pad, body);
+      sander.position.set(0, topT / 2 + 0.012, 0);
+      sander.userData.animType = 'orbitalSand';
+      sander.userData.rangeX = L * 0.34;
+      sander.userData.rangeZ = D * 0.28;
+      g.add(sander);
+    } else if (stepId === 'f3-edge-banding') {
+      const bandHlMat = new THREE.MeshBasicMaterial({ color: '#38bdf8', wireframe: true });
+      const frontBand = new THREE.Mesh(new THREE.BoxGeometry(L + 0.01, topT + 0.01, 0.012), bandHlMat);
+      frontBand.position.set(0, 0, D / 2);
+      frontBand.userData.animType = 'pulse';
+      g.add(frontBand);
+      for (const sx of [-1, 1]) {
+        const sideBand = new THREE.Mesh(new THREE.BoxGeometry(0.012, topT + 0.01, D + 0.01), bandHlMat);
+        sideBand.position.set(sx * (L / 2), 0, 0);
+        sideBand.userData.animType = 'pulse';
+        g.add(sideBand);
+      }
     } else if (stepId === 'f3-2') {
-      const pivotStrip = new THREE.Mesh(
-        new THREE.BoxGeometry(L, topT + 0.012, 0.06),
+      const uhmwHl = new THREE.Mesh(
+        new THREE.BoxGeometry(L + 0.01, 0.028, 0.014),
         new THREE.MeshBasicMaterial({ color: '#38bdf8', wireframe: true })
       );
-      pivotStrip.position.set(0, 0, -D / 2 + 0.03);
+      uhmwHl.position.set(0, 0, -D / 2);
+      uhmwHl.userData.animType = 'pulse';
+      g.add(uhmwHl);
+      // Madeiras maciças (pernas e travessas) ao lado para selagem/verniz
+      for (let i = 0; i < 4; i++) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(legW, legD, Math.min(0.85, legH)), woodMat);
+        leg.position.set(-L * 0.32 + i * (legW + 0.06), -0.02, D / 2 + 0.28);
+        g.add(leg);
+      }
+      const str = new THREE.Mesh(
+        new THREE.BoxGeometry(Math.min(L * 0.85, dims.stretcherLength / 1000), dims.strH / 1000, dims.strT / 1000),
+        darkWoodMat
+      );
+      str.position.set(0, -0.02, D / 2 + 0.56);
+      g.add(str);
+
+      // Destaque na borda traseira do tampo e crista do batente (área de giro + cera)
+      const pivotStrip = new THREE.Mesh(
+        new THREE.BoxGeometry(L, topT + 0.012, 0.055),
+        new THREE.MeshBasicMaterial({ color: '#f59e0b', wireframe: true })
+      );
+      pivotStrip.position.set(0, 0, -D / 2 + 0.028);
       pivotStrip.userData.animType = 'pulse';
       g.add(pivotStrip);
+
+      // Lata de verniz + rolo aplicador animado + aplicador de cera no batente
+      const can = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.065, 0.065, 0.14, 20),
+        new THREE.MeshStandardMaterial({ color: '#1d4ed8', metalness: 0.4, roughness: 0.35 })
+      );
+      can.position.set(-L * 0.38, topT / 2 + 0.07, D * 0.32);
+      g.add(can);
+
+      const rollerGroup = new THREE.Group();
+      const roller = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.024, 0.024, 0.18, 16),
+        new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: 0.45 })
+      );
+      roller.rotation.x = Math.PI / 2;
+      const rHandle = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.01, 0.01, 0.15, 10),
+        new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.6 })
+      );
+      rHandle.rotation.z = Math.PI / 4;
+      rHandle.position.set(0.065, 0.055, 0);
+      rollerGroup.add(roller, rHandle);
+      rollerGroup.position.set(0, topT / 2 + 0.026, 0);
+      rollerGroup.userData = { animType: 'orbitalSand', rangeX: L * 0.3, rangeZ: D * 0.24 };
+      g.add(rollerGroup);
+
+      const waxPad = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.045, 0.045, 0.024, 18),
+        new THREE.MeshStandardMaterial({ color: '#fde047', roughness: 0.4 })
+      );
+      waxPad.position.set(0, -0.16 + 0.052, -D / 2);
+      waxPad.userData = { animType: 'sawPass', baseX: 0, rangeX: L * 0.4 };
+      g.add(waxPad);
     }
     return g;
   }

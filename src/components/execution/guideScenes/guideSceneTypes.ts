@@ -1,11 +1,14 @@
 import * as THREE from 'three';
 import { SHEET_MATERIAL_CATALOG, WOOD_SPECIES_CATALOG } from '../../../data/catalogs';
 import { BenchGeometryModel } from '../../../types/workbench';
+import type { ProjectCuttingSummary } from '../../../utils/cuttingGroups';
+import type { SceneBuildContext } from '../../../three/builders/sceneBuildTypes';
 import { computeTopLayoutData, TopLayoutData } from '../../../three/builders/topLayoutComputed';
 import { createWoodTexture } from '../../../three/textures';
 
 export interface GuideSceneContext {
   model: BenchGeometryModel;
+  cutting?: ProjectCuttingSummary;
   L: number;
   D: number;
   H: number;
@@ -28,7 +31,98 @@ export interface GuideSceneContext {
   wallMat: THREE.MeshStandardMaterial;
 }
 
-export function createGuideSceneContext(model: BenchGeometryModel): GuideSceneContext {
+export function createGuideMiniSceneCtx(
+  ctx: GuideSceneContext,
+  overrides: Partial<SceneBuildContext> = {}
+): SceneBuildContext {
+  const noop = () => {};
+  return {
+    model: ctx.model,
+    topGroup: new THREE.Group(),
+    apronGroup: new THREE.Group(),
+    leftLegPivot: new THREE.Group(),
+    rightLegPivot: new THREE.Group(),
+    centralStretcherMesh: new THREE.Group(),
+    lowerShelfGroup: new THREE.Group(),
+    bottomShelfGroup: new THREE.Group(),
+    wallMountGroup: new THREE.Group(),
+    tableSawGroup: new THREE.Group(),
+    routerGroup: new THREE.Group(),
+    miterSawGroup: new THREE.Group(),
+    humanGroup: new THREE.Group(),
+    woodTexH: ctx.darkWoodMat.map as THREE.CanvasTexture,
+    woodTexV: ctx.woodMat.map as THREE.CanvasTexture,
+    topTex: ctx.topMat.map as THREE.CanvasTexture,
+    hingeSteelMat: ctx.chromeMat,
+    metalDarkMat: ctx.steelMat,
+    makeWoodMat: (tex) => new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7, metalness: 0.04 }),
+    makeTopMat: () => ctx.topMat,
+    tagPart: (mesh, key, label) => {
+      mesh.userData.guideKey = key;
+      mesh.userData.guideLabel = label;
+    },
+    tagHardware: noop,
+    registerExplode: noop,
+    latchLevers: [],
+    shelfLatchBars: [],
+    flipCasterPivots: [],
+    legMovingHingeLeaves: [],
+    topPocketScrews: [],
+    selectableMeshes: [],
+    ...overrides
+  };
+}
+
+export function createGoingmakeJig(): THREE.Group {
+  const jigMat = new THREE.MeshStandardMaterial({ color: '#18181b', roughness: 0.4, metalness: 0.6 });
+  const jigGroup = new THREE.Group();
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.008, 0.11), jigMat);
+  const armX = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.006, 0.028), jigMat);
+  armX.position.set(-0.1, 0, 0);
+  const armZ = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.006, 0.24), jigMat);
+  armZ.position.set(0, 0, -0.1);
+  const refRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.022, 0.004, 10, 24),
+    new THREE.MeshBasicMaterial({ color: '#38bdf8' })
+  );
+  refRing.rotation.x = Math.PI / 2;
+  refRing.position.set(0, 0.008, 0);
+  refRing.userData.animType = 'pulse';
+  jigGroup.add(plate, armX, armZ, refRing);
+  return jigGroup;
+}
+
+export function createGuideBadgeSprite(text: string): THREE.Sprite {
+  const canvas = document.createElement('canvas');
+  const ctx2d = canvas.getContext('2d')!;
+  const font = 'bold 26px "JetBrains Mono", monospace';
+  ctx2d.font = font;
+  const textW = Math.ceil(ctx2d.measureText(text).width);
+  canvas.width = textW + 32;
+  canvas.height = 48;
+  ctx2d.font = font;
+  ctx2d.fillStyle = 'rgba(15, 23, 42, 0.92)';
+  ctx2d.strokeStyle = '#38bdf8';
+  ctx2d.lineWidth = 3;
+  ctx2d.beginPath();
+  ctx2d.roundRect(2, 2, canvas.width - 4, canvas.height - 4, 10);
+  ctx2d.fill();
+  ctx2d.stroke();
+  ctx2d.fillStyle = '#f8fafc';
+  ctx2d.textAlign = 'center';
+  ctx2d.textBaseline = 'middle';
+  ctx2d.fillText(text, canvas.width / 2, canvas.height / 2 + 1);
+  const tex = new THREE.CanvasTexture(canvas);
+  const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false }));
+  spr.scale.set(canvas.width * 0.0022, canvas.height * 0.0022, 1);
+  spr.renderOrder = 20;
+  return spr;
+}
+
+export function createGuideSceneContext(
+  model: BenchGeometryModel,
+  cutting?: ProjectCuttingSummary
+): GuideSceneContext {
   const { config: cfg, dims } = model;
   const L = cfg.tableLengthMm / 1000;
   const D = cfg.tableDepthMm / 1000;
@@ -51,6 +145,7 @@ export function createGuideSceneContext(model: BenchGeometryModel): GuideSceneCo
 
   return {
     model,
+    cutting,
     L, D, H, topT, frameL, frameD, apronT, apronH, legW, legD, legH, shelfT,
     woodMat: new THREE.MeshStandardMaterial({ map: woodTexV, roughness: 0.7, metalness: 0.04 }),
     darkWoodMat: new THREE.MeshStandardMaterial({ map: woodTexH, roughness: 0.72, metalness: 0.04 }),
@@ -86,6 +181,7 @@ export function buildMachinedTopGroup(
     withDogHoles?: boolean;
     withTTracks?: boolean;
     highlightDogHoles?: boolean;
+    highlightTTracks?: boolean;
   }
 ): THREE.Group {
   const { L, D, topT, topMat, accentMat } = ctx;
@@ -200,6 +296,15 @@ export function buildMachinedTopGroup(
   g.add(new THREE.Mesh(geo, topMat));
 
   if (opts.withTTracks && ctx.model.config.includeTTrack) {
+    const tCol =
+      ctx.model.config.tTrackColor === 'blue'
+        ? '#2563eb'
+        : ctx.model.config.tTrackColor === 'red'
+          ? '#dc2626'
+          : '#e2e8f0';
+    const trackMat = opts.highlightTTracks
+      ? accentMat
+      : new THREE.MeshStandardMaterial({ color: tCol, metalness: 0.65, roughness: 0.3 });
     const showBack = !layout.isZoned || !layout.hasMiterCutout || !layout.miterIsRot90;
     const backSegs = showBack
       ? layout.filterTrackX(layout.tTrackBackZ, [[layout.tTrackLeftBound, layout.tTrackRightBound]])
@@ -218,7 +323,7 @@ export function buildMachinedTopGroup(
       [layout.tTrackMidZ, midSegs]
     ] as Array<[number, Array<[number, number]>]>) {
       for (const [x0, x1] of segs) {
-        const bar = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 0.01, 0.019), accentMat);
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 0.01, 0.019), trackMat);
         bar.position.set((x0 + x1) / 2, topT / 2 + 0.001, zPos);
         g.add(bar);
       }
@@ -227,14 +332,14 @@ export function buildMachinedTopGroup(
     if (layout.isZoned) {
       for (const tr of layout.zonedTransTracks) {
         for (const [z0, z1] of layout.filterTrackZ(tr.x, [[tr.z0, tr.z1]])) {
-          const bar = new THREE.Mesh(new THREE.BoxGeometry(0.019, 0.01, z1 - z0), accentMat);
+          const bar = new THREE.Mesh(new THREE.BoxGeometry(0.019, 0.01, z1 - z0), trackMat);
           bar.position.set(tr.x, topT / 2 + 0.001, (z0 + z1) / 2);
           g.add(bar);
           if (
             showBack &&
             (Math.abs(z0 - (layout.tTrackBackZ + 0.05)) < 0.005 || Math.abs(z1 - (layout.tTrackBackZ - 0.05)) < 0.005)
           ) {
-            const inter = new THREE.Mesh(new THREE.BoxGeometry(0.019, 0.01, 0.1), accentMat);
+            const inter = new THREE.Mesh(new THREE.BoxGeometry(0.019, 0.01, 0.1), trackMat);
             inter.position.set(tr.x, topT / 2 + 0.001, layout.tTrackBackZ);
             g.add(inter);
           }
@@ -242,7 +347,7 @@ export function buildMachinedTopGroup(
             layout.hasFrontLine &&
             (Math.abs(z0 - (layout.tTrackFrontZ + 0.05)) < 0.005 || Math.abs(z1 - (layout.tTrackFrontZ - 0.05)) < 0.005)
           ) {
-            const inter = new THREE.Mesh(new THREE.BoxGeometry(0.019, 0.01, 0.1), accentMat);
+            const inter = new THREE.Mesh(new THREE.BoxGeometry(0.019, 0.01, 0.1), trackMat);
             inter.position.set(tr.x, topT / 2 + 0.001, layout.tTrackFrontZ);
             g.add(inter);
           }
@@ -262,15 +367,15 @@ export function buildMachinedTopGroup(
             Math.abs(layout.mCutCenterX - sideX) < 0.55);
         if (miterBlocksSide) continue;
         for (const [z0, z1] of layout.filterTrackZ(sideX, [[layout.tTrackBackZ + 0.05, endFrontZ]])) {
-          const bar = new THREE.Mesh(new THREE.BoxGeometry(0.019, 0.01, z1 - z0), accentMat);
+          const bar = new THREE.Mesh(new THREE.BoxGeometry(0.019, 0.01, z1 - z0), trackMat);
           bar.position.set(sideX, topT / 2 + 0.001, (z0 + z1) / 2);
           g.add(bar);
         }
-        const interBack = new THREE.Mesh(new THREE.BoxGeometry(0.019, 0.01, 0.1), accentMat);
+        const interBack = new THREE.Mesh(new THREE.BoxGeometry(0.019, 0.01, 0.1), trackMat);
         interBack.position.set(sideX, topT / 2 + 0.001, layout.tTrackBackZ);
         g.add(interBack);
         if (layout.hasFrontLine) {
-          const interFront = new THREE.Mesh(new THREE.BoxGeometry(0.019, 0.01, 0.1), accentMat);
+          const interFront = new THREE.Mesh(new THREE.BoxGeometry(0.019, 0.01, 0.1), trackMat);
           interFront.position.set(sideX, topT / 2 + 0.001, layout.tTrackFrontZ);
           g.add(interFront);
         }

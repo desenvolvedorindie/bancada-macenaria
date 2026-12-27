@@ -1,3 +1,5 @@
+@import './planarWorkspaces.css';
+
 :root {
   --bg-primary: #0f141c;
   --bg-elevated: #141c28;
@@ -472,73 +474,4 @@ input[type="range"] {
   font-size: 12px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
   max-width: 260px;
-}
-
-/* Planar Workspaces (Cutting & Materials) */
-.planar-workspace {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  overflow: hidden;
-  background: var(--bg-primary);
-}
-
-.data-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12px;
-}
-
-.data-table th,
-.data-table td {
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--border-color);
-  text-align: left;
-}
-
-.data-table th {
-  background: var(--bg-surface-alt);
-  color: var(--text-muted);
-  font-weight: 700;
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  position: sticky;
-  top: 0;
-  z-index: 2;
-}
-
-.data-table tr:hover td {
-  background: var(--bg-surface-alt);
-}
-
-.kpi-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 10px;
-}
-
-.kpi-card {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.kpi-label {
-  font-size: 11px;
-  color: var(--text-muted);
-  font-weight: 600;
-  text-transform: uppercase;
-}
-
-.kpi-value {
-  font-size: 18px;
-  font-weight: 800;
-  font-family: var(--font-mono);
-  color: var(--text-main);
 }

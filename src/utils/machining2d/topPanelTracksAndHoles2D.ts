@@ -398,7 +398,7 @@ export function appendTopTracksAndDogHoles2D(
   }
 
   if (config.includeDogHoles) {
-    const ttMargin = r + 16;
+    const ttMargin = r + 10;
 
     for (let ix = 0; ix < countX; ix++) {
       const hx = startX + ix * spacing;
@@ -408,7 +408,12 @@ export function appendTopTracksAndDogHoles2D(
       for (let iz = 0; iz < countY; iz++) {
         const hy = startY + iz * spacing;
         if (hasSaw && hx >= cutX0 - r - 15 && hx <= cutX1 + r + 15 && hy >= cutY0 - r - 15) {
-          continue;
+          const insideSawCover =
+            hx >= cutX0 + r + 15 &&
+            hx <= cutX1 - r - 15 &&
+            hy >= cutY0 + r + 15 &&
+            hy <= D - r - 15;
+          if (!insideSawCover) continue;
         }
         if (
           hasRouter &&
@@ -421,12 +426,17 @@ export function appendTopTracksAndDogHoles2D(
         }
         if (
           hasMiter &&
-          hx >= mCutX0 - r - 15 &&
-          hx <= mCutX1 + r + 15 &&
-          hy >= mCutY0 - r - 15 &&
-          hy <= mCutY1 + r + 15
+          hx >= mCutX0 - r - 4 &&
+          hx <= mCutX1 + r + 4 &&
+          hy >= mCutY0 - r - 4 &&
+          hy <= mCutY1 + r + 4
         ) {
-          continue;
+          const insideCover =
+            hx >= mCutX0 + r + 15 &&
+            hx <= mCutX1 - r - 15 &&
+            hy >= mCutY0 + r + 15 &&
+            hy <= mCutY1 - r - 15;
+          if (!insideCover) continue;
         }
         if (config.includeTTrack) {
           if (

@@ -28,14 +28,18 @@ describe('weightAnalysis — Pesos, Esforço e Segurança dos Rodízios', () => 
   });
 
   it('detecta alerta e sobrecarga nos rodízios conforme carga útil simulada', () => {
-    const model = computeWorkbenchModel(DEFAULT_WORKBENCH_CONFIG); // 4 × 75 kg = 300 kg
-    const ok = computeWeightAnalysis(model, 100);
+    const model = computeWorkbenchModel(DEFAULT_WORKBENCH_CONFIG);
+    const base = computeWeightAnalysis(model, 0);
+    const warnPayload = Math.round(base.castersTotalCapacityKg * 0.88 - base.totalBenchKg);
+    const overPayload = Math.round(base.castersTotalCapacityKg * 1.15 - base.totalBenchKg);
+
+    const ok = computeWeightAnalysis(model, 50);
     expect(ok.casterStatus).toBe('ok');
 
-    const warn = computeWeightAnalysis(model, 210);
+    const warn = computeWeightAnalysis(model, warnPayload);
     expect(warn.casterStatus).toBe('warning');
 
-    const over = computeWeightAnalysis(model, 350);
+    const over = computeWeightAnalysis(model, overPayload);
     expect(over.casterStatus).toBe('overload');
     expect(over.remainingPayloadKg).toBeLessThan(0);
   });

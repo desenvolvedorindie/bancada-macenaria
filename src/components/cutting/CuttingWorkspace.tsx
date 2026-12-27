@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useWorkbench } from '../../context/WorkbenchContext';
+import { getUrlParam, setUrlParams } from '../../utils/urlState';
 import { BenchPart } from '../../types/workbench';
+import { computeExposedPaintAreaM2, getPartCuttingGroupKey } from '../../utils/cuttingGroups';
 import { LinearCutting1DPanel } from './LinearCutting1DPanel';
 import { PartsListPanel } from './PartsListPanel';
 import { SheetCutting2DPanel } from './SheetCutting2DPanel';
@@ -15,53 +17,59 @@ export const CuttingWorkspace: React.FC = () => {
     setSelectedPartKey
   } = useWorkbench();
 
+  const paintArea = useMemo(
+    () => computeExposedPaintAreaM2(model.parts, Boolean(currentProject.config.doubleTop)),
+    [model.parts, currentProject.config.doubleTop]
+  );
+
   const groupTabs = useMemo(() => {
-    const sheets = cutting.sheetPlans.map((p) => ({
-      key: p.groupKey,
-      kind: 'sheet' as const,
-      label: `Chapa ${p.material} ${p.thicknessMm} mm (${p.totalSheets})`
-    }));
-    const bars = cutting.linearPlans.map((lp) => ({
-      key: lp.groupKey,
-      kind: 'lumber' as const,
-      label: lp.groupKey.startsWith('ttrack::')
-        ? `Trilho T-Track ${lp.sectionLabel} (${lp.totalBars})`
-        : lp.thicknessMm <= 25 && lp.widthMm >= 70
-          ? `Tábua ${lp.sectionLabel} (${lp.totalBars})`
-          : `Barrote ${lp.sectionLabel} (${lp.totalBars})`
-    }));
+    const sheets = cutting.sheetPlans.map((p) => {
+      const m2 = paintArea.byGroup[p.groupKey];
+      return {
+        key: p.groupKey,
+        kind: 'sheet' as const,
+        label: `Chapa ${p.material} ${p.thicknessMm} mm (${p.totalSheets})${m2 ? ` • ${m2.toFixed(2)} m²` : ''}`
+      };
+    });
+    const bars = cutting.linearPlans.map((lp) => {
+      const m2 = !lp.groupKey.startsWith('ttrack::') ? paintArea.byGroup[lp.groupKey] : undefined;
+      return {
+        key: lp.groupKey,
+        kind: 'lumber' as const,
+        label: lp.groupKey.startsWith('ttrack::')
+          ? `Trilho T-Track ${lp.sectionLabel} (${lp.totalBars})`
+          : lp.thicknessMm <= 25 && lp.widthMm >= 70
+            ? `Tábua ${lp.sectionLabel} (${lp.totalBars})${m2 ? ` • ${m2.toFixed(2)} m²` : ''}`
+            : `Barrote ${lp.sectionLabel} (${lp.totalBars})${m2 ? ` • ${m2.toFixed(2)} m²` : ''}`
+      };
+    });
     return [...sheets, ...bars].sort((a, b) =>
       a.label.localeCompare(b.label, 'pt-BR', { numeric: true })
     );
-  }, [cutting]);
+  }, [cutting, paintArea]);
 
-  const [activeGroupKey, setActiveGroupKey] = useState<string>(groupTabs[0]?.key ?? '');
+  const [activeGroupKey, setActiveGroupKey] = useState<string>(() => {
+    const k = getUrlParam('cutGroup');
+    return k && groupTabs.some((t) => t.key === k) ? k : (groupTabs[0]?.key ?? '');
+  });
 
   useEffect(() => {
     if (!groupTabs.some((t) => t.key === activeGroupKey) && groupTabs.length > 0) {
       setActiveGroupKey(groupTabs[0].key);
+    } else if (activeGroupKey) {
+      setUrlParams({ cutGroup: activeGroupKey });
     }
   }, [groupTabs, activeGroupKey]);
 
   const handleSelectPart = (part: BenchPart) => {
     setSelectedPartKey(part.key);
-    if (part.kind === 'sheet') {
-      const key = `sheet::${part.material}::${part.thicknessMm}`;
-      if (groupTabs.some((t) => t.key === key)) setActiveGroupKey(key);
-    } else {
-      const isPineBoard200 =
-        part.key === 'wall_ledger_back_bottom' || part.key === 'wall_ledger_back_top';
-      const isPineBoard100 =
-        part.key === 'wall_ledger_lip' && Math.max(part.thicknessMm, part.widthMm) <= 100;
-      const secW = Math.min(part.thicknessMm, part.widthMm);
-      const secH = isPineBoard200 ? 200 : isPineBoard100 ? 100 : Math.max(part.thicknessMm, part.widthMm);
-      const key = `lumber::${part.material}::${secW}x${secH}`;
-      if (groupTabs.some((t) => t.key === key)) setActiveGroupKey(key);
-    }
+    const key = getPartCuttingGroupKey(part);
+    if (groupTabs.some((t) => t.key === key)) setActiveGroupKey(key);
   };
 
   const activeSheetPlan = cutting.sheetPlans.find((p) => p.groupKey === activeGroupKey);
   const activeLinearPlan = cutting.linearPlans.find((p) => p.groupKey === activeGroupKey);
+  const activeGroupM2 = paintArea.byGroup[activeGroupKey];
 
   return (
     <div className="planar-workspace">
@@ -83,16 +91,41 @@ export const CuttingWorkspace: React.FC = () => {
         }}
       >
         {/* Abas de Grupos de Material (Chapas 2D e Barrotes 1D) */}
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          {groupTabs.map((tab) => (
-            <button
-              key={tab.key}
-              className={`btn ${activeGroupKey === tab.key ? 'active' : ''}`}
-              onClick={() => setActiveGroupKey(tab.key)}
-            >
-              {tab.label}
-            </button>
-          ))}
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {groupTabs.map((tab) => (
+              <button
+                key={tab.key}
+                className={`btn ${activeGroupKey === tab.key ? 'active' : ''}`}
+                onClick={() => setActiveGroupKey(tab.key)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+          <div
+            title="Área total exposta para pintura/seladora (desconta faces coladas, encostadas na parede e o topo do quadro sob o tampo)"
+            style={{
+              fontSize: 12,
+              padding: '5px 10px',
+              borderRadius: 6,
+              background: 'rgba(56, 189, 248, 0.12)',
+              border: '1px solid rgba(56, 189, 248, 0.35)',
+              color: '#bae6fd',
+              whiteSpace: 'nowrap'
+            }}
+          >
+            Pintura:{' '}
+            {activeGroupM2 !== undefined && (
+              <>
+                <strong>{activeGroupM2.toFixed(2)} m²</strong> (grupo) •{' '}
+              </>
+            )}
+            <strong>{paintArea.totalM2.toFixed(2)} m²</strong> total{' '}
+            <span style={{ opacity: 0.8, fontSize: 11 }}>
+              (Chapas {paintArea.sheetM2.toFixed(2)} m² • Maciça {paintArea.lumberM2.toFixed(2)} m²)
+            </span>
+          </div>
         </div>
 
         {activeSheetPlan && (
@@ -104,6 +137,8 @@ export const CuttingWorkspace: React.FC = () => {
             onUpdateSettings={updateCuttingSettings}
             selectedPartKey={selectedPartKey}
             onSelectPartKey={setSelectedPartKey}
+            paintGroupM2={activeGroupM2}
+            paintTotalM2={paintArea.totalM2}
           />
         )}
 
@@ -116,6 +151,8 @@ export const CuttingWorkspace: React.FC = () => {
             onUpdateSettings={updateCuttingSettings}
             selectedPartKey={selectedPartKey}
             onSelectPartKey={setSelectedPartKey}
+            paintGroupM2={activeGroupM2}
+            paintTotalM2={paintArea.totalM2}
           />
         )}
       </main>

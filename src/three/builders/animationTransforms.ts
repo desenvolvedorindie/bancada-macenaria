@@ -212,6 +212,12 @@ export function applyAnimationAndTransformsImpl(p: AnimationApplyParams): number
     const topRemoveStart = hasBottomShelf ? 0.035 : 0.045;
     const topRemoveEnd = hasBottomShelf ? 0.105 : 0.14;
 
+    for (const ch of lowerShelfGroup.children) {
+      if (ch.userData?.stowedCover) {
+        ch.visible = t <= topRemoveEnd;
+      }
+    }
+
     if (t <= topRemoveEnd) {
       lowerShelfGroup.visible = groupVisibility.lowerShelf;
       const u = smoothstep((t - topRemoveStart) / (topRemoveEnd - topRemoveStart));

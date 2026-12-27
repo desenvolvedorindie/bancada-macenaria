@@ -4,7 +4,7 @@ import { computeWallLatchOffsetMm, getDogHoleSpacingMm } from '../../utils/engin
 import { computeFrontApronDogHoleXsMm } from '../../utils/pieceMachining2D';
 import type { SceneBuildContext } from './sceneBuildTypes';
 import type { TopLayoutData } from './topLayoutComputed';
-import { buildApronPanelWithCuts, type PocketCutSpec } from './apronPanelBuilder';
+import { addApronPowerStrip, buildApronPanelWithCuts, type PocketCutSpec } from './apronPanelBuilder';
 
 export function buildApronSection(ctx: SceneBuildContext, layout: TopLayoutData) {
   const { config, dims } = ctx.model;
@@ -210,11 +210,12 @@ export function buildApronSection(ctx: SceneBuildContext, layout: TopLayoutData)
         if (lenM < 0.04) return;
         const { aluMat, slotMat, colorLabel } = makeApronTTrackMats();
         const trackZ = frameD / 2 - 0.0095 / 2 + 0.0005;
-        const parts = lenM > 1.001 ? Math.ceil(lenM / 1.0) : 1;
+        const maxBarM = Math.max(0.2, (config.tTrackBarLengthMm ?? 1000) / 1000);
+        const parts = lenM > maxBarM + 0.001 ? Math.ceil(lenM / maxBarM) : 1;
         let rem = lenM;
         let curX = x0;
         for (let p = 1; p <= parts; p++) {
-          const segLen = parts === 1 ? lenM : Math.min(1.0, rem);
+          const segLen = parts === 1 ? lenM : Math.min(maxBarM, rem);
           rem -= segLen;
           const visualSegLen = parts > 1 ? Math.max(0.02, segLen - 0.001) : segLen;
           const segCx = curX + segLen / 2;
@@ -360,11 +361,12 @@ export function buildApronSection(ctx: SceneBuildContext, layout: TopLayoutData)
         if (lenM < 0.04) return;
         const { aluMat, slotMat, colorLabel } = makeApronTTrackMats();
         const trackX = sign * (frameL / 2 - 0.0095 / 2 + 0.0005);
-        const parts = lenM > 1.001 ? Math.ceil(lenM / 1.0) : 1;
+        const maxBarM = Math.max(0.2, (config.tTrackBarLengthMm ?? 1000) / 1000);
+        const parts = lenM > maxBarM + 0.001 ? Math.ceil(lenM / maxBarM) : 1;
         let rem = lenM;
         let curZ = z1;
         for (let p = 1; p <= parts; p++) {
-          const segLen = parts === 1 ? lenM : Math.min(1.0, rem);
+          const segLen = parts === 1 ? lenM : Math.min(maxBarM, rem);
           rem -= segLen;
           const visualSegLen = parts > 1 ? Math.max(0.01, segLen - 0.001) : segLen;
           const segCz = curZ - segLen / 2;
@@ -467,5 +469,10 @@ export function buildApronSection(ctx: SceneBuildContext, layout: TopLayoutData)
         for (const blx of [-bottomCornerLatchX, bottomCornerLatchX]) addVeioCatchPlate(blx, zSign);
       }
     }
+  }
+
+  // Régua elétrica 20A com botão de emergência ao lado da Serra de Bancada
+  if (config.includeTableSaw && layout.hasSawCutout) {
+    addApronPowerStrip(ctx, layout.sawCenterX, frameL, frameD, apronT, apronH);
   }
 }

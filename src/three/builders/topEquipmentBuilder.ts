@@ -3,6 +3,7 @@ import { buildBoschGts254 } from '../tableSawGts254';
 import { buildFnicelC8RouterTable, buildRouterTableRt0700 } from '../routerTableRt0700';
 import type { SceneBuildContext } from './sceneBuildTypes';
 import type { TopLayoutData } from './topLayoutComputed';
+import { buildSawCoverAssembly, buildStowedCoverOnShelf } from './miterCoverHelper';
 
 export function buildTopEquipmentSection(ctx: SceneBuildContext, layout: TopLayoutData) {
   const { config, dims } = ctx.model;
@@ -29,7 +30,33 @@ export function buildTopEquipmentSection(ctx: SceneBuildContext, layout: TopLayo
         ctx.selectableMeshes.push(m);
       }
     });
+    sawModel.visible = !config.closeTableSawCutout;
     ctx.tableSawGroup.add(sawModel);
+    if (config.closeTableSawCutout) {
+      buildSawCoverAssembly(ctx, layout);
+      if (config.includeLowerShelf) {
+        const effTopTM = dims.effectiveTopT / 1000;
+        const pedT = config.shelfThicknessMm / 1000;
+        const strH = dims.strH / 1000;
+        const deployedStrY = -(config.workingHeightMm / 1000 - effTopTM) + config.stretcherHeightFromFloorMm / 1000;
+        const shelfTopY = deployedStrY + strH / 2 + pedT;
+        const riserH = Math.max(0.02, -shelfTopY - pedT);
+        buildStowedCoverOnShelf(ctx, {
+          cx: layout.sawCenterX,
+          cz: layout.sawCenterZ - 0.01,
+          botW: 0.54,
+          botD: 0.52,
+          riserH,
+          riserL: 0.5,
+          coverW: Math.max(0.12, layout.cutMaxX - layout.cutMinX - 0.008),
+          coverD: Math.max(0.12, layout.cutMaxZ - layout.cutMinZ - 0.004),
+          holes: layout.sawCoverDogHolePoints,
+          cutCenterX: (layout.cutMinX + layout.cutMaxX) / 2,
+          cutCenterZ: (layout.cutMinZ + layout.cutMaxZ) / 2,
+          labelPrefix: 'saw_cover'
+        });
+      }
+    }
   }
 
   // 1c. TUPIA INVERTIDA

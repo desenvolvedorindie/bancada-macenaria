@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { getUrlParam, setUrlParams } from '../../utils/urlState';
 import {
   CheckCircle2,
   ClipboardList,
@@ -43,14 +44,20 @@ function loadSavedState(key: string): SavedExecutionState {
 }
 
 export const ExecutionWorkspace: React.FC = () => {
-  const { currentProject, model, setViewMode } = useWorkbench();
+  const { currentProject, model, cutting, setViewMode } = useWorkbench();
   const { config: cfg, dims } = model;
 
   const storageKey = `${STORAGE_PREFIX}${currentProject.id}`;
   const [savedState, setSavedState] = useState<SavedExecutionState>(() => loadSavedState(storageKey));
-  const [layoutMode, setLayoutMode] = useState<'kanban' | 'list'>('kanban');
-  const [selectedPhaseId, setSelectedPhaseId] = useState<string>('all');
+  const [layoutMode, setLayoutMode] = useState<'kanban' | 'list'>(() =>
+    getUrlParam('eLayout') === 'list' ? 'list' : 'kanban'
+  );
+  const [selectedPhaseId, setSelectedPhaseId] = useState<string>(() => getUrlParam('ePhase') || 'all');
   const [searchQuery, setSearchQuery] = useState<string>('');
+
+  useEffect(() => {
+    setUrlParams({ ePhase: selectedPhaseId, eLayout: layoutMode });
+  }, [selectedPhaseId, layoutMode]);
 
   useEffect(() => {
     setSavedState(loadSavedState(storageKey));
@@ -69,8 +76,8 @@ export const ExecutionWorkspace: React.FC = () => {
   };
 
   const phases = useMemo(
-    () => buildExecutionPhases(cfg, dims, savedState.customSteps),
-    [cfg, dims, savedState.customSteps]
+    () => buildExecutionPhases(cfg, dims, savedState.customSteps, cutting, model.hardware),
+    [cfg, dims, savedState.customSteps, cutting, model.hardware]
   );
 
   const allSteps = useMemo(() => phases.flatMap((p) => p.steps), [phases]);

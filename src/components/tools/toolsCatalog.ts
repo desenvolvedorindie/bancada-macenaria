@@ -98,11 +98,11 @@ export function buildToolsCatalog(cfg: WorkbenchConfig, dims: DerivedDimensions)
     },
     {
       id: 'tool_corner_clamp_90',
-      name: 'Gabarito / Grampo de Ângulo 90° (Alça Única)',
+      name: 'Braçadeira / Grampo de Ângulo 90° em Liga de Alumínio (Alça Única)',
       category: 'Brocas & Gabaritos',
-      spec: 'Liga de alumínio com mandíbula de balanço ajustável (~R$ 48,90/un • 2–4 un recomendadas)',
-      usedIn: 'Alinhamento e travamento a 90° nas junções do quadro estrutural, caixa de apoio e pernas',
-      required: false
+      spec: 'Mandíbula de balanço ajustável (~R$ 49,90/un • 2–4 un recomendadas)',
+      usedIn: 'Alinhamento e travamento a 90° nas junções do quadro estrutural (Fase 4), caixa de apoio e pernas',
+      required: true
     },
     {
       id: 'tool_pocket_step_bit',
@@ -131,28 +131,12 @@ export function buildToolsCatalog(cfg: WorkbenchConfig, dims: DerivedDimensions)
     ...(cfg.includeDogHoles
       ? [
           {
-            id: 'tool_forstner_dog',
-            name: `Broca Forstner Ø ${cfg.dogHoleDiameterMm ?? 20} mm`,
-            category: 'Brocas & Gabaritos' as const,
-            spec: `Diâmetro exato ${cfg.dogHoleDiameterMm ?? 20} mm para Bench Dogs sem folga`,
-            usedIn: 'Furação da malha de Dog Holes no tampo',
-            required: true
-          },
-          {
-            id: 'tool_drill_guide',
-            name: 'Guia Vertical de Furação (90°)',
-            category: 'Brocas & Gabaritos' as const,
-            spec: 'Gabarito de furo perpendicular para furadeira manual',
-            usedIn: 'Garantir furos de Dog Holes exatamente a 90° no tampo',
-            required: true
-          },
-          {
             id: 'tool_mft_dog_jig',
-            name: 'Gabarito de Furação MFT p/ Dog Holes 3/4" (19–20 mm)',
+            name: 'GOINGMAKE Guia de Perfuração Portátil MFT p/ Dog Holes 20 mm',
             category: 'Brocas & Gabaritos' as const,
-            spec: 'Alumínio CNC com régua guia ajustável e posicionamento 45°/90° (~R$ 229,91)',
-            usedIn: 'Alinhar a malha 100 × 100 mm de Dog Holes no tampo e no avental com precisão',
-            required: false
+            spec: 'Alumínio CNC c/ fresa Ø 20 mm e guia vertical 90° inclusos, régua de borda e pinos 64–256 mm (~R$ 492,31)',
+            usedIn: `Alinhar e furar a 90° a malha ${cfg.dogHoleSpacingMm ?? 96} × ${cfg.dogHoleSpacingMm ?? 96} mm (borda 64 mm) de Dog Holes Ø 20 mm no tampo e avental`,
+            required: true
           }
         ]
       : []),
@@ -205,10 +189,10 @@ export function buildToolsCatalog(cfg: WorkbenchConfig, dims: DerivedDimensions)
     // Manuais & Medição
     {
       id: 'tool_clamps',
-      name: 'Grampos / Sargentos (mín. 4 unidades)',
+      name: 'Grampos / Sargentos de Barra (8 unidades)',
       category: 'Manuais & Medição',
-      spec: 'Abertura 300–600 mm (ou barra longa p/ tampo duplo)',
-      usedIn: 'Prensagem da caixa no tampo, esquadro do quadro e colagem',
+      spec: '4× abertura 300–600 mm + 4× barra longa (prensagem e guias)',
+      usedIn: 'Prensagem da caixa no tampo durante a colagem e fixação de réguas/guias de corte',
       required: true
     },
     {

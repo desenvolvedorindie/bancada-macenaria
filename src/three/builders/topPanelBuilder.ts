@@ -284,4 +284,55 @@ export function buildTopPanelSection(ctx: SceneBuildContext, layout: TopLayoutDa
 
     cumTopY += layerH;
   }
+
+  // Fita de borda nas faces aparentes (frente e laterais) e Fita UHMW atrás do tampo (partidas nos recortes abertos)
+  const edgeMat = new THREE.MeshStandardMaterial({ color: '#c89b6e', roughness: 0.55, metalness: 0.04 });
+  const uhmwMat = new THREE.MeshStandardMaterial({ color: '#e0f2fe', roughness: 0.2, metalness: 0.05 });
+  const totalTopH = cumTopY;
+
+  const subtractSpan = (segs: Array<[number, number]>, a: number, b: number): Array<[number, number]> => {
+    const out: Array<[number, number]> = [];
+    for (const [s0, s1] of segs) {
+      if (b <= s0 || a >= s1) {
+        out.push([s0, s1]);
+      } else {
+        if (a > s0 + 0.002) out.push([s0, a]);
+        if (b < s1 - 0.002) out.push([b, s1]);
+      }
+    }
+    return out;
+  };
+
+  let frontSegs: Array<[number, number]> = [[-L / 2, L / 2]];
+  if (hasSawCutout) frontSegs = subtractSpan(frontSegs, cutMinX, cutMaxX);
+  if (hasMiterCutout && miterOpenFront) frontSegs = subtractSpan(frontSegs, mCutMinX, mCutMaxX);
+  for (const [x0, x1] of frontSegs) {
+    const segW = x1 - x0;
+    const frontEdge = new THREE.Mesh(new THREE.BoxGeometry(segW, totalTopH, 0.0015), edgeMat);
+    frontEdge.position.set((x0 + x1) / 2, totalTopH / 2, D / 2 + 0.0008);
+    ctx.tagHardware(frontEdge, 'hw_edge_banding');
+    ctx.topGroup.add(frontEdge);
+  }
+
+  for (const sx of [-1, 1]) {
+    let sideSegs: Array<[number, number]> = [[-D / 2, D / 2]];
+    if (hasMiterCutout && ((sx < 0 && miterOpenLeft) || (sx > 0 && miterOpenRight))) {
+      sideSegs = subtractSpan(sideSegs, mCutMinZ, mCutMaxZ);
+    }
+    for (const [z0, z1] of sideSegs) {
+      const sideEdge = new THREE.Mesh(new THREE.BoxGeometry(0.0015, totalTopH, z1 - z0), edgeMat);
+      sideEdge.position.set(sx * (L / 2 + 0.0008), totalTopH / 2, (z0 + z1) / 2);
+      ctx.tagHardware(sideEdge, 'hw_edge_banding');
+      ctx.topGroup.add(sideEdge);
+    }
+  }
+
+  let rearSegs: Array<[number, number]> = [[-L / 2, L / 2]];
+  if (hasMiterCutout && miterOpenBack) rearSegs = subtractSpan(rearSegs, mCutMinX, mCutMaxX);
+  for (const [x0, x1] of rearSegs) {
+    const rearUhmw = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, Math.min(0.025, totalTopH), 0.002), uhmwMat);
+    rearUhmw.position.set((x0 + x1) / 2, Math.min(0.0125, totalTopH / 2), -D / 2 - 0.001);
+    ctx.tagHardware(rearUhmw, 'hw_uhmw_tape');
+    ctx.topGroup.add(rearUhmw);
+  }
 }

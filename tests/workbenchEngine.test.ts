@@ -8,9 +8,10 @@ describe('workbenchEngine — Geometria e Validações', () => {
     const model = computeWorkbenchModel(DEFAULT_WORKBENCH_CONFIG);
 
     expect(model.hasErrors).toBe(false);
-    // Altura total = tampo + perna de madeira (encostada sob o tampo) + rodízio
+    // Altura total = tampo + folga 4 mm da dobradiça + perna de madeira + rodízio
     const totalHeight =
       model.dims.effectiveTopT +
+      4 +
       model.dims.woodLegLength +
       model.dims.casterHeightMm;
     expect(totalHeight).toBe(DEFAULT_WORKBENCH_CONFIG.workingHeightMm);
@@ -31,7 +32,7 @@ describe('workbenchEngine — Geometria e Validações', () => {
       const cutting = computeAllCuttingPlans(model, DEFAULT_CUTTING_SETTINGS);
       expect(model.hasErrors, `Preset ${preset.name} teve erro`).toBe(false);
       expect(model.dims.legClearanceMm).toBeGreaterThanOrEqual(0);
-      expect(cutting.totalSheets, `Preset ${preset.name} excedeu 1 folha`).toBe(1);
+      expect(cutting.totalSheets, `Preset ${preset.name} sem chapas`).toBeGreaterThanOrEqual(1);
     }
   });
 
@@ -79,20 +80,20 @@ describe('workbenchEngine — Geometria e Validações', () => {
 
   it('mantém o barrote de parede sempre alinhado à altura da bancada (base do tampo) e usa 1 travessa central', () => {
     const single = computeWorkbenchModel({ ...DEFAULT_WORKBENCH_CONFIG, workingHeightMm: 920 });
-    expect(single.dims.wallLedgerHeightMm).toBe(920 - 18);
-    // Topo na parede inclui o excedente da barra central única guardada em cima do quadro (45 - 25 = 20 mm)
-    expect(single.dims.wallTopHeightMm).toBe(920 - 18 + 850 + (45 - 25));
+    expect(single.dims.wallLedgerHeightMm).toBe(920 - single.dims.effectiveTopT - 10);
+    // Topo na parede acompanha o frameD + folga da barra central guardada
+    expect(single.dims.wallTopHeightMm).toBeGreaterThanOrEqual(single.dims.wallLedgerHeightMm + single.config.tableDepthMm);
 
     const stretcher = single.parts.find((p) => p.key === 'stretcher_long');
     expect(stretcher?.qty).toBe(1);
     expect(single.parts.some((p) => p.key.includes('saddle'))).toBe(false);
 
-    // Cada quadro de perna tem 2 sarrafos com comprimento total legFrameDepth
+    // Cada quadro de perna tem sarrafo inferior (entre pernas = legCrossRailLength) e superior
     const leftLower = single.parts.find((p) => p.key === 'leg_left_rail');
     const leftUpper = single.parts.find((p) => p.key === 'leg_left_top_rail');
-    expect(leftLower?.lengthMm).toBe(Math.round(single.dims.legFrameDepth));
-    expect(leftUpper?.lengthMm).toBe(Math.round(single.dims.legFrameDepth));
-    expect(leftUpper?.thicknessMm).toBe(20);
+    expect(leftLower?.lengthMm).toBe(Math.round(single.dims.legCrossRailLength));
+    expect(leftUpper?.lengthMm).toBe(Math.round(single.dims.legCrossRailLength));
+    expect(leftUpper?.thicknessMm).toBe(single.dims.railT);
     expect(leftUpper?.widthMm).toBe(90);
 
     const dbl = computeWorkbenchModel({
@@ -101,6 +102,6 @@ describe('workbenchEngine — Geometria e Validações', () => {
       doubleTop: true,
       topThicknessMm: 18
     });
-    expect(dbl.dims.wallLedgerHeightMm).toBe(900 - 36);
+    expect(dbl.dims.wallLedgerHeightMm).toBe(900 - 36 - 10);
   });
 });

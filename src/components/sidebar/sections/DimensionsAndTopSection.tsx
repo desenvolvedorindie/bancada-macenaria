@@ -369,6 +369,21 @@ export const DimensionsAndTopSection: React.FC<DimensionsAndTopSectionProps> = (
             ))}
           </div>
           <label className="field-label" style={{ marginTop: 6 }}>
+            Barra Comercial T-Track (múltiplos)
+          </label>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
+            {([300, 400, 500, 800, 1000, 1200] as const).map((len) => (
+              <button
+                key={len}
+                className={`btn ${(cfg.tTrackBarLengthMm ?? 1000) === len ? 'active' : ''}`}
+                style={{ fontSize: 11, padding: '4px 4px' }}
+                onClick={() => updateConfig({ tTrackBarLengthMm: len })}
+              >
+                {len} mm
+              </button>
+            ))}
+          </div>
+          <label className="field-label" style={{ marginTop: 6 }}>
             Cor do Alumínio (T-Track)
           </label>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>

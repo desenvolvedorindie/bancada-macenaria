@@ -1,17 +1,30 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { CuttingWorkspace } from './components/cutting/CuttingWorkspace';
-import { ExecutionWorkspace } from './components/execution/ExecutionWorkspace';
-import { ExecutionGuideWorkspace } from './components/execution/ExecutionGuideWorkspace';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { Header } from './components/layout/Header';
 import { StatusBar } from './components/layout/StatusBar';
 import { WorkspaceSwitcher } from './components/layout/WorkspaceSwitcher';
-import { MaterialsWorkspace } from './components/materials/MaterialsWorkspace';
-import { ToolsWorkspace } from './components/tools/ToolsWorkspace';
 import { InspectorPanel } from './components/rightpanel/InspectorPanel';
 import { ConfigSidebar } from './components/sidebar/ConfigSidebar';
 import { CanvasViewport } from './components/viewport/CanvasViewport';
-import { WeightsWorkspace } from './components/weights/WeightsWorkspace';
 import { useWorkbench } from './context/WorkbenchContext';
+
+const CuttingWorkspace = lazy(() =>
+  import('./components/cutting/CuttingWorkspace').then((m) => ({ default: m.CuttingWorkspace }))
+);
+const ExecutionWorkspace = lazy(() =>
+  import('./components/execution/ExecutionWorkspace').then((m) => ({ default: m.ExecutionWorkspace }))
+);
+const ExecutionGuideWorkspace = lazy(() =>
+  import('./components/execution/ExecutionGuideWorkspace').then((m) => ({ default: m.ExecutionGuideWorkspace }))
+);
+const MaterialsWorkspace = lazy(() =>
+  import('./components/materials/MaterialsWorkspace').then((m) => ({ default: m.MaterialsWorkspace }))
+);
+const ToolsWorkspace = lazy(() =>
+  import('./components/tools/ToolsWorkspace').then((m) => ({ default: m.ToolsWorkspace }))
+);
+const WeightsWorkspace = lazy(() =>
+  import('./components/weights/WeightsWorkspace').then((m) => ({ default: m.WeightsWorkspace }))
+);
 
 export const App: React.FC = () => {
   const { viewMode } = useWorkbench();
@@ -65,12 +78,20 @@ export const App: React.FC = () => {
           <InspectorPanel visible={rightVisible} />
         </div>
 
-        {viewMode === 'cutting' && <CuttingWorkspace />}
-        {viewMode === 'materials' && <MaterialsWorkspace />}
-        {viewMode === 'weights' && <WeightsWorkspace />}
-        {viewMode === 'execution' && <ExecutionWorkspace />}
-        {viewMode === 'tools' && <ToolsWorkspace />}
-        {viewMode === 'guide' && <ExecutionGuideWorkspace />}
+        <Suspense
+          fallback={
+            <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
+              Carregando módulo...
+            </div>
+          }
+        >
+          {viewMode === 'cutting' && <CuttingWorkspace />}
+          {viewMode === 'materials' && <MaterialsWorkspace />}
+          {viewMode === 'weights' && <WeightsWorkspace />}
+          {viewMode === 'execution' && <ExecutionWorkspace />}
+          {viewMode === 'tools' && <ToolsWorkspace />}
+          {viewMode === 'guide' && <ExecutionGuideWorkspace />}
+        </Suspense>
       </div>
 
       <StatusBar />
