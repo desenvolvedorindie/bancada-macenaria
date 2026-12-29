@@ -112,10 +112,10 @@ export function buildTopPanelSection(ctx: SceneBuildContext, layout: TopLayoutDa
     const addCutoutHolesToShape = (shape: THREE.Shape, xMin: number, xMax: number, zMin: number, zMax: number) => {
       for (const hole of dogHolePoints) {
         if (
-          hole.x - hole.r > xMin + 0.002 &&
-          hole.x + hole.r < xMax - 0.002 &&
-          hole.z - hole.r > zMin + 0.002 &&
-          hole.z + hole.r < zMax - 0.002
+          hole.x - hole.r > xMin &&
+          hole.x + hole.r < xMax &&
+          hole.z - hole.r > zMin &&
+          hole.z + hole.r < zMax
         ) {
           const hp = new THREE.Path();
           hp.absarc(hole.x, hole.z, hole.r, 0, Math.PI * 2, true);

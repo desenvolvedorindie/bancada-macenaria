@@ -1,10 +1,16 @@
 import React, { useMemo } from 'react';
-import { Printer } from 'lucide-react';
+import { Printer, Sparkles } from 'lucide-react';
 import { BAR_STANDARDS } from '../../data/catalogs';
 import { useWorkbench } from '../../context/WorkbenchContext';
 import { BarGroupOverride, BarLengthStandardId, CuttingSettings, RailJointType } from '../../types/workbench';
 import { resolveBarSettingsForGroup } from '../../utils/cuttingGroups';
 import { LinearCuttingGroupResult } from '../../utils/cuttingOptimizer1D';
+import {
+  TTRACK_COMMERCIAL_LENGTHS_MM,
+  collectRawTTrackLengthsMm,
+  optimizeMixedTTrackBarCuts,
+  summarizeBarCounts
+} from '../../utils/optimizer/tTrackBarOptimizer';
 import { printLinearCuttingPlan } from '../../utils/printPlans';
 import {
   BarFace,
@@ -12,6 +18,7 @@ import {
   JOINT_LABELS,
   LinearSegmentMachiningSvg
 } from './LinearSegmentMachiningSvg';
+import { CuttingUnit, formatCutBox, formatCutDim, formatCutVal, formatSectionLabel } from './cuttingUnit';
 
 const BAR_FACES: Array<{ id: BarFace; label: string }> = [
   { id: 'front', label: 'Frente' },
@@ -30,6 +37,7 @@ interface LinearCutting1DPanelProps {
   onSelectPartKey: (key: string | null) => void;
   paintGroupM2?: number;
   paintTotalM2?: number;
+  unit: CuttingUnit;
 }
 
 const SEG_COLORS = ['#0284c7', '#059669', '#d97706', '#7c3aed', '#db2777', '#0d9488'];
@@ -43,9 +51,10 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
   selectedPartKey,
   onSelectPartKey,
   paintGroupM2,
-  paintTotalM2
+  paintTotalM2,
+  unit
 }) => {
-  const { model } = useWorkbench();
+  const { model, updateConfig } = useWorkbench();
   const jointType: RailJointType = model.config.railJointType ?? 'meia_madeira';
   const jointLen = Math.min(45, Math.max(24, model.dims.railT));
   const [faceView, setFaceView] = React.useState<'all' | BarFace>('all');
@@ -74,6 +83,21 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
     });
   };
 
+  const availableTTrackLengths =
+    model.config.tTrackAvailableBarLengthsMm && model.config.tTrackAvailableBarLengthsMm.length > 0
+      ? model.config.tTrackAvailableBarLengthsMm
+      : [...TTRACK_COMMERCIAL_LENGTHS_MM];
+  const isMixedTTrackActive = isTTrackGroup && Boolean(model.config.tTrackUseMixedBars);
+
+  const toggleTTrackAvailableLength = (lenMm: number) => {
+    const exists = availableTTrackLengths.includes(lenMm);
+    if (exists && availableTTrackLengths.length <= 1) return;
+    const next = exists
+      ? availableTTrackLengths.filter((n) => n !== lenMm)
+      : [...availableTTrackLengths, lenMm].sort((a, b) => a - b);
+    updateConfig({ tTrackAvailableBarLengthsMm: next });
+  };
+
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10, minHeight: 0 }}>
       {/* Toolbar 1D */}
@@ -88,38 +112,42 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
         }}
       >
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-          <select
-            className="select"
-            style={{ width: 200 }}
-            value={groupBar.barStandard}
-            onChange={(e) =>
-              updateGroupBarSettings({ barStandard: e.target.value as BarLengthStandardId })
-            }
-          >
-            {BAR_STANDARDS.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.label}
-              </option>
-            ))}
-          </select>
-
-          {groupBar.barStandard === 'custom' && (
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5 }}>
-              Comp.:
-              <input
-                type="number"
-                className="input"
-                style={{ width: 82 }}
-                min={400}
-                max={6000}
-                step={100}
-                value={groupBar.customBarLengthMm}
+          {!isTTrackGroup && (
+            <>
+              <select
+                className="select"
+                style={{ width: 200 }}
+                value={groupBar.barStandard}
                 onChange={(e) =>
-                  updateGroupBarSettings({ customBarLengthMm: Number(e.target.value) })
+                  updateGroupBarSettings({ barStandard: e.target.value as BarLengthStandardId })
                 }
-              />
-              mm
-            </label>
+              >
+                {BAR_STANDARDS.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.label}
+                  </option>
+                ))}
+              </select>
+
+              {groupBar.barStandard === 'custom' && (
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5 }}>
+                  Comp.:
+                  <input
+                    type="number"
+                    className="input"
+                    style={{ width: 82 }}
+                    min={400}
+                    max={6000}
+                    step={100}
+                    value={groupBar.customBarLengthMm}
+                    onChange={(e) =>
+                      updateGroupBarSettings({ customBarLengthMm: Number(e.target.value) })
+                    }
+                  />
+                  mm
+                </label>
+              )}
+            </>
           )}
 
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5 }}>
@@ -139,6 +167,38 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
             />
             mm
           </label>
+
+          {isTTrackGroup && (() => {
+            const rawTracks = collectRawTTrackLengthsMm(model);
+            if (rawTracks.length === 0) return null;
+            const optPlan = optimizeMixedTTrackBarCuts(rawTracks, availableTTrackLengths, groupBar.barKerfMm);
+            const summary = summarizeBarCounts(optPlan.bars)
+              .map((c) => `${c.qty}× ${formatCutDim(c.lengthMm, unit)}`)
+              .join(' + ');
+            return (
+              <button
+                className={`btn btn-sm ${isMixedTTrackActive ? 'active' : 'btn-primary'}`}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                title={`Otimização mista nas barras marcadas: ${summary} (${optPlan.efficiencyPct.toFixed(1)}% aprov.)`}
+                onClick={() => {
+                  if (settings.barGroupOverrides?.[group.groupKey]) {
+                    const nextOverrides = { ...(settings.barGroupOverrides ?? {}) };
+                    delete nextOverrides[group.groupKey];
+                    onUpdateSettings({ barGroupOverrides: nextOverrides });
+                  }
+                  updateConfig({
+                    tTrackUseMixedBars: !isMixedTTrackActive,
+                    tTrackBarLengthMm: optPlan.barLengthMm
+                  });
+                }}
+              >
+                <Sparkles size={13} />
+                {isMixedTTrackActive
+                  ? `Otimização Mista Ativa (${optPlan.efficiencyPct.toFixed(1)}%)`
+                  : `Otimizar Barras (${optPlan.efficiencyPct.toFixed(1)}%)`}
+              </button>
+            );
+          })()}
 
           {!isTTrackGroup && (
             <>
@@ -175,7 +235,7 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
 
         <button
           className="btn btn-primary"
-          onClick={() => printLinearCuttingPlan(projectName, allGroups)}
+          onClick={() => printLinearCuttingPlan(projectName, allGroups, unit)}
         >
           <Printer size={13} /> {isTTrackGroup ? 'Imprimir T-Track / PDF' : 'Imprimir Barrotes / PDF'}
         </button>
@@ -186,7 +246,7 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
         <div className="kpi-card">
           <span className="kpi-label">Seção / Material</span>
           <span className="kpi-value" style={{ fontSize: 15 }}>
-            {group.sectionLabel}
+            {formatSectionLabel(group.sectionLabel, unit)}
           </span>
           <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{group.material}</span>
         </div>
@@ -196,7 +256,13 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
             {group.totalBars} un
           </span>
           <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-            de {(group.barLengthMm / 1000).toFixed(2)} m cada
+            {(() => {
+              const counts = summarizeBarCounts(group.bars);
+              if (counts.length <= 1) {
+                return `de ${(group.barLengthMm / 1000).toFixed(2)} m cada`;
+              }
+              return counts.map((c) => `${c.qty}× ${formatCutDim(c.lengthMm, unit)}`).join(' + ');
+            })()}
           </span>
         </div>
         <div className="kpi-card">
@@ -237,6 +303,37 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
         >
           <strong>Peças maiores que a barra comercial ({group.barLengthMm} mm):</strong>{' '}
           {group.unplaced.map((u) => `${u.label} (${u.lengthMm} mm)`).join(', ')}
+        </div>
+      )}
+
+      {isTTrackGroup && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            flexWrap: 'wrap',
+            fontSize: 11.5,
+            padding: '6px 10px',
+            background: 'var(--bg-elevated)',
+            border: '1px solid var(--border-color)',
+            borderRadius: 6
+          }}
+        >
+          <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Barras disponíveis para otimizar:</span>
+          {TTRACK_COMMERCIAL_LENGTHS_MM.map((lenMm) => {
+            const checked = availableTTrackLengths.includes(lenMm);
+            return (
+              <label key={lenMm} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={() => toggleTTrackAvailableLength(lenMm)}
+                />
+                <span>{formatCutDim(lenMm, unit)}</span>
+              </label>
+            );
+          })}
         </div>
       )}
 
@@ -297,11 +394,11 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
             <div key={bar.barIndex} className="card" style={{ padding: 10, gap: 6 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
                 <strong>
-                  Barra #{bar.barIndex} ({bar.barLengthMm} mm)
+                  Barra #{bar.barIndex} ({formatCutDim(bar.barLengthMm, unit)})
                 </strong>
                 <div style={{ display: 'flex', gap: 8, fontFamily: 'var(--font-mono)', fontSize: 11.5 }}>
-                  <span style={{ color: 'var(--success)' }}>Uso: {bar.usedMm} mm ({bar.efficiencyPct.toFixed(1)}%)</span>
-                  <span style={{ color: 'var(--text-muted)' }}>Retalho: {bar.wasteMm} mm</span>
+                  <span style={{ color: 'var(--success)' }}>Uso: {formatCutDim(bar.usedMm, unit)} ({bar.efficiencyPct.toFixed(1)}%)</span>
+                  <span style={{ color: 'var(--text-muted)' }}>Retalho: {formatCutDim(bar.wasteMm, unit)}</span>
                 </div>
               </div>
 
@@ -352,7 +449,7 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
                                 <line x1={0} y1={segH} x2={seg.lengthMm} y2={segH} stroke="#fb923c" strokeWidth={3} strokeDasharray="18 10" />
                                 {showText && 48 - segH >= 14 && (
                                   <text x={seg.lengthMm / 2} y={segH + (48 - segH) / 2 + 4} textAnchor="middle" fill="#cbd5e1" fontSize={12} fontWeight={600}>
-                                    Desdobro: {seg.widthMm} mm (sobra {ripRemMm} × {seg.lengthMm} mm)
+                                    Desdobro: {formatCutDim(seg.widthMm ?? 0, unit)} (sobra {formatCutBox([ripRemMm, seg.lengthMm], unit)})
                                   </text>
                                 )}
                               </>
@@ -361,11 +458,17 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
                             {showText && (
                               <>
                                 <text x={seg.lengthMm / 2} y={hasRipCut ? Math.max(14, segH * 0.56) : 22} textAnchor="middle" fill="#ffffff" fontSize={hasRipCut ? 16 : 22} fontWeight={800} fontFamily="JetBrains Mono, monospace">
-                                  {seg.lengthMm}{hasRipCut ? ` × ${seg.widthMm}` : ''} mm
+                                  {hasRipCut ? formatCutBox([seg.lengthMm, seg.widthMm ?? 0], unit) : formatCutDim(seg.lengthMm, unit)}
                                 </text>
                                 {!hasRipCut && (
-                                  <text x={seg.lengthMm / 2} y={40} textAnchor="middle" fill="rgba(255,255,255,0.88)" fontSize={14}>
-                                    {seg.label.slice(0, 24)}
+                                  <text
+                                    x={seg.lengthMm / 2}
+                                    y={40}
+                                    textAnchor="middle"
+                                    fill="rgba(255,255,255,0.88)"
+                                    fontSize={Math.min(14, Math.max(7.5, Math.floor((seg.lengthMm - 14) / Math.max(1, seg.label.length * 0.56))))}
+                                  >
+                                    {seg.label}
                                   </text>
                                 )}
                               </>
@@ -396,7 +499,7 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
                               fontSize={18}
                               fontFamily="JetBrains Mono, monospace"
                             >
-                              Sobra {bar.wasteMm} mm
+                              Sobra {formatCutDim(bar.wasteMm, unit)}
                             </text>
                           )}
                         </g>
@@ -437,7 +540,7 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
                                   <line x1={0} y1={hb.cy} x2={hb.x1} y2={hb.cy} stroke={lc} strokeWidth={2.5} strokeDasharray="6,4" />
                                   <line x1={0} y1={hb.cy - 10} x2={0} y2={hb.cy + 10} stroke={lc} strokeWidth={2.5} />
                                   <line x1={hb.x1} y1={hb.cy - 8} x2={hb.x1} y2={hb.cy + 8} stroke={lc} strokeWidth={2.5} />
-                                  {renderBadge(hb.x1 / 2, hb.cy - 13, `${dL} mm`)}
+                                  {renderBadge(hb.x1 / 2, hb.cy - 13, `${formatCutVal(dL, unit)} ${unit}`)}
                                 </>
                               )}
                               {hb.x2 < hb.segLenMm && (
@@ -445,7 +548,7 @@ export const LinearCutting1DPanel: React.FC<LinearCutting1DPanelProps> = ({
                                   <line x1={hb.x2} y1={hb.cy} x2={hb.segLenMm} y2={hb.cy} stroke={lc} strokeWidth={2.5} strokeDasharray="6,4" />
                                   <line x1={hb.x2} y1={hb.cy - 8} x2={hb.x2} y2={hb.cy + 8} stroke={lc} strokeWidth={2.5} />
                                   <line x1={hb.segLenMm} y1={hb.cy - 10} x2={hb.segLenMm} y2={hb.cy + 10} stroke={lc} strokeWidth={2.5} />
-                                  {renderBadge((hb.x2 + hb.segLenMm) / 2, hb.cy - 13, `${dR} mm`)}
+                                  {renderBadge((hb.x2 + hb.segLenMm) / 2, hb.cy - 13, `${formatCutVal(dR, unit)} ${unit}`)}
                                 </>
                               )}
                             </g>

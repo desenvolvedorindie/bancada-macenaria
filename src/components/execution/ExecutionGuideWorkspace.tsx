@@ -29,16 +29,13 @@ export const ExecutionGuideWorkspace: React.FC = () => {
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [speechRate, setSpeechRate] = useState(1.0);
-  const [preloadState, setPreloadState] = useState<{ ready: boolean; loaded: number; total: number }>({
-    ready: false,
-    loaded: 0,
-    total: 0
-  });
+  const [isLoadingAudio, setIsLoadingAudio] = useState(false);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const fallbackTimerRef = useRef<number | null>(null);
   const audioCacheRef = useRef<Map<string, Promise<string | null>>>(new Map());
   const pendingSlideIdxRef = useRef<number>(Math.max(0, Math.floor(Number(getUrlParam('gSlide')) || 0)));
+  const autoPlayNextPhaseRef = useRef<boolean>(false);
 
   useEffect(() => {
     setUrlParams({ gPhase: selectedPhaseId, gSlide: String(slideIdx) });
@@ -66,33 +63,16 @@ export const ExecutionGuideWorkspace: React.FC = () => {
 
   useEffect(() => {
     if (!activePhase || slides.length === 0) return;
-    let cancelled = false;
     const targetIdx = Math.min(slides.length - 1, Math.max(0, pendingSlideIdxRef.current));
     pendingSlideIdxRef.current = 0;
     setSlideIdx(targetIdx);
-    setIsPlaying(false);
-    setPreloadState({ ready: false, loaded: 0, total: slides.length });
-
-    let doneCount = 0;
-    Promise.all(
-      slides.map((s) =>
-        getCachedTtsUrl(s.narration).finally(() => {
-          doneCount += 1;
-          if (!cancelled) {
-            setPreloadState({ ready: false, loaded: doneCount, total: slides.length });
-          }
-        })
-      )
-    ).then(() => {
-      if (!cancelled) {
-        setPreloadState({ ready: true, loaded: slides.length, total: slides.length });
-        setIsPlaying(true);
-      }
-    });
-
-    return () => {
-      cancelled = true;
-    };
+    setIsLoadingAudio(false);
+    if (autoPlayNextPhaseRef.current) {
+      autoPlayNextPhaseRef.current = false;
+      setIsPlaying(true);
+    } else {
+      setIsPlaying(false);
+    }
   }, [activePhase, slides]);
 
   useEffect(() => {
@@ -121,7 +101,10 @@ export const ExecutionGuideWorkspace: React.FC = () => {
     clearTimer();
     stopAudio();
 
-    if (!activePhase || !preloadState.ready || slides.length === 0) return;
+    if (!activePhase || !isPlaying || slides.length === 0) {
+      setIsLoadingAudio(false);
+      return;
+    }
     const current = slides[slideIdx];
     if (!current) return;
 
@@ -132,8 +115,10 @@ export const ExecutionGuideWorkspace: React.FC = () => {
       }
     };
 
+    setIsLoadingAudio(true);
     void getCachedTtsUrl(current.narration).then((blobUrl) => {
       if (disposed) return;
+      setIsLoadingAudio(false);
 
       if (blobUrl) {
         const audio = new Audio(blobUrl);
@@ -147,16 +132,13 @@ export const ExecutionGuideWorkspace: React.FC = () => {
         };
         audio.onerror = () => {
           if (disposed) return;
-          if (isPlaying) fallbackTimerRef.current = window.setTimeout(advance, 5000);
+          fallbackTimerRef.current = window.setTimeout(advance, 5000);
         };
 
-        if (isPlaying) {
-          audio.play().catch(() => {});
-        }
+        audio.play().catch(() => {});
         return;
       }
 
-      if (!isPlaying) return;
       if (isMuted || typeof window === 'undefined' || !('speechSynthesis' in window)) {
         fallbackTimerRef.current = window.setTimeout(advance, 5500);
         return;
@@ -180,7 +162,7 @@ export const ExecutionGuideWorkspace: React.FC = () => {
       clearTimer();
       stopAudio();
     };
-  }, [activePhase, slides, slideIdx, preloadState.ready]);
+  }, [activePhase, slides, slideIdx, isPlaying]);
 
   const activePhaseIdx = useMemo(
     () => Math.max(0, phases.findIndex((p) => p.id === activePhase?.id)),
@@ -195,6 +177,7 @@ export const ExecutionGuideWorkspace: React.FC = () => {
       }
       if (activePhaseIdx + 1 < phases.length) {
         pendingSlideIdxRef.current = 0;
+        autoPlayNextPhaseRef.current = true;
         setSelectedPhaseId(phases[activePhaseIdx + 1].id);
         return true;
       }
@@ -287,42 +270,10 @@ export const ExecutionGuideWorkspace: React.FC = () => {
             </div>
           </div>
 
-          {!preloadState.ready && (
-            <div
-              style={{
-                position: 'absolute',
-                inset: 0,
-                zIndex: 10,
-                background: 'rgba(11, 17, 26, 0.84)',
-                backdropFilter: 'blur(6px)',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 12
-              }}
-            >
-              <div style={{ fontSize: 15, fontWeight: 700, color: '#f8fafc' }}>
-                Gerando narração com as medidas do projeto...
-              </div>
-              <div style={{ width: 280, height: 8, borderRadius: 999, background: 'rgba(148, 163, 184, 0.2)', overflow: 'hidden' }}>
-                <div
-                  style={{
-                    width: `${preloadState.total > 0 ? Math.round((preloadState.loaded / preloadState.total) * 100) : 0}%`,
-                    height: '100%',
-                    background: 'linear-gradient(90deg, #0284c7, #38bdf8)',
-                    transition: 'width 0.2s'
-                  }}
-                />
-              </div>
-              <div style={{ fontSize: 12, color: '#94a3b8' }}>
-                {preloadState.loaded} de {preloadState.total} áudios prontos
-              </div>
-            </div>
-          )}
-
-          {/* Card HUD do passo atual */}
+          {/* Card HUD do passo atual (clique para gerar/ouvir o áudio deste passo) */}
           <div
+            onClick={() => setIsPlaying((p) => !p)}
+            title="Clique para gerar e reproduzir/pausar o áudio deste passo"
             style={{
               position: 'absolute',
               left: 20,
@@ -333,23 +284,28 @@ export const ExecutionGuideWorkspace: React.FC = () => {
               borderRadius: 14,
               padding: '18px 20px',
               backdropFilter: 'blur(8px)',
-              boxShadow: '0 14px 36px rgba(0, 0, 0, 0.5)'
+              boxShadow: '0 14px 36px rgba(0, 0, 0, 0.5)',
+              cursor: 'pointer'
             }}
           >
-            <div
-              style={{
-                display: 'inline-block',
-                fontSize: 10,
-                fontWeight: 800,
-                letterSpacing: '0.08em',
-                color: '#0f172a',
-                background: '#38bdf8',
-                borderRadius: 5,
-                padding: '3px 8px',
-                marginBottom: 8
-              }}
-            >
-              {activeSlide.badge}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
+              <div
+                style={{
+                  display: 'inline-block',
+                  fontSize: 10,
+                  fontWeight: 800,
+                  letterSpacing: '0.08em',
+                  color: '#0f172a',
+                  background: '#38bdf8',
+                  borderRadius: 5,
+                  padding: '3px 8px'
+                }}
+              >
+                {activeSlide.badge}
+              </div>
+              <span style={{ fontSize: 11, fontWeight: 600, color: isLoadingAudio ? '#fbbf24' : '#7dd3fc' }}>
+                {isLoadingAudio ? '⏳ Gerando áudio...' : isPlaying ? '🔊 Reproduzindo (clique p/ pausar)' : '🔊 Clique p/ ouvir este passo'}
+              </span>
             </div>
             <div style={{ fontSize: 20, fontWeight: 800, color: '#f8fafc', lineHeight: 1.25, marginBottom: 8 }}>
               {activeSlide.title}
@@ -487,6 +443,7 @@ export const ExecutionGuideWorkspace: React.FC = () => {
             setIsPlaying(true);
           } else {
             pendingSlideIdxRef.current = targetIdx;
+            autoPlayNextPhaseRef.current = true;
             setSelectedPhaseId(phaseId);
           }
         }}

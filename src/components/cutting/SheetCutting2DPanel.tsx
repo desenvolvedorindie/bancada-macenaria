@@ -18,6 +18,7 @@ import {
 } from '../../utils/pieceMachining2D';
 import { printSheetCuttingPlan } from '../../utils/printPlans';
 import { downloadSheetDxf } from '../../utils/dxfExporter';
+import { CuttingUnit, formatCutBox } from './cuttingUnit';
 import { SheetStraightCutLinesSvg } from './SheetStraightCutLinesSvg';
 import {
   HoveredMachiningInfo,
@@ -35,6 +36,7 @@ interface SheetCutting2DPanelProps {
   onSelectPartKey: (key: string | null) => void;
   paintGroupM2?: number;
   paintTotalM2?: number;
+  unit: CuttingUnit;
 }
 
 const PIECE_COLORS = [
@@ -54,7 +56,8 @@ export const SheetCutting2DPanel: React.FC<SheetCutting2DPanelProps> = ({
   selectedPartKey,
   onSelectPartKey,
   paintGroupM2,
-  paintTotalM2
+  paintTotalM2,
+  unit
 }) => {
   const { model } = useWorkbench();
   const machiningSummary = useMemo(() => computeBenchMachiningSummary(model), [model]);
@@ -282,7 +285,7 @@ export const SheetCutting2DPanel: React.FC<SheetCutting2DPanelProps> = ({
             downloadSheetDxf(projectName, localPlan.material, localPlan.thicknessMm, currentSheet, model);
           }
         }}
-        onPrint={() => printSheetCuttingPlan(projectName, allPlans)}
+        onPrint={() => printSheetCuttingPlan(projectName, allPlans, unit)}
       />
 
       {/* KPIs estilo barrotes */}
@@ -297,6 +300,7 @@ export const SheetCutting2DPanel: React.FC<SheetCutting2DPanelProps> = ({
         machiningSummary={machiningSummary}
         paintGroupM2={paintGroupM2}
         paintTotalM2={paintTotalM2}
+        unit={unit}
       />
 
       {/* Navegador de Chapas */}
@@ -456,7 +460,7 @@ export const SheetCutting2DPanel: React.FC<SheetCutting2DPanelProps> = ({
                         fontWeight={700}
                         fontFamily="JetBrains Mono, monospace"
                       >
-                        {piece.w} × {piece.h} mm {piece.rotated ? '↻' : ''}
+                        {formatCutBox([piece.w, piece.h], unit)} {piece.rotated ? '↻' : ''}
                       </text>
                     </g>
                   </g>

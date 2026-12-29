@@ -2,6 +2,8 @@ import {
   BenchGeometryModel,
   CameraPreset,
   CuttingSettings,
+  Parts3DGroupFilter,
+  Parts3DGroupMode,
   PurchaseItem,
   ViewMode,
   WorkbenchConfig,
@@ -19,6 +21,10 @@ export interface WorkbenchContextValue {
   purchases: PurchaseItem[];
   viewMode: ViewMode;
   setViewMode: (m: ViewMode) => void;
+  parts3dFilter: Parts3DGroupFilter;
+  setParts3dFilter: (f: Parts3DGroupFilter) => void;
+  parts3dGroupMode: Parts3DGroupMode;
+  setParts3dGroupMode: (m: Parts3DGroupMode) => void;
   theme: 'dark' | 'light';
   toggleTheme: () => void;
 

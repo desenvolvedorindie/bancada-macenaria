@@ -6,6 +6,7 @@ import { computeExposedPaintAreaM2, getPartCuttingGroupKey } from '../../utils/c
 import { LinearCutting1DPanel } from './LinearCutting1DPanel';
 import { PartsListPanel } from './PartsListPanel';
 import { SheetCutting2DPanel } from './SheetCutting2DPanel';
+import { CuttingUnit, formatCutDim, formatSectionLabel } from './cuttingUnit';
 
 export const CuttingWorkspace: React.FC = () => {
   const {
@@ -22,36 +23,39 @@ export const CuttingWorkspace: React.FC = () => {
     [model.parts, currentProject.config.doubleTop]
   );
 
+  const [activeGroupKey, setActiveGroupKey] = useState<string>(() => getUrlParam('cutGroup') ?? '');
+  const [unit, setUnit] = useState<CuttingUnit>(() => (getUrlParam('cutUnit') === 'cm' ? 'cm' : 'mm'));
+
   const groupTabs = useMemo(() => {
     const sheets = cutting.sheetPlans.map((p) => {
       const m2 = paintArea.byGroup[p.groupKey];
       return {
         key: p.groupKey,
         kind: 'sheet' as const,
-        label: `Chapa ${p.material} ${p.thicknessMm} mm (${p.totalSheets})${m2 ? ` • ${m2.toFixed(2)} m²` : ''}`
+        label: `Chapa ${p.material} ${formatCutDim(p.thicknessMm, unit)} (${p.totalSheets})${m2 ? ` • ${m2.toFixed(2)} m²` : ''}`
       };
     });
     const bars = cutting.linearPlans.map((lp) => {
       const m2 = !lp.groupKey.startsWith('ttrack::') ? paintArea.byGroup[lp.groupKey] : undefined;
+      const sec = formatSectionLabel(lp.sectionLabel, unit);
       return {
         key: lp.groupKey,
         kind: 'lumber' as const,
         label: lp.groupKey.startsWith('ttrack::')
-          ? `Trilho T-Track ${lp.sectionLabel} (${lp.totalBars})`
+          ? `Trilho T-Track ${sec} (${lp.totalBars})`
           : lp.thicknessMm <= 25 && lp.widthMm >= 70
-            ? `Tábua ${lp.sectionLabel} (${lp.totalBars})${m2 ? ` • ${m2.toFixed(2)} m²` : ''}`
-            : `Barrote ${lp.sectionLabel} (${lp.totalBars})${m2 ? ` • ${m2.toFixed(2)} m²` : ''}`
+            ? `Tábua ${sec} (${lp.totalBars})${m2 ? ` • ${m2.toFixed(2)} m²` : ''}`
+            : `Barrote ${sec} (${lp.totalBars})${m2 ? ` • ${m2.toFixed(2)} m²` : ''}`
       };
     });
     return [...sheets, ...bars].sort((a, b) =>
       a.label.localeCompare(b.label, 'pt-BR', { numeric: true })
     );
-  }, [cutting, paintArea]);
+  }, [cutting, paintArea, unit]);
 
-  const [activeGroupKey, setActiveGroupKey] = useState<string>(() => {
-    const k = getUrlParam('cutGroup');
-    return k && groupTabs.some((t) => t.key === k) ? k : (groupTabs[0]?.key ?? '');
-  });
+  useEffect(() => {
+    setUrlParams({ cutUnit: unit });
+  }, [unit]);
 
   useEffect(() => {
     if (!groupTabs.some((t) => t.key === activeGroupKey) && groupTabs.length > 0) {
@@ -77,6 +81,7 @@ export const CuttingWorkspace: React.FC = () => {
         parts={model.parts}
         selectedPartKey={selectedPartKey}
         onSelectPart={handleSelectPart}
+        unit={unit}
       />
 
       <main
@@ -103,28 +108,43 @@ export const CuttingWorkspace: React.FC = () => {
               </button>
             ))}
           </div>
-          <div
-            title="Área total exposta para pintura/seladora (desconta faces coladas, encostadas na parede e o topo do quadro sob o tampo)"
-            style={{
-              fontSize: 12,
-              padding: '5px 10px',
-              borderRadius: 6,
-              background: 'rgba(56, 189, 248, 0.12)',
-              border: '1px solid rgba(56, 189, 248, 0.35)',
-              color: '#bae6fd',
-              whiteSpace: 'nowrap'
-            }}
-          >
-            Pintura:{' '}
-            {activeGroupM2 !== undefined && (
-              <>
-                <strong>{activeGroupM2.toFixed(2)} m²</strong> (grupo) •{' '}
-              </>
-            )}
-            <strong>{paintArea.totalM2.toFixed(2)} m²</strong> total{' '}
-            <span style={{ opacity: 0.8, fontSize: 11 }}>
-              (Chapas {paintArea.sheetM2.toFixed(2)} m² • Maciça {paintArea.lumberM2.toFixed(2)} m²)
-            </span>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <div style={{ display: 'inline-flex', gap: 2, padding: 2, borderRadius: 6, background: 'var(--bg-elevated)', border: '1px solid var(--border-color)' }}>
+              {(['mm', 'cm'] as const).map((u) => (
+                <button
+                  key={u}
+                  type="button"
+                  className={`btn ${unit === u ? 'active' : ''}`}
+                  style={{ padding: '3px 9px', fontSize: 11.5 }}
+                  onClick={() => setUnit(u)}
+                >
+                  {u}
+                </button>
+              ))}
+            </div>
+            <div
+              title="Área total exposta para pintura/seladora (desconta faces coladas, encostadas na parede e o topo do quadro sob o tampo)"
+              style={{
+                fontSize: 12,
+                padding: '5px 10px',
+                borderRadius: 6,
+                background: 'rgba(56, 189, 248, 0.12)',
+                border: '1px solid rgba(56, 189, 248, 0.35)',
+                color: '#bae6fd',
+                whiteSpace: 'nowrap'
+              }}
+            >
+              Pintura:{' '}
+              {activeGroupM2 !== undefined && (
+                <>
+                  <strong>{activeGroupM2.toFixed(2)} m²</strong> (grupo) •{' '}
+                </>
+              )}
+              <strong>{paintArea.totalM2.toFixed(2)} m²</strong> total{' '}
+              <span style={{ opacity: 0.8, fontSize: 11 }}>
+                (Chapas {paintArea.sheetM2.toFixed(2)} m² • Maciça {paintArea.lumberM2.toFixed(2)} m²)
+              </span>
+            </div>
           </div>
         </div>
 
@@ -139,6 +159,7 @@ export const CuttingWorkspace: React.FC = () => {
             onSelectPartKey={setSelectedPartKey}
             paintGroupM2={activeGroupM2}
             paintTotalM2={paintArea.totalM2}
+            unit={unit}
           />
         )}
 
@@ -153,6 +174,7 @@ export const CuttingWorkspace: React.FC = () => {
             onSelectPartKey={setSelectedPartKey}
             paintGroupM2={activeGroupM2}
             paintTotalM2={paintArea.totalM2}
+            unit={unit}
           />
         )}
       </main>

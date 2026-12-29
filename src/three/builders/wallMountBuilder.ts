@@ -488,5 +488,5 @@ export function buildWallMountSection(
     latchLevers.push(boltGroup);
   }
 
-  buildWallSafetyChains(ctx, { backL, wallY, topPanelBoltY, wallMountBaseT, wallLedgerT, lipT });
+  buildWallSafetyChains(ctx, { backL, wallY, topPanelBoltY, wallMountBaseT, wallLedgerT, wallLedgerH, lipT });
 }

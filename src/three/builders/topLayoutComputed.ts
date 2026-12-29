@@ -131,7 +131,7 @@ export function computeTopLayoutData(model: BenchGeometryModel): TopLayoutData {
   const cutMinZ = D / 2 - sawCutAlongZ;
   const cutMaxZ = D / 2;
 
-  const isFnicelC8 = (config.routerKitId ?? 'plate_205x164') === 'fnicel_c8_240x200';
+  const isFnicelC8 = (config.routerKitId ?? 'plate_205x164') !== 'plate_205x164';
   const routerRotDeg = config.routerRotationDeg ?? 0;
   const routerIsRot90 = routerRotDeg === 90 || routerRotDeg === 270;
   const baseRouterW = isFnicelC8 ? 0.24 : 0.205;
@@ -419,23 +419,23 @@ export function computeTopLayoutData(model: BenchGeometryModel): TopLayoutData {
         if (
           hasRouterCutout &&
           hx >= rMinX - dogHoleR - 0.015 &&
-          hx <= rMaxX + dogHoleR - 0.015 &&
+          hx <= rMaxX + dogHoleR + 0.015 &&
           hz >= rMinZ - dogHoleR - 0.015 &&
-          hz <= rMaxZ + dogHoleR - 0.015
+          hz <= rMaxZ + dogHoleR + 0.015
         )
           continue;
         if (
           hasMiterCutout &&
-          hx >= mCutMinX - dogHoleR - 0.004 &&
-          hx <= mCutMaxX + dogHoleR + 0.004 &&
-          hz >= mCutMinZ - dogHoleR - 0.004 &&
-          hz <= mCutMaxZ + dogHoleR + 0.004
+          hx > mCutMinX - dogHoleR &&
+          hx < mCutMaxX + dogHoleR &&
+          hz > mCutMinZ - dogHoleR &&
+          hz < mCutMaxZ + dogHoleR
         ) {
           if (
-            hx >= mCutMinX + dogHoleR + 0.015 &&
-            hx <= mCutMaxX - dogHoleR - 0.015 &&
-            hz >= mCutMinZ + dogHoleR + 0.015 &&
-            hz <= mCutMaxZ - dogHoleR - 0.015
+            hx >= mCutMinX + dogHoleR + 0.004 &&
+            hx <= mCutMaxX - dogHoleR - 0.004 &&
+            hz >= mCutMinZ + dogHoleR + 0.004 &&
+            hz <= mCutMaxZ - dogHoleR - 0.004
           ) {
             miterCoverDogHolePoints.push({ x: hx, z: hz, r: dogHoleR });
           }

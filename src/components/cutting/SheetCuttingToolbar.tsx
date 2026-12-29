@@ -3,6 +3,7 @@ import { Download, Plus, Printer, RefreshCw } from 'lucide-react';
 import { SHEET_STANDARDS } from '../../data/catalogs';
 import { SheetGroupOverride, SheetStandardId } from '../../types/workbench';
 import { MachiningCategory } from '../../utils/pieceMachining2D';
+import { CuttingUnit, formatCutBox, formatCutDim } from './cuttingUnit';
 
 interface SheetCuttingToolbarProps {
   groupSheet: Required<SheetGroupOverride>;
@@ -237,6 +238,7 @@ interface SheetKpiGridProps {
   };
   paintGroupM2?: number;
   paintTotalM2?: number;
+  unit: CuttingUnit;
 }
 
 export const SheetKpiGrid: React.FC<SheetKpiGridProps> = ({
@@ -249,16 +251,17 @@ export const SheetKpiGrid: React.FC<SheetKpiGridProps> = ({
   overallEfficiencyPct,
   machiningSummary,
   paintGroupM2,
-  paintTotalM2
+  paintTotalM2,
+  unit
 }) => (
   <div className="kpi-grid">
     <div className="kpi-card">
       <span className="kpi-label">Chapa / Espessura</span>
       <span className="kpi-value" style={{ fontSize: 15 }}>
-        {thicknessMm} mm
+        {formatCutDim(thicknessMm, unit)}
       </span>
       <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-        {material} ({sheetW}×{sheetH} mm)
+        {material} ({formatCutBox([sheetW, sheetH], unit, '×')})
       </span>
     </div>
     <div className="kpi-card">

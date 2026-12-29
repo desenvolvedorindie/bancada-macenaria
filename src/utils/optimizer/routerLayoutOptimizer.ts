@@ -29,7 +29,7 @@ export function computeOptimalRouterPosition(
   const frameD = dims.frameD;
   const innerFrameD = dims.innerFrameD;
 
-  const isFnicelC8 = (config.routerKitId ?? 'plate_205x164') === 'fnicel_c8_240x200';
+  const isFnicelC8 = (config.routerKitId ?? 'plate_205x164') !== 'plate_205x164';
   const routerRotDeg = config.routerRotationDeg ?? 0;
   const routerIsRot90 = routerRotDeg === 90 || routerRotDeg === 270;
   const baseRouterW = isFnicelC8 ? 240 : 205;

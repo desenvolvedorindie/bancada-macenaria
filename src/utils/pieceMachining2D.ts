@@ -2,11 +2,11 @@ import { BenchGeometryModel, DerivedDimensions, WorkbenchConfig } from '../types
 import { appendApronMachining2D } from './machining2d/apronMachining2D';
 import { appendShelfAndStandMachining2D } from './machining2d/shelfAndStandMachining2D';
 import { appendTopPanelMachining2D } from './machining2d/topPanelMachining2D';
-import { computeFrontApronDogHoleXsMm, MachiningCategory, MachiningShape2D } from './machining2d/types';
+import { computeApronDogHoleYFromTopMm, computeFrontApronDogHoleXsMm, MachiningCategory, MachiningShape2D } from './machining2d/types';
 import { appendWallMountMachining2D } from './machining2d/wallMountMachining2D';
 
 export type { MachiningCategory, MachiningShape2D };
-export { computeFrontApronDogHoleXsMm };
+export { computeApronDogHoleYFromTopMm, computeFrontApronDogHoleXsMm };
 
 export function getPieceMachining2D(
   pieceKey: string,

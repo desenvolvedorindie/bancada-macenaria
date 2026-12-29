@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { buildBoschGts254 } from '../tableSawGts254';
-import { buildFnicelC8RouterTable, buildRouterTableRt0700 } from '../routerTableRt0700';
+import { buildFnicelC8RouterTable, buildLift240x200RouterTable, buildRouterTableRt0700 } from '../routerTableRt0700';
 import type { SceneBuildContext } from './sceneBuildTypes';
 import type { TopLayoutData } from './topLayoutComputed';
 import { buildSawCoverAssembly, buildStowedCoverOnShelf } from './miterCoverHelper';
@@ -61,7 +61,13 @@ export function buildTopEquipmentSection(ctx: SceneBuildContext, layout: TopLayo
 
   // 1c. TUPIA INVERTIDA
   if (layout.hasRouterCutout) {
-    const routerModel = layout.isFnicelC8 ? buildFnicelC8RouterTable() : buildRouterTableRt0700();
+    const kitId = config.routerKitId ?? 'plate_205x164';
+    const isLift240 = kitId === 'lift_240x200_60';
+    const routerModel = isLift240
+      ? buildLift240x200RouterTable()
+      : layout.isFnicelC8
+        ? buildFnicelC8RouterTable()
+        : buildRouterTableRt0700();
     routerModel.position.set(layout.routerCenterX, effTopTM, layout.routerCenterZ);
     const modelBaseRotDeg = layout.isFnicelC8 ? 0 : 180;
     routerModel.rotation.y = THREE.MathUtils.degToRad(layout.routerRotDeg + modelBaseRotDeg);
@@ -72,17 +78,21 @@ export function buildTopEquipmentSection(ctx: SceneBuildContext, layout: TopLayo
         m.receiveShadow = true;
         m.userData = {
           partKey: 'hw_router_rt0700',
-          label: layout.isFnicelC8
-            ? 'Placa Tupia CNC FNICEL C8 240 × 200 mm (Conjunto A)'
-            : 'Tupia Makita RT0700CX3 + Placa Elevatória',
+          label: isLift240
+            ? 'Placa Tupia 240 × 200 mm + Elevador 101 mm + Guia 60 mm'
+            : layout.isFnicelC8
+              ? 'Placa Tupia CNC FNICEL C8 240 × 200 mm (Conjunto A)'
+              : 'Tupia Makita RT0700CX3 + Placa Elevatória',
           module: 'Equipamento Embutido',
           dimensions: layout.isFnicelC8
             ? 'Placa CNC 240 × 200 × 5 mm • Furo 170 × 140 mm • Encosto 60 mm + Goniômetro'
             : 'Placa 205 × 164 × 5 mm • Furo 136 × 136 mm',
-          material: layout.isFnicelC8
-            ? 'Liga de Alumínio CNC + Encosto Alumínio + Base Transparente Ø 65 mm'
-            : '710W • Ø 65 mm • Elevador 101 mm',
-          weightLabel: layout.isFnicelC8 ? '3.2 kg' : '2.8 kg'
+          material: isLift240
+            ? 'Alumínio Anodizado Vermelho + Elevador 101 mm (Ø 65 mm) + Guia 60 mm'
+            : layout.isFnicelC8
+              ? 'Liga de Alumínio CNC + Encosto Alumínio + Base Transparente Ø 65 mm'
+              : '710W • Ø 65 mm • Elevador 101 mm',
+          weightLabel: isLift240 ? '3.4 kg' : layout.isFnicelC8 ? '3.2 kg' : '2.8 kg'
         };
         ctx.selectableMeshes.push(m);
       }

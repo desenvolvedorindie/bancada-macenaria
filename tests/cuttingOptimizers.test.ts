@@ -4,6 +4,7 @@ import { syncPurchasesFromModel } from '../src/utils/bomSync';
 import { computeAllCuttingPlans } from '../src/utils/cuttingGroups';
 import { optimizeLinearBarCuts } from '../src/utils/cuttingOptimizer1D';
 import { checkPiecePlacement, optimizeCuttingPlan2D } from '../src/utils/cuttingOptimizer2D';
+import { optimizeBestTTrackBarLength } from '../src/utils/optimizer/tTrackBarOptimizer';
 import { computeWorkbenchModel } from '../src/utils/workbenchEngine';
 
 describe('Cutting Optimizers 2D / 1D e Sincronização BOM', () => {
@@ -102,5 +103,15 @@ describe('Cutting Optimizers 2D / 1D e Sincronização BOM', () => {
     expect(resynced[0].unitPriceBRL).toBe(999);
     expect(resynced[0].purchased).toBe(true);
     expect(resynced.some((i) => i.id === 'custom_1')).toBe(true);
+  });
+
+  it('otimiza o melhor comprimento comercial de barra T-Track dentre os 6 presets', () => {
+    const model = computeWorkbenchModel({ ...DEFAULT_WORKBENCH_CONFIG, includeTTrack: true });
+    const result = optimizeBestTTrackBarLength(model, 3);
+    expect(result).not.toBeNull();
+    expect(result!.candidates).toHaveLength(6);
+    expect([300, 400, 500, 800, 1000, 1200]).toContain(result!.best.barLengthMm);
+    expect(result!.best.totalBars).toBeGreaterThan(0);
+    expect(result!.best.efficiencyPct).toBeGreaterThan(50);
   });
 });

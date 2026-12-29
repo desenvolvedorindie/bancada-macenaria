@@ -3,6 +3,12 @@ import { Layers, Ruler, Sparkles } from 'lucide-react';
 import { SHEET_MATERIAL_CATALOG, WORKBENCH_PRESETS } from '../../../data/catalogs';
 import { BenchGeometryModel, SheetMaterial, WorkbenchConfig } from '../../../types/workbench';
 import { computeDogHoleGridMm, getDogHoleSpacingMm } from '../../../utils/engine/dimensions';
+import {
+  TTRACK_COMMERCIAL_LENGTHS_MM,
+  collectRawTTrackLengthsMm,
+  optimizeMixedTTrackBarCuts,
+  summarizeBarCounts
+} from '../../../utils/optimizer/tTrackBarOptimizer';
 import { SliderField } from './SliderField';
 
 interface DimensionsAndTopSectionProps {
@@ -272,22 +278,14 @@ export const DimensionsAndTopSection: React.FC<DimensionsAndTopSectionProps> = (
           <label className="field-label" style={{ marginTop: 8 }}>
             Espaçamento da Malha (Gabarito)
           </label>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-            {(
-              [
-                [96, '96 × 96 mm (MFT / Goingmake)'],
-                [100, '100 × 100 mm']
-              ] as const
-            ).map(([sp, label]) => (
-              <button
-                key={sp}
-                className={`btn ${getDogHoleSpacingMm(cfg) === sp ? 'active' : ''}`}
-                style={{ fontSize: 11, padding: '5px 6px' }}
-                onClick={() => updateConfig({ dogHoleSpacingMm: sp })}
-              >
-                {label}
-              </button>
-            ))}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 6 }}>
+            <button
+              className={`btn ${getDogHoleSpacingMm(cfg) === 96 ? 'active' : ''}`}
+              style={{ fontSize: 11, padding: '5px 6px' }}
+              onClick={() => updateConfig({ dogHoleSpacingMm: 96 })}
+            >
+              96 × 96 mm (MFT / Goingmake)
+            </button>
           </div>
           <label className="toggle-row" style={{ marginTop: 6 }}>
             <span>Dog Holes no Quadro Frontal e Lateral</span>
@@ -372,17 +370,48 @@ export const DimensionsAndTopSection: React.FC<DimensionsAndTopSectionProps> = (
             Barra Comercial T-Track (múltiplos)
           </label>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
-            {([300, 400, 500, 800, 1000, 1200] as const).map((len) => (
+            {TTRACK_COMMERCIAL_LENGTHS_MM.map((len) => (
               <button
                 key={len}
-                className={`btn ${(cfg.tTrackBarLengthMm ?? 1000) === len ? 'active' : ''}`}
+                className={`btn ${!cfg.tTrackUseMixedBars && (cfg.tTrackBarLengthMm ?? 1000) === len ? 'active' : ''}`}
                 style={{ fontSize: 11, padding: '4px 4px' }}
-                onClick={() => updateConfig({ tTrackBarLengthMm: len })}
+                onClick={() => updateConfig({ tTrackBarLengthMm: len, tTrackUseMixedBars: false })}
               >
                 {len} mm
               </button>
             ))}
           </div>
+          {(() => {
+            const available =
+              cfg.tTrackAvailableBarLengthsMm && cfg.tTrackAvailableBarLengthsMm.length > 0
+                ? cfg.tTrackAvailableBarLengthsMm
+                : [...TTRACK_COMMERCIAL_LENGTHS_MM];
+            const rawTracks = collectRawTTrackLengthsMm(model);
+            if (rawTracks.length === 0) return null;
+            const optPlan = optimizeMixedTTrackBarCuts(rawTracks, available);
+            const breakdown = summarizeBarCounts(optPlan.bars)
+              .map((c) => `${c.qty}× ${c.lengthMm} mm`)
+              .join(' + ');
+            const isMixed = Boolean(cfg.tTrackUseMixedBars);
+            return (
+              <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <button
+                  className={`btn ${isMixed ? 'active' : 'btn-primary'}`}
+                  style={{ width: '100%', justifyContent: 'center', gap: 6, fontSize: 11.5 }}
+                  onClick={() => updateConfig({ tTrackUseMixedBars: !isMixed, tTrackBarLengthMm: optPlan.barLengthMm })}
+                >
+                  <Sparkles size={13} />
+                  {isMixed
+                    ? `Otimização Mista Ativa (${optPlan.efficiencyPct.toFixed(1)}%)`
+                    : `Otimizar Barras T-Track (${optPlan.efficiencyPct.toFixed(1)}%)`}
+                </button>
+                <div className="field-hint" style={{ fontSize: 10.5 }}>
+                  Compra sugerida: <strong>{breakdown}</strong> ({optPlan.totalStockM.toFixed(2)} m •{' '}
+                  {optPlan.efficiencyPct.toFixed(1)}% aprov.)
+                </div>
+              </div>
+            );
+          })()}
           <label className="field-label" style={{ marginTop: 6 }}>
             Cor do Alumínio (T-Track)
           </label>

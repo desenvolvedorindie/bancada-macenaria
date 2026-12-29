@@ -10,7 +10,9 @@ export function buildHardwareList(
   paintAreaM2 = 10
 ): HardwareItemSpec[] {
   const { caster } = ctx;
-  const isFnicelC8 = (config.routerKitId ?? 'plate_205x164') === 'fnicel_c8_240x200';
+  const routerKitId = config.routerKitId ?? 'plate_205x164';
+  const isFnicelC8 = routerKitId === 'fnicel_c8_240x200';
+  const isLift240 = routerKitId === 'lift_240x200_60';
 
   return [
     {
@@ -192,17 +194,21 @@ export function buildHardwareList(
       ? [
           {
             id: 'hw_router_rt0700',
-            name: isFnicelC8
-              ? 'Placa Tupia CNC FNICEL C8 240 × 200 mm (Conjunto A) + Tupia'
-              : 'Tupia Makita RT0700CX3 + Placa Elevatória 205 × 164 mm',
+            name: isLift240
+              ? 'Placa Tupia 240 × 200 mm + Elevador 101 mm + Guia 60 mm'
+              : isFnicelC8
+                ? 'Placa Tupia CNC FNICEL C8 240 × 200 mm (Conjunto A) + Tupia'
+                : 'Tupia Makita RT0700CX3 + Placa Elevatória 205 × 164 mm',
             category: 'Equipamentos' as any,
-            spec: isFnicelC8
-              ? 'Placa alumínio CNC 240 × 200 × 5 mm (85×85 / 70×60 mm) + encosto alumínio 60 mm + goniômetro + 2 tampas pretas + base transparente Ø 65 mm (3,2 kg)'
-              : '710W • Corpo Ø 65 mm • Placa alumínio 205 × 164 × 5 mm + elevador 101 mm (2,8 kg)',
+            spec: isLift240
+              ? 'Placa alumínio vermelha 240 × 200 × 5 mm + guia alumínio 60 mm + goniômetro + elevador 101 mm Ø 65 mm + manivela (3,4 kg)'
+              : isFnicelC8
+                ? 'Placa alumínio CNC 240 × 200 × 5 mm (85×85 / 70×60 mm) + encosto alumínio 60 mm + goniômetro + 2 tampas pretas + base transparente Ø 65 mm (3,2 kg)'
+                : '710W • Corpo Ø 65 mm • Placa alumínio 205 × 164 × 5 mm + elevador 101 mm (2,8 kg)',
             qty: 1,
             unit: 'conj',
-            unitWeightKg: isFnicelC8 ? 3.2 : 2.8,
-            defaultUnitPriceBRL: isFnicelC8 ? 1150 : 980
+            unitWeightKg: isLift240 ? 3.4 : isFnicelC8 ? 3.2 : 2.8,
+            defaultUnitPriceBRL: isLift240 ? 1250 : isFnicelC8 ? 1150 : 980
           }
         ]
       : []),
@@ -318,7 +324,7 @@ export function computeWeightAndValidations(
     maxTopDepthMm
   } = dims;
 
-  const isFnicelC8 = (config.routerKitId ?? 'plate_205x164') === 'fnicel_c8_240x200';
+  const isFnicelC8 = (config.routerKitId ?? 'plate_205x164') !== 'plate_205x164';
   const topKg = parts.filter((p) => p.module === 'Tampo').reduce((acc, p) => acc + p.totalWeightKg, 0);
   const shelfKg = parts
     .filter((p) => p.module === 'Prateleira Inferior')

@@ -74,7 +74,10 @@ function buildAnimStages(cfg: {
 export const CanvasViewport: React.FC = () => {
   const {
     model,
+    cutting,
     viewMode,
+    parts3dFilter,
+    parts3dGroupMode,
     theme,
     selectedPartKey,
     setSelectedPartKey,
@@ -230,13 +233,22 @@ export const CanvasViewport: React.FC = () => {
     }
   }, [cameraRequest]);
 
-  // Recalcula tamanho ao retornar para a aba 3D
+  // Recalcula tamanho ao retornar para a aba 3D ou Peças 3D
   useEffect(() => {
-    if (viewMode === '3d') {
+    if (viewMode === '3d' || viewMode === 'parts3d') {
       const id = requestAnimationFrame(() => managerRef.current?.resize());
       return () => cancelAnimationFrame(id);
     }
   }, [viewMode]);
+
+  useEffect(() => {
+    managerRef.current?.setParts3DState(
+      viewMode === 'parts3d',
+      parts3dFilter,
+      parts3dGroupMode,
+      cutting
+    );
+  }, [viewMode, parts3dFilter, parts3dGroupMode, cutting, model]);
 
   const handlePlayToggle = () => {
     if (!isPlaying && animationProgress >= 0.99) {

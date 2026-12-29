@@ -66,7 +66,7 @@ export function buildMiterCoverAssembly(
     for (const dh of miterCoverDogHolePoints) {
       const lx = dh.x - cutCenterX;
       const lz = dh.z - cutCenterZ;
-      if (Math.abs(lx) + dh.r + 0.01 <= coverW / 2 && Math.abs(lz) + dh.r + 0.01 <= coverD / 2) {
+      if (Math.abs(lx) + dh.r <= coverW / 2 && Math.abs(lz) + dh.r <= coverD / 2) {
         const hp = new THREE.Path();
         hp.absarc(lx, lz, dh.r, 0, Math.PI * 2, true);
         coverShape.holes.push(hp);
@@ -175,7 +175,7 @@ export function buildSawCoverAssembly(ctx: SceneBuildContext, layout: TopLayoutD
     for (const dh of sawCoverDogHolePoints) {
       const lx = dh.x - cutCenterX;
       const lz = dh.z - cutCenterZ;
-      if (Math.abs(lx) + dh.r + 0.01 <= coverW / 2 && Math.abs(lz) + dh.r + 0.01 <= coverD / 2) {
+      if (Math.abs(lx) + dh.r <= coverW / 2 && Math.abs(lz) + dh.r <= coverD / 2) {
         const hp = new THREE.Path();
         hp.absarc(lx, lz, dh.r, 0, Math.PI * 2, true);
         coverShape.holes.push(hp);
@@ -272,7 +272,7 @@ export function buildStowedCoverOnShelf(
     for (const dh of holes) {
       const lx = dh.x - cutCenterX;
       const lz = dh.z - cutCenterZ;
-      if (Math.abs(lx) + dh.r + 0.01 <= coverW / 2 && Math.abs(lz) + dh.r + 0.01 <= coverD / 2) {
+      if (Math.abs(lx) + dh.r <= coverW / 2 && Math.abs(lz) + dh.r <= coverD / 2) {
         const hp = new THREE.Path();
         hp.absarc(lx, lz, dh.r, 0, Math.PI * 2, true);
         shape.holes.push(hp);

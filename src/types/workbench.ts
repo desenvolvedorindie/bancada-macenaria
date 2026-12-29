@@ -15,7 +15,10 @@ export type RailJointType =
   | 'espiga'
   | 'macho_femea';
 
-export type ViewMode = '3d' | 'cutting' | 'materials' | 'weights' | 'execution' | 'tools' | 'guide';
+export type ViewMode = '3d' | 'parts3d' | 'cutting' | 'materials' | 'weights' | 'execution' | 'tools' | 'guide';
+
+export type Parts3DGroupFilter = 'all' | 'sheets' | 'lumber' | 'ttrack' | 'hardware';
+export type Parts3DGroupMode = 'module' | 'material';
 
 export type CameraPreset = 'perspective' | 'front' | 'side' | 'top' | 'bottom' | 'wall';
 
@@ -100,6 +103,8 @@ export interface WorkbenchConfig {
   tTrackLayout?: 'double_long' | 'l_shape' | 'zoned';
   tTrackColor?: 'white' | 'blue' | 'red';
   tTrackBarLengthMm?: number;
+  tTrackAvailableBarLengthsMm?: number[];
+  tTrackUseMixedBars?: boolean;
   includeVise?: boolean;
   visePosition?: 'front_left' | 'front_right' | 'side_right';
 
@@ -141,7 +146,7 @@ export interface WorkbenchConfig {
   tableSawOffsetMm?: number;
   tableSawExtensionMm?: number;
   includeRouterTable?: boolean;
-  routerKitId?: 'plate_205x164' | 'fnicel_c8_240x200';
+  routerKitId?: 'plate_205x164' | 'fnicel_c8_240x200' | 'lift_240x200_60';
   routerRotationDeg?: 0 | 90 | 180 | 270;
   routerOffsetXMm?: number;
   routerOffsetZMm?: number;

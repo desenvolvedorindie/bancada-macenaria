@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { computeCenterRibXsMm } from '../../utils/routerOptimizer';
 import { computeWallLatchOffsetMm, getDogHoleSpacingMm } from '../../utils/engine/dimensions';
-import { computeFrontApronDogHoleXsMm } from '../../utils/pieceMachining2D';
+import { computeApronDogHoleYFromTopMm, computeFrontApronDogHoleXsMm } from '../../utils/pieceMachining2D';
 import type { SceneBuildContext } from './sceneBuildTypes';
 import type { TopLayoutData } from './topLayoutComputed';
 import { addApronPowerStrip, buildApronPanelWithCuts, type PocketCutSpec } from './apronPanelBuilder';
@@ -165,18 +165,25 @@ export function buildApronSection(ctx: SceneBuildContext, layout: TopLayoutData)
     }
 
     const frontTrackY = -apronH + 0.0455;
-    const frontDogY = config.includeFrontApronTTrack
-      ? Math.max(frontTrackY + 0.0095 + dogHoleR + 0.01, Math.min(-0.064, -apronH / 3))
-      : Math.min(-0.064, -apronH / 3);
+    const dogSpacing = getDogHoleSpacingMm(config);
+    const dogEdgeGuide = config.dogHoleEdgeGuideMm ?? 96;
+    const frontDogYFromTopMm = computeApronDogHoleYFromTopMm({
+      apronH: dims.apronH,
+      dogR: dogHoleR * 1000,
+      spacing: dogSpacing,
+      edgeGuideMm: dogEdgeGuide,
+      includeTTrack: Boolean(config.includeFrontApronTTrack)
+    });
+    const frontDogY = -frontDogYFromTopMm / 1000;
     if (sign === 1 && config.includeFrontApronDogHoles) {
       const xsMm = computeFrontApronDogHoleXsMm({
         innerFrameL: dims.frameL,
         strT: dims.strT,
         strH: dims.strH,
         dogR: dogHoleR * 1000,
-        spacing: getDogHoleSpacingMm(config),
-        edgeGuideMm: config.dogHoleEdgeGuideMm ?? 96,
-        frontDogYFromTop: -frontDogY * 1000,
+        spacing: dogSpacing,
+        edgeGuideMm: dogEdgeGuide,
+        frontDogYFromTop: frontDogYFromTopMm,
         latchOff: wallLatchOffsetM * 1000,
         latchHoleYFromTop: -latchHoleLocalY * 1000,
         apronNotches: notchesApron.map((n) => ({
@@ -277,24 +284,30 @@ export function buildApronSection(ctx: SceneBuildContext, layout: TopLayoutData)
     const hitSideMiter =
       miterNotchDepthM > 0.001 && ((sign === -1 && miterHitsLeftApron) || (sign === 1 && miterHitsRightApron));
 
+    const sideTrackY = -apronH + 0.0455;
     const sideThroughHoles: Array<{ u: number; v: number; r: number }> = [];
     const sideHasVise = Boolean(config.includeVise) && visePos === 'side_right' && sign === 1;
-    const sideTrackY = -apronH + 0.0455;
-    const sideDogY = config.includeFrontApronTTrack
-      ? Math.max(sideTrackY + 0.0095 + dogHoleR + 0.01, Math.min(-0.064, -apronH / 3))
-      : Math.min(-0.064, -apronH / 3);
+    const sideDogYFromTopMm = computeApronDogHoleYFromTopMm({
+      apronH: dims.apronH,
+      dogR: dogHoleR * 1000,
+      spacing: getDogHoleSpacingMm(config),
+      edgeGuideMm: config.dogHoleEdgeGuideMm ?? 96,
+      includeTTrack: Boolean(config.includeFrontApronTTrack)
+    });
+    const sideDogY = -sideDogYFromTopMm / 1000;
 
     if (sideHasVise) {
       for (const dz of [-0.085, 0, 0.085]) sideThroughHoles.push({ u: dz, v: viseMechY, r: 0.008 });
       for (const ez of [-0.15, 0.15]) sideThroughHoles.push({ u: ez, v: viseMechY, r: 0.004 });
     } else if (!hitSideMiter && config.includeFrontApronDogHoles) {
       const sideXsMm = computeFrontApronDogHoleXsMm({
-        innerFrameL: dims.innerFrameD,
+        innerFrameL: dims.frameD - dims.apronT,
         strT: 0,
         dogR: dogHoleR * 1000,
         spacing: getDogHoleSpacingMm(config),
         edgeGuideMm: config.dogHoleEdgeGuideMm ?? 96,
-        frontDogYFromTop: -sideDogY * 1000,
+        anchorFrom: 'right',
+        frontDogYFromTop: sideDogYFromTopMm,
         latchOff: 99999,
         latchHoleYFromTop: -latchHoleLocalY * 1000,
         apronNotches: []
@@ -471,8 +484,8 @@ export function buildApronSection(ctx: SceneBuildContext, layout: TopLayoutData)
     }
   }
 
-  // Régua elétrica 20A com botão de emergência ao lado da Serra de Bancada
+  // Régua elétrica 20A vertical com botão de emergência na quina frontal ao lado da Serra de Bancada
   if (config.includeTableSaw && layout.hasSawCutout) {
-    addApronPowerStrip(ctx, layout.sawCenterX, frameL, frameD, apronT, apronH);
+    addApronPowerStrip(ctx, layout.sawCenterX, frameL, frameD, apronH);
   }
 }

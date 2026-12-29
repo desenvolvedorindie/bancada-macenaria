@@ -96,7 +96,7 @@ export function appendTopTracksAndDogHoles2D(
       };
       const routerRotDeg2D = config.routerRotationDeg ?? 0;
       const routerIsRot90_2D = routerRotDeg2D === 90 || routerRotDeg2D === 270;
-      const fenceOffsetMm = (config.routerKitId ?? 'plate_205x164') === 'fnicel_c8_240x200' ? 62 : 68;
+      const fenceOffsetMm = (config.routerKitId ?? 'plate_205x164') !== 'plate_205x164' ? 62 : 68;
       const rLeft = routerIsRot90_2D && routerRotDeg2D === 90
         ? routerCX - fenceOffsetMm
         : Math.max(ov + dims.apronT + 50, snapLeftMid(routerCX - routerPlateW / 2 - 45));
@@ -426,16 +426,16 @@ export function appendTopTracksAndDogHoles2D(
         }
         if (
           hasMiter &&
-          hx >= mCutX0 - r - 4 &&
-          hx <= mCutX1 + r + 4 &&
-          hy >= mCutY0 - r - 4 &&
-          hy <= mCutY1 + r + 4
+          hx > mCutX0 - r &&
+          hx < mCutX1 + r &&
+          hy > mCutY0 - r &&
+          hy < mCutY1 + r
         ) {
           const insideCover =
-            hx >= mCutX0 + r + 15 &&
-            hx <= mCutX1 - r - 15 &&
-            hy >= mCutY0 + r + 15 &&
-            hy <= mCutY1 - r - 15;
+            hx >= mCutX0 + r + 4 &&
+            hx <= mCutX1 - r - 4 &&
+            hy >= mCutY0 + r + 4 &&
+            hy <= mCutY1 - r - 4;
           if (!insideCover) continue;
         }
         if (config.includeTTrack) {

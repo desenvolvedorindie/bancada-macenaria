@@ -2,7 +2,7 @@ import { DerivedDimensions, WorkbenchConfig } from '../../types/workbench';
 import { computeWallLatchOffsetMm, getDogHoleSpacingMm } from '../engine/dimensions';
 import { computeMiterCutoutBoundsMm } from '../optimizer/miterBounds';
 import { appendApronSidePocketSlots2D, appendMiterStandApronBolts2D } from './apronMiterBolts2D';
-import { computeFrontApronDogHoleXsMm, MachiningCategory, MachiningShape2D } from './types';
+import { computeApronDogHoleYFromTopMm, computeFrontApronDogHoleXsMm, MachiningCategory, MachiningShape2D } from './types';
 
 export function appendApronMachining2D(
   shapes: MachiningShape2D[],
@@ -260,17 +260,22 @@ export function appendApronMachining2D(
       if (config.includeFrontApronDogHoles) {
         const dogDia = config.dogHoleDiameterMm ?? 20;
         const dogR = dogDia / 2;
-        const frontTrackY2D = origW - 45.5;
-        const dogY = config.includeFrontApronTTrack
-          ? Math.min(frontTrackY2D - 9.5 - dogR - 10, Math.max(64, origW / 3))
-          : Math.max(64, origW / 3);
+        const dogSpacing = getDogHoleSpacingMm(config);
+        const dogEdgeGuide = config.dogHoleEdgeGuideMm ?? 96;
+        const dogY = computeApronDogHoleYFromTopMm({
+          apronH: origW,
+          dogR,
+          spacing: dogSpacing,
+          edgeGuideMm: dogEdgeGuide,
+          includeTTrack: Boolean(config.includeFrontApronTTrack)
+        });
         const xs = computeFrontApronDogHoleXsMm({
           innerFrameL: origL,
           strT: dims.strT,
           strH: dims.strH,
           dogR,
-          spacing: getDogHoleSpacingMm(config),
-          edgeGuideMm: config.dogHoleEdgeGuideMm ?? 96,
+          spacing: dogSpacing,
+          edgeGuideMm: dogEdgeGuide,
           frontDogYFromTop: dogY,
           latchOff,
           latchHoleYFromTop: holeY,
@@ -434,15 +439,22 @@ export function appendApronMachining2D(
       if (config.includeFrontApronDogHoles) {
         const dogDia = config.dogHoleDiameterMm ?? 20;
         const dogR = dogDia / 2;
-        const sideDogY = config.includeFrontApronTTrack
-          ? Math.min(sideTrackY - 9.5 - dogR - 10, Math.max(64, origW / 3))
-          : Math.max(64, origW / 3);
+        const dogSpacing = getDogHoleSpacingMm(config);
+        const dogEdgeGuide = config.dogHoleEdgeGuideMm ?? 96;
+        const sideDogY = computeApronDogHoleYFromTopMm({
+          apronH: origW,
+          dogR,
+          spacing: dogSpacing,
+          edgeGuideMm: dogEdgeGuide,
+          includeTTrack: Boolean(config.includeFrontApronTTrack)
+        });
         const xs = computeFrontApronDogHoleXsMm({
           innerFrameL: origL,
           strT: 0,
           dogR,
-          spacing: getDogHoleSpacingMm(config),
-          edgeGuideMm: config.dogHoleEdgeGuideMm ?? 96,
+          spacing: dogSpacing,
+          edgeGuideMm: dogEdgeGuide,
+          anchorFrom: 'right',
           frontDogYFromTop: sideDogY,
           latchOff: 99999,
           latchHoleYFromTop: Math.max(12, Math.min(origW - 12, dims.railT + 7.5 - dims.effectiveTopT)),

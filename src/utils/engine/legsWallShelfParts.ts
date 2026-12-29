@@ -60,7 +60,7 @@ export function appendLegsWallAndShelfParts(
 
   addLumberPart(
     'leg_left',
-    'Perna Estrutural (Quadro Esquerdo)',
+    'Perna Esq.',
     'Pernas Esquerda',
     woodLegLength,
     legD,
@@ -83,7 +83,7 @@ export function appendLegsWallAndShelfParts(
       : `Cava central meia-madeira (${strT} × ${Math.round(railH / 2)} mm)`;
   addLumberPart(
     'leg_left_rail',
-    'Sarrafo Inferior c/ Cava (Quadro Esquerdo)',
+    'Sarrafo c/ Cava (Esq.)',
     'Pernas Esquerda',
     legCrossRailLength,
     railH,
@@ -94,11 +94,12 @@ export function appendLegsWallAndShelfParts(
   );
   const railPosLabel = 'Inferior';
   const railPosNote = 'na base (próximo aos rodízios / apoio da 2ª prateleira)';
+  const baseRailCutLength = legCrossRailLength + 2 * railJointPerEndMm;
   addLumberPart(
     'leg_left_top_rail',
-    `Sarrafo ${railPosLabel} Interno (Quadro Esquerdo)`,
+    'Sarrafo Interno (Esq.)',
     'Pernas Esquerda',
-    legCrossRailLength,
+    baseRailCutLength,
     railH,
     railT,
     1,
@@ -108,7 +109,7 @@ export function appendLegsWallAndShelfParts(
 
   addLumberPart(
     'leg_right',
-    'Perna Estrutural (Quadro Direito)',
+    'Perna Dir.',
     'Pernas Direita',
     woodLegLength,
     legD,
@@ -119,7 +120,7 @@ export function appendLegsWallAndShelfParts(
   );
   addLumberPart(
     'leg_right_rail',
-    'Sarrafo Inferior c/ Cava (Quadro Direito)',
+    'Sarrafo c/ Cava (Dir.)',
     'Pernas Direita',
     legCrossRailLength,
     railH,
@@ -130,9 +131,9 @@ export function appendLegsWallAndShelfParts(
   );
   addLumberPart(
     'leg_right_top_rail',
-    `Sarrafo ${railPosLabel} Interno (Quadro Direito)`,
+    'Sarrafo Interno (Dir.)',
     'Pernas Direita',
-    legCrossRailLength,
+    baseRailCutLength,
     railH,
     railT,
     1,
@@ -145,7 +146,7 @@ export function appendLegsWallAndShelfParts(
       8 * Math.PI * 3 * 3 * 35 + 4 * Math.PI * 2.5 * 2.5 * 30;
     addLumberPart(
       'caster_flip_bar',
-      'Barrote Articulado dos Rodízios Retráteis',
+      'Articulado Rodízios',
       'Pernas Esquerda',
       legFrameDepth,
       legD,
@@ -170,8 +171,8 @@ export function appendLegsWallAndShelfParts(
   addLumberPart(
     'stretcher_long',
     stretcherCount === 2
-      ? 'Travessa Longitudinal Paralela'
-      : 'Travessa Longitudinal Central',
+      ? 'Travessa Longit.'
+      : 'Travessa Central',
     'Travessas de Travamento',
     stretcherLength,
     strH,
@@ -194,7 +195,7 @@ export function appendLegsWallAndShelfParts(
       : `Tábua de ${config.woodSpecies} (2 × 20 cm × 3 m, esp. 20 mm)`;
     addStripPart(
       'wall_ledger_back_bottom',
-      'Faixa Protetora de Parede (Inferior)',
+      'Faixa Parede Inf.',
       'Fixação na Parede',
       backPanelLengthMm,
       bottomStripH,
@@ -204,7 +205,7 @@ export function appendLegsWallAndShelfParts(
     );
     addStripPart(
       'wall_ledger_back_top',
-      'Faixa Protetora de Parede (Superior)',
+      'Faixa Parede Sup.',
       'Fixação na Parede',
       backPanelLengthMm,
       topStripH,
@@ -221,7 +222,7 @@ export function appendLegsWallAndShelfParts(
         const cleatCount = Math.max(2, Math.floor((gapHMm - 40) / 160) + 1);
         addSheetPart(
           'wall_french_cleat',
-          'Régua French Cleat (Mão Amiga 45°)',
+          'French Cleat 45°',
           'Fixação na Parede',
           backPanelLengthMm,
           cleatH,
@@ -232,7 +233,7 @@ export function appendLegsWallAndShelfParts(
       } else if (orgMode === 'solid') {
         addSheetPart(
           'wall_center_panel',
-          'Placa Organizadora Central (Parede)',
+          'Painel Central Parede',
           'Fixação na Parede',
           backPanelLengthMm,
           gapHMm,
@@ -245,7 +246,7 @@ export function appendLegsWallAndShelfParts(
   } else {
     addSheetPart(
       'wall_ledger_back',
-      'Painel Protetor de Parede (Traseiro)',
+      'Painel Protetor Parede',
       'Fixação na Parede',
       backPanelLengthMm,
       backPanelHeightMm,
@@ -259,7 +260,7 @@ export function appendLegsWallAndShelfParts(
     6 * Math.PI * 6 * 6 * wallLedgerT;
   addLumberPart(
     'wall_ledger',
-    'Barrote de Apoio Inferior de Parede',
+    'Apoio Inferior Parede',
     'Fixação na Parede',
     wallLedgerLength,
     wallLedgerH,
@@ -274,7 +275,7 @@ export function appendLegsWallAndShelfParts(
   const addLipPart = isPlywoodWall ? addSheetPart : addLumberPart;
   addLipPart(
     'wall_ledger_lip',
-    'Sarrafo Batente Frontal (Parede)',
+    'Batente Frontal Parede',
     'Fixação na Parede',
     wallLedgerLength,
     wallLedgerH + lipAboveLedgerMm,
@@ -288,7 +289,7 @@ export function appendLegsWallAndShelfParts(
   );
   addLumberPart(
     'wall_latch_block',
-    'Calço de Madeira dos Trincos Superiores',
+    'Calço Trincos Sup.',
     'Fixação na Parede',
     160,
     railH,
@@ -309,7 +310,7 @@ export function appendLegsWallAndShelfParts(
       const notchZ = Math.round(legD + 2);
       addSheetPart(
         'lower_shelf',
-        'Prateleira Inferior Completa (c/ Recorte nos Pés)',
+        'Prateleira Inf.',
         'Prateleira Inferior',
         lowerShelfLength,
         lowerShelfDepth,
@@ -320,7 +321,7 @@ export function appendLegsWallAndShelfParts(
     } else {
       addSheetPart(
         'lower_shelf',
-        'Prateleira Inferior Encaixável',
+        'Prateleira Inf. Encaixe',
         'Prateleira Inferior',
         lowerShelfLength,
         lowerShelfDepth,
@@ -339,7 +340,7 @@ export function appendLegsWallAndShelfParts(
     const notchZ = Math.round(legD + 4);
     addSheetPart(
       'bottom_shelf',
-      'Prateleira da Base Completa (c/ Recorte nos Pés)',
+      'Prateleira Base',
       'Prateleira Inferior',
       bShelfLen,
       bShelfDep,
@@ -395,7 +396,7 @@ export function appendLegsWallAndShelfParts(
 
     addSheetPart(
       'miter_stand_top',
-      'Base Superior do Apoio (Serra de Esquadria)',
+      'Apoio Esquadria — Topo',
       'Prateleira Inferior',
       pedW,
       pedD,
@@ -405,7 +406,7 @@ export function appendLegsWallAndShelfParts(
     );
     addSheetPart(
       'miter_stand_side',
-      'Lateral do Apoio (Serra de Esquadria)',
+      'Apoio Esquadria — Lat.',
       'Prateleira Inferior',
       pedD,
       sideH,
@@ -415,7 +416,7 @@ export function appendLegsWallAndShelfParts(
     );
     addSheetPart(
       'miter_stand_back',
-      'Painel Traseiro do Apoio (Serra de Esquadria)',
+      'Apoio Esquadria — Trás',
       'Prateleira Inferior',
       backW,
       sideH,
@@ -425,7 +426,7 @@ export function appendLegsWallAndShelfParts(
     );
     addSheetPart(
       'miter_stand_front',
-      'Reforço Frontal do Apoio (Serra de Esquadria)',
+      'Apoio Esquadria — Frente',
       'Prateleira Inferior',
       backW,
       frontRailH,
@@ -435,7 +436,7 @@ export function appendLegsWallAndShelfParts(
     );
     addSheetPart(
       'miter_stand_bottom_front',
-      'Base Frontal Rebaixada do Apoio (Serra de Esquadria)',
+      'Apoio Esquadria — Base',
       'Prateleira Inferior',
       backW,
       bottomCleatD,
@@ -451,7 +452,7 @@ export function appendLegsWallAndShelfParts(
     const coverRiserL = Math.max(100, Math.min(coverBottomD - 4, coverD - 20));
     addSheetPart(
       'miter_cover_bottom',
-      'Base Inferior do Fechamento (Serra de Esquadria)',
+      'Fech. Esquadria — Base',
       'Prateleira Inferior',
       coverBottomW,
       coverBottomD,
@@ -461,7 +462,7 @@ export function appendLegsWallAndShelfParts(
     );
     addSheetPart(
       'miter_cover_riser',
-      'Lateral da Base de Fechamento (Serra de Esquadria)',
+      'Fech. Esquadria — Lat.',
       'Prateleira Inferior',
       coverRiserL,
       coverRiserH,
@@ -478,7 +479,7 @@ export function appendLegsWallAndShelfParts(
     const sawRiserH = Math.max(20, Math.round(shelfTopBelowTopMm - dims.effectiveTopT - pedT));
     addSheetPart(
       'saw_cover_bottom',
-      'Base Inferior do Fechamento (Serra de Bancada)',
+      'Fech. Serra — Base',
       'Prateleira Inferior',
       540,
       520,
@@ -488,7 +489,7 @@ export function appendLegsWallAndShelfParts(
     );
     addSheetPart(
       'saw_cover_riser',
-      'Lateral da Base de Fechamento (Serra de Bancada)',
+      'Fech. Serra — Lat.',
       'Prateleira Inferior',
       500,
       sawRiserH,

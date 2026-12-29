@@ -48,6 +48,22 @@ export type MachiningShape2D =
       sizeLabel?: string;
     };
 
+export function computeApronDogHoleYFromTopMm(params: {
+  apronH: number;
+  dogR: number;
+  spacing: number;
+  edgeGuideMm: number;
+  includeTTrack: boolean;
+}): number {
+  const { apronH, dogR, spacing, edgeGuideMm, includeTTrack } = params;
+  const tTrackTopFromBot = 45.5 + 9.5;
+  const minClearFromBot = includeTTrack ? tTrackTopFromBot + dogR + 10 : 64;
+  const minFromBot =
+    spacing === 96 ? Math.ceil(minClearFromBot / 32) * 32 : minClearFromBot;
+  const distFromBot = Math.max(minFromBot, Math.min(apronH - 55, edgeGuideMm));
+  return apronH - distFromBot;
+}
+
 export function computeFrontApronDogHoleXsMm(params: {
   innerFrameL: number;
   strT: number;
@@ -55,22 +71,40 @@ export function computeFrontApronDogHoleXsMm(params: {
   dogR: number;
   spacing?: number;
   edgeGuideMm?: number;
+  anchorFrom?: 'right' | 'left';
   frontDogYFromTop: number;
   latchOff: number;
   latchHoleYFromTop: number;
   apronNotches: Array<{ minRelX: number; maxRelX: number; depth: number }>;
 }): number[] {
-  const { innerFrameL, strT, strH, dogR, spacing = 96, edgeGuideMm = 96, frontDogYFromTop, latchOff, latchHoleYFromTop, apronNotches } =
-    params;
+  const {
+    innerFrameL,
+    strT,
+    strH,
+    dogR,
+    spacing = 96,
+    edgeGuideMm = 96,
+    anchorFrom = 'right',
+    frontDogYFromTop,
+    latchOff,
+    latchHoleYFromTop,
+    apronNotches
+  } = params;
   const minEdge = 55;
   let count: number;
   let startX: number;
   let usableHalf: number;
   if (spacing === 96) {
-    const effRight = Math.max(edgeGuideMm, Math.min(256, Math.ceil(Math.max(64, minEdge) / 32) * 32));
-    const lastX = innerFrameL / 2 - effRight;
-    count = Math.max(2, Math.floor((lastX - (-innerFrameL / 2 + minEdge)) / 96) + 1);
-    startX = lastX - (count - 1) * 96;
+    const effEdge = Math.max(edgeGuideMm, Math.min(256, Math.ceil(Math.max(64, minEdge) / 32) * 32));
+    if (anchorFrom === 'left') {
+      startX = -innerFrameL / 2 + effEdge;
+      const maxRight = innerFrameL / 2 - minEdge;
+      count = Math.max(2, Math.floor((maxRight - startX) / 96) + 1);
+    } else {
+      const lastX = innerFrameL / 2 - effEdge;
+      count = Math.max(2, Math.floor((lastX - (-innerFrameL / 2 + minEdge)) / 96) + 1);
+      startX = lastX - (count - 1) * 96;
+    }
     usableHalf = Math.max(0, innerFrameL / 2 - minEdge);
   } else {
     const endMargin =

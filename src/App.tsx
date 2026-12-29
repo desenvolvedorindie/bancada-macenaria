@@ -5,6 +5,7 @@ import { WorkspaceSwitcher } from './components/layout/WorkspaceSwitcher';
 import { InspectorPanel } from './components/rightpanel/InspectorPanel';
 import { ConfigSidebar } from './components/sidebar/ConfigSidebar';
 import { CanvasViewport } from './components/viewport/CanvasViewport';
+import { Parts3DNavSidebar } from './components/parts3d/Parts3DNavSidebar';
 import { useWorkbench } from './context/WorkbenchContext';
 
 const CuttingWorkspace = lazy(() =>
@@ -64,7 +65,7 @@ export const App: React.FC = () => {
         {/* Mantém o WebGL montado ao alternar abas para preservar câmera e contexto */}
         <div
           style={{
-            display: viewMode === '3d' ? 'flex' : 'none',
+            display: viewMode === '3d' || viewMode === 'parts3d' ? 'flex' : 'none',
             flex: 1,
             width: '100%',
             height: '100%',
@@ -73,7 +74,7 @@ export const App: React.FC = () => {
             overflow: 'hidden'
           }}
         >
-          <ConfigSidebar visible={leftVisible} />
+          {viewMode === 'parts3d' ? <Parts3DNavSidebar /> : <ConfigSidebar visible={leftVisible} />}
           <CanvasViewport />
           <InspectorPanel visible={rightVisible} />
         </div>

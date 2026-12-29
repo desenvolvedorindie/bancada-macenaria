@@ -42,7 +42,7 @@ export function computeOptimalTableSawPosition(
   const maxSawTravel = Math.max(0, Math.floor((sawMaxInnerHalfX * 2 - 690) / 5) * 5);
 
   const routerMaxInnerHalfX = Math.max(690 / 2, hingeAbsXTop - 55);
-  const isFnicelC8 = (config.routerKitId ?? 'plate_205x164') === 'fnicel_c8_240x200';
+  const isFnicelC8 = (config.routerKitId ?? 'plate_205x164') !== 'plate_205x164';
   const routerRotDeg = config.routerRotationDeg ?? 0;
   const routerIsRot90 = routerRotDeg === 90 || routerRotDeg === 270;
   const baseRouterW = isFnicelC8 ? 240 : 205;
@@ -209,7 +209,7 @@ export function computeOptimalMiterSawPosition(
   const sawMaxZ = D / 2;
 
   const routerMaxInnerHalfX = Math.max(690 / 2, hingeAbsXTop - 55);
-  const isFnicelC8 = (config.routerKitId ?? 'plate_205x164') === 'fnicel_c8_240x200';
+  const isFnicelC8 = (config.routerKitId ?? 'plate_205x164') !== 'plate_205x164';
   const routerRotDeg = config.routerRotationDeg ?? 0;
   const routerIsRot90 = routerRotDeg === 90 || routerRotDeg === 270;
   const baseRouterW = isFnicelC8 ? 240 : 205;
@@ -284,10 +284,13 @@ export function computeOptimalMiterSawPosition(
         : Math.round(frontInnerZ - MITER_EDGE_INSET_MM - cutD / 2 - miterStartZ);
     candZ.push(Math.max(0, Math.min(maxMiterZ, targetZ)));
     if (config.includeDogHoles && countX >= 2) {
-      for (let k = 0; k < countX - 1; k++) {
-        const targetX = startX + (k + 0.5) * spacing;
-        const ox = Math.round(targetX - miterStartX - cutW / 2);
-        if (ox >= edgeSlideXMin && ox <= edgeSlideXMax) candX.push(ox);
+      for (let k = 0; k < countX; k++) {
+        for (const frac of [0, 0.5]) {
+          if (frac === 0.5 && k >= countX - 1) continue;
+          const targetX = startX + (k + frac) * spacing;
+          const ox = Math.round(targetX - miterStartX - cutW / 2);
+          if (ox >= edgeSlideXMin && ox <= edgeSlideXMax) candX.push(ox);
+        }
       }
     }
     if (candX.length === 0) {
@@ -345,6 +348,10 @@ export function computeOptimalMiterSawPosition(
         let minEdgeClearance = Infinity;
         for (let ix = 0; ix < countX; ix++) {
           const hx = startX + ix * spacing;
+          // Penaliza fortemente se a borda do recorte (minX ou maxX) cortar ou encostar em uma coluna de Dog Holes
+          if (Math.abs(hx - minX) < rDog + 10 || Math.abs(hx - maxX) < rDog + 10) {
+            score -= 800;
+          }
           for (let iz = 0; iz < countZ; iz++) {
             const hz = startZ + iz * spacing;
             const inX = hx >= minX - rDog - 15 && hx <= maxX + rDog + 15;

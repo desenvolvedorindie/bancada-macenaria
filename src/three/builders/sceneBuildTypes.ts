@@ -32,6 +32,15 @@ export interface LegMovingHingeLeaf {
   xSign: number;
 }
 
+export interface SafetyChainAnim {
+  inst: THREE.InstancedMesh;
+  sHookGroup: THREE.Group;
+  hookedPts: THREE.Vector3[];
+  hangingPts: THREE.Vector3[];
+  count: number;
+  lastU: number;
+}
+
 export interface SceneBuildContext {
   model: BenchGeometryModel;
   topGroup: THREE.Group;
@@ -68,6 +77,7 @@ export interface SceneBuildContext {
   flipCasterPivots: FlipCasterPivotItem[];
   legMovingHingeLeaves: LegMovingHingeLeaf[];
   topPocketScrews: TopPocketScrewAnim[];
+  safetyChains?: SafetyChainAnim[];
   selectableMeshes: THREE.Mesh[];
 }
 

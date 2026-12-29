@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { BenchGeometryModel, WorkbenchGroupVisibility } from '../../types/workbench';
 import { computeBenchTiltPose } from '../../utils/tiltKinematics';
 import { computeOverhangsMm } from '../../utils/engine/dimensions';
-import { clamp01, FlipCasterPivotItem, LegMovingHingeLeaf, lerp, smoothstep, TopPocketScrewAnim } from './sceneBuildTypes';
+import { clamp01, FlipCasterPivotItem, LegMovingHingeLeaf, lerp, SafetyChainAnim, smoothstep, TopPocketScrewAnim } from './sceneBuildTypes';
+import { updateWallSafetyChains } from './safetyChainHelper';
 
 export interface AnimationApplyParams {
   model: BenchGeometryModel;
@@ -26,6 +27,7 @@ export interface AnimationApplyParams {
   flipCasterPivots: FlipCasterPivotItem[];
   legMovingHingeLeaves: LegMovingHingeLeaf[];
   topPocketScrews: TopPocketScrewAnim[];
+  safetyChains?: SafetyChainAnim[];
   explodedItems: Array<{ obj: THREE.Object3D; basePos: THREE.Vector3; offset: THREE.Vector3 }>;
 }
 
@@ -56,6 +58,7 @@ export function applyAnimationAndTransformsImpl(p: AnimationApplyParams): number
     flipCasterPivots,
     legMovingHingeLeaves,
     topPocketScrews,
+    safetyChains,
     explodedItems
   } = p;
 
@@ -124,6 +127,10 @@ export function applyAnimationAndTransformsImpl(p: AnimationApplyParams): number
     const liftDist =
       typeof lever.userData.liftDistance === 'number' ? lever.userData.liftDistance : 0.055;
     lever.position.y = baseY + latchOpen * liftDist;
+  }
+
+  if (safetyChains && safetyChains.length > 0) {
+    updateWallSafetyChains(safetyChains, 1 - latchOpen);
   }
 
   const tiltProg = smoothstep((t - 0.55) / 0.23);

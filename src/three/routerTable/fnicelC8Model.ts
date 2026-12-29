@@ -1,17 +1,17 @@
 import * as THREE from 'three';
 import { createFnicelC8TopTexture, createProtractorTexture } from './routerTextures';
+import { buildRt0700LowerLift } from './rt0700LowerLift';
 
 /**
- * Modelo 3D fiel da Placa de Inserção CNC FNICEL C8 (240 × 200 × 5 mm, Conjunto A):
- * - Placa alumínio CNC prata acetinado 240 × 200 × 5 mm com escalas 0–5 cm, furos 85×85 / 70×60 mm,
- *   rasgos laterais, canal T-Track frontal e rebaixo Ø 56 / Ø 42 mm + tampas pretas
+ * Modelo 3D fiel da Placa de Inserção CNC 240 × 200 × 5 mm (FNICEL C8 ou Placa Vermelha c/ Elevador 101 mm):
+ * - Placa alumínio CNC 240 × 200 × 5 mm com escalas, rasgos laterais, canal T-Track frontal e tampas pretas
  * - Encosto bipartido em perfil de alumínio extrudado (60 mm alt.) + coletor acrílico fosco central (38 mm prof.)
  * - Régua de pressão / goniômetro (transferidor 0–180°) no trilho frontal
- * - Base transparente de cobertura 88 × 80 × 109 mm (Ø 65 mm) com cinta preta e trava + tupia laminadora invertida
+ * - Base transparente (FNICEL C8) ou Elevador 101 mm com 3 anéis vermelhos (240×200 + Guia 60) + tupia RT0700
  */
-export function buildFnicelC8RouterTable(): THREE.Group {
+export function buildFnicelC8RouterTable(opts?: { redPlate?: boolean; withLift?: boolean }): THREE.Group {
   const root = new THREE.Group();
-  root.name = 'FnicelC8RouterTable';
+  root.name = opts?.withLift ? 'Lift240x200RouterTable' : 'FnicelC8RouterTable';
 
   const plateW = 0.24;
   const plateD = 0.2;
@@ -24,13 +24,14 @@ export function buildFnicelC8RouterTable(): THREE.Group {
 
   const plateTopMat = new THREE.MeshStandardMaterial({
     map: plateTopTex,
+    color: opts?.redPlate ? 0xdc2626 : 0xffffff,
     roughness: 0.3,
-    metalness: 0.72
+    metalness: opts?.redPlate ? 0.55 : 0.72
   });
   const plateSideMat = new THREE.MeshStandardMaterial({
-    color: 0xcbd5e1,
+    color: opts?.redPlate ? 0xb91c1c : 0xcbd5e1,
     roughness: 0.28,
-    metalness: 0.8
+    metalness: opts?.redPlate ? 0.55 : 0.8
   });
   const aluExtrudedMat = new THREE.MeshStandardMaterial({
     color: 0xdbe3ec,
@@ -367,6 +368,29 @@ export function buildFnicelC8RouterTable(): THREE.Group {
   const bitCap = new THREE.Mesh(new THREE.CylinderGeometry(0.0032, 0.0032, 0.0025, 6), blackMat);
   bitCap.position.set(0, 0.025, 0);
   root.add(bitCap);
+
+  if (opts?.withLift) {
+    const redLiftMat = new THREE.MeshStandardMaterial({
+      color: 0xb91c1c,
+      roughness: 0.3,
+      metalness: 0.58
+    });
+    buildRt0700LowerLift(
+      root,
+      {
+        redAnodizedMat: redBitMat,
+        redLiftMat,
+        aluBrushedMat: aluExtrudedMat,
+        chromeMat: steelMat,
+        darkSteelMat: aluDarkChannelMat,
+        blackMat,
+        makitaTealMat: tealMat
+      },
+      plateT,
+      0
+    );
+    return root;
+  }
 
   const baseFlange = new THREE.Mesh(
     new THREE.BoxGeometry(0.088, 0.01, 0.08),

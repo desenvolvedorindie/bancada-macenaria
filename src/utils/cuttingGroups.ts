@@ -7,6 +7,11 @@ import {
   optimizeLinearBarCuts
 } from './cuttingOptimizer1D';
 import {
+  TTRACK_COMMERCIAL_LENGTHS_MM,
+  collectRawTTrackLengthsMm,
+  optimizeMixedTTrackBarCuts
+} from './optimizer/tTrackBarOptimizer';
+import {
   CutPiece2DInput,
   CuttingResult2D,
   optimizeCuttingPlan2D
@@ -288,10 +293,20 @@ export function computeAllCuttingPlans(
       }
       const entry = barMap.get(key)!;
       for (let i = 0; i < part.qty; i++) {
+        let segLabel = part.label;
+        if (part.qty === 2) {
+          if (part.key === 'caster_flip_bar') {
+            segLabel = `${part.label} (${i === 0 ? 'Esq.' : 'Dir.'})`;
+          } else if (part.key === 'leg_left' || part.key === 'leg_right' || part.key === 'stretcher_long') {
+            segLabel = `${part.label} — ${i === 0 ? 'Frente' : 'Trás'}`;
+          } else if (part.key === 'wall_latch_block') {
+            segLabel = `${part.label} (${i === 0 ? 'Esq.' : 'Dir.'})`;
+          }
+        }
         entry.segments.push({
           id: `${part.key}_${i}`,
           pieceKey: part.key,
-          label: part.label,
+          label: segLabel,
           module: part.module,
           lengthMm: part.lengthMm,
           widthMm: part.widthMm
@@ -408,13 +423,28 @@ export function computeAllCuttingPlans(
       addTTrackFromPiece('apron_side', 1, model.dims.frameD - model.dims.apronT, model.dims.apronH, 'Quadro Estrutural');
     }
 
-    if (tTrackSegs.length > 0) {
-      const colorName =
-        model.config.tTrackColor === 'blue'
-          ? 'Azul'
-          : model.config.tTrackColor === 'red'
-            ? 'Vermelho'
-            : 'Branco/Prata';
+    const useMixedTTrack = Boolean(model.config.tTrackUseMixedBars);
+    const availableTTrackLengths =
+      model.config.tTrackAvailableBarLengthsMm && model.config.tTrackAvailableBarLengthsMm.length > 0
+        ? model.config.tTrackAvailableBarLengthsMm
+        : [...TTRACK_COMMERCIAL_LENGTHS_MM];
+    const colorName =
+      model.config.tTrackColor === 'blue'
+        ? 'Azul'
+        : model.config.tTrackColor === 'red'
+          ? 'Vermelho'
+          : 'Branco/Prata';
+
+    if (useMixedTTrack) {
+      const rawTracks = collectRawTTrackLengthsMm(model);
+      if (rawTracks.length > 0) {
+        const mixedPlan = optimizeMixedTTrackBarCuts(rawTracks, availableTTrackLengths, tTrackBar.barKerfMm);
+        linearPlans.push({
+          ...mixedPlan,
+          material: `Alumínio Anodizado (${colorName})`
+        });
+      }
+    } else if (tTrackSegs.length > 0) {
       linearPlans.push(
         optimizeLinearBarCuts(
           tTrackSegs,

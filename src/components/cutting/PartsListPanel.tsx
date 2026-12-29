@@ -1,17 +1,20 @@
 import React, { useMemo, useState } from 'react';
 import { Box, Layers, Search } from 'lucide-react';
 import { BenchPart } from '../../types/workbench';
+import { CuttingUnit, formatCutBox, formatCutDim, formatSectionLabel } from './cuttingUnit';
 
 interface PartsListPanelProps {
   parts: BenchPart[];
   selectedPartKey: string | null;
   onSelectPart: (part: BenchPart) => void;
+  unit: CuttingUnit;
 }
 
 export const PartsListPanel: React.FC<PartsListPanelProps> = ({
   parts,
   selectedPartKey,
-  onSelectPart
+  onSelectPart,
+  unit
 }) => {
   const [groupMode, setGroupMode] = useState<'module' | 'material'>('module');
   const [search, setSearch] = useState('');
@@ -142,8 +145,8 @@ export const PartsListPanel: React.FC<PartsListPanelProps> = ({
                       }}
                     >
                       {p.kind === 'sheet'
-                        ? `${p.lengthMm}×${p.widthMm}×${p.thicknessMm}`
-                        : `${p.lengthMm} mm`}
+                        ? formatCutBox([p.lengthMm, p.widthMm, p.thicknessMm], unit, '×')
+                        : formatCutDim(p.lengthMm, unit)}
                     </span>
                   </div>
                   <div
@@ -155,7 +158,7 @@ export const PartsListPanel: React.FC<PartsListPanelProps> = ({
                     }}
                   >
                     <span>
-                      {p.material} {p.sectionLabel ? `(${p.sectionLabel})` : `${p.thicknessMm} mm`}
+                      {p.material} {p.sectionLabel ? `(${formatSectionLabel(p.sectionLabel, unit)})` : formatCutDim(p.thicknessMm, unit)}
                     </span>
                     <span>{p.totalWeightKg} kg</span>
                   </div>

@@ -67,7 +67,7 @@ export function buildEdgeUhmwAndPowerHardware(
           id: 'hw_power_strip',
           name: 'Régua Elétrica 20A (4–6 Tomadas) + Botão Emergência',
           category: 'Extras' as const,
-          spec: 'Fixada na longarina frontal ao lado da Serra de Bancada GTS 254',
+          spec: 'Fixada verticalmente na quina frontal ao lado da Serra de Bancada GTS 254',
           qty: 1,
           unit: 'un',
           unitWeightKg: 0.85,

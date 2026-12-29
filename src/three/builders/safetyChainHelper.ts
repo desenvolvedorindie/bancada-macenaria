@@ -1,5 +1,51 @@
 import * as THREE from 'three';
-import type { SceneBuildContext } from './sceneBuildTypes';
+import type { SafetyChainAnim, SceneBuildContext } from './sceneBuildTypes';
+
+const _dummy = new THREE.Object3D();
+const _up = new THREE.Vector3(1, 0, 0);
+const _qAlign = new THREE.Quaternion();
+const _qRoll = new THREE.Quaternion();
+const _xAxis = new THREE.Vector3(1, 0, 0);
+const _interpPts: THREE.Vector3[] = Array.from({ length: 7 }, () => new THREE.Vector3());
+
+/**
+ * Atualiza a pose das correntes de segurança entre pendurada na parede (`hookedProgress = 0`)
+ * e engatada na bancada fechada (`hookedProgress = 1`), com arco frontal para não colidir com a estrutura.
+ */
+export function updateWallSafetyChains(chains: SafetyChainAnim[], hookedProgress: number): void {
+  const u = Math.max(0, Math.min(1, hookedProgress));
+  const swingOutZ = Math.pow(Math.sin(u * Math.PI), 0.75) * 0.28;
+
+  for (const chain of chains) {
+    if (Math.abs(chain.lastU - u) < 1e-4) continue;
+    chain.lastU = u;
+
+    for (let i = 0; i < chain.hookedPts.length; i++) {
+      _interpPts[i].lerpVectors(chain.hangingPts[i], chain.hookedPts[i], u);
+      if (i >= 1 && i <= 5) {
+        _interpPts[i].z += swingOutZ;
+      }
+    }
+
+    const curve = new THREE.CatmullRomCurve3(_interpPts);
+    for (let i = 0; i < chain.count; i++) {
+      const t = (i + 0.5) / chain.count;
+      const pt = curve.getPointAt(t);
+      const tan = curve.getTangentAt(t).normalize();
+      _qAlign.setFromUnitVectors(_up, tan);
+      _qRoll.setFromAxisAngle(_xAxis, (i % 2) * (Math.PI / 2));
+      _dummy.position.copy(pt);
+      _dummy.quaternion.copy(_qAlign).multiply(_qRoll);
+      _dummy.updateMatrix();
+      chain.inst.setMatrixAt(i, _dummy.matrix);
+    }
+    chain.inst.instanceMatrix.needsUpdate = true;
+
+    const endPt = _interpPts[_interpPts.length - 1];
+    chain.sHookGroup.position.set(endPt.x, endPt.y - 0.015, endPt.z - 0.004);
+    chain.sHookGroup.rotation.x = (1 - u) * 0.22;
+  }
+}
 
 /**
  * Constrói 2 correntes de segurança galvanizadas com elos ovais alternados (90°) e gancho S,
@@ -14,12 +60,13 @@ export function buildWallSafetyChains(
     topPanelBoltY: number;
     wallMountBaseT: number;
     wallLedgerT: number;
+    wallLedgerH: number;
     lipT: number;
   }
 ): void {
   const { config, dims } = ctx.model;
   const { wallMountGroup, tagHardware } = ctx;
-  const { backL, wallY, topPanelBoltY, wallMountBaseT, wallLedgerT, lipT } = opts;
+  const { backL, wallY, topPanelBoltY, wallMountBaseT, wallLedgerT, wallLedgerH, lipT } = opts;
 
   const galvMat = new THREE.MeshStandardMaterial({
     color: '#cbd5e1',
@@ -61,23 +108,25 @@ export function buildWallSafetyChains(
     tagHardware(eyeRing, 'hw_safety_chains');
     wallMountGroup.add(eyeRing);
 
-    // 2. Gancho central parafusado na face frontal do Sarrafo Batente Frontal (abertura para cima)
+    // 2. Gancho central parafusado na face inferior do Sarrafo Batente Frontal (curva voltada para a parede para segurar a tração frontal)
+    const hookBottomY = wallY - wallLedgerH;
+    const hookZ = wallMountBaseT + wallLedgerT + lipT / 2;
     const hookGroup = new THREE.Group();
-    hookGroup.position.set(hookX, wallY + 0.018, lipFrontZ);
-    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.0038, 0.0038, 0.022, 8), galvMat);
-    stem.rotation.x = Math.PI / 2;
-    stem.position.z = 0.011;
+    hookGroup.position.set(hookX, hookBottomY, hookZ);
+    hookGroup.rotation.y = Math.PI;
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.0038, 0.0038, 0.020, 8), galvMat);
+    stem.position.y = -0.010;
     const jHook = new THREE.Mesh(new THREE.TorusGeometry(0.011, 0.0034, 8, 16, Math.PI * 1.15), galvMat);
     jHook.rotation.y = Math.PI / 2;
     jHook.rotation.z = Math.PI * 0.92;
-    jHook.position.set(0, 0.011, 0.022);
+    jHook.position.set(0, -0.020, 0.011);
     hookGroup.add(stem, jHook);
     tagHardware(hookGroup, 'hw_safety_chains');
     wallMountGroup.add(hookGroup);
 
-    // 3. Gancho S engatado diretamente na curva do gancho da parede
+    // 3. Gancho S engatado diretamente na curva do gancho sob o barrote
     const sHookGroup = new THREE.Group();
-    sHookGroup.position.set(hookX, wallY + 0.027, lipFrontZ + 0.025);
+    sHookGroup.position.set(hookX, hookBottomY - 0.027, hookZ - 0.011);
     const sBot = new THREE.Mesh(new THREE.TorusGeometry(0.009, 0.0028, 8, 14, Math.PI * 1.3), galvMat);
     sBot.rotation.y = Math.PI / 2;
     sBot.rotation.z = Math.PI * 0.85;
@@ -90,18 +139,34 @@ export function buildWallSafetyChains(
     tagHardware(sHookGroup, 'hw_safety_chains');
     wallMountGroup.add(sHookGroup);
 
-    // 4. Curva justa contornando por fora o barrote superior, a prateleira recolhida e descendo limpa até o gancho S
-    const curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(topBoltX, topPanelBoltY - 0.008, wallMountBaseT + 0.016),
+    // 4. Curva justa contornando por fora o barrote superior, a prateleira recolhida e descendo limpa até o gancho S sob o barrote
+    const topAnchorY = topPanelBoltY - 0.008;
+    const hookedPts = [
+      new THREE.Vector3(topBoltX, topAnchorY, wallMountBaseT + 0.016),
       new THREE.Vector3(sx * 0.14 * backL, topBarY + 0.02, stretcherOuterZ * 0.88),
       new THREE.Vector3(sx * 0.13 * backL, topBarY - 0.04, tightFrontZ),
       new THREE.Vector3(sx * 0.115 * backL, (topBarY + wallY) * 0.52, shelfOuterZ),
-      new THREE.Vector3(sx * 0.095 * backL, wallY + 0.048, shelfOuterZ),
-      new THREE.Vector3(sx * 0.085 * backL, wallY + 0.036, (shelfOuterZ + lipFrontZ + 0.029) * 0.5),
-      new THREE.Vector3(hookX, wallY + 0.042, lipFrontZ + 0.029)
-    ]);
+      new THREE.Vector3(sx * 0.095 * backL, wallY + 0.02, shelfOuterZ),
+      new THREE.Vector3(sx * 0.085 * backL, hookBottomY + 0.005, Math.max(shelfOuterZ, lipFrontZ + 0.025)),
+      new THREE.Vector3(hookX, hookBottomY - 0.012, hookZ - 0.007)
+    ];
+    const curve = new THREE.CatmullRomCurve3(hookedPts);
 
     const len = curve.getLength();
+    const lipTopY = wallY + Math.max(0, (config.wallLipWidthMm ?? 100) - dims.wallLedgerH) / 1000;
+    const hangLipZ = Math.max(wallMountBaseT + 0.028, lipFrontZ + 0.018);
+    const clearTopY = Math.max(lipTopY + 0.03, topAnchorY - 0.62 * len);
+    const midY = Math.min(clearTopY - 0.04, wallY - dims.wallLedgerH / 2000);
+    const hangingPts = [
+      new THREE.Vector3(topBoltX, topAnchorY, wallMountBaseT + 0.016),
+      new THREE.Vector3(topBoltX, topAnchorY - 0.16 * len, wallMountBaseT + 0.02),
+      new THREE.Vector3(topBoltX, topAnchorY - 0.34 * len, wallMountBaseT + 0.024),
+      new THREE.Vector3(topBoltX, Math.max(clearTopY + 0.08, topAnchorY - 0.50 * len), wallMountBaseT + 0.028),
+      new THREE.Vector3(topBoltX, clearTopY, hangLipZ),
+      new THREE.Vector3(topBoltX, midY, hangLipZ),
+      new THREE.Vector3(topBoltX, Math.min(midY - 0.06, topAnchorY - len), hangLipZ)
+    ];
+
     const linkStep = 0.022;
     const count = Math.max(12, Math.floor(len / linkStep));
     const inst = new THREE.InstancedMesh(linkGeo, galvMat, count);
@@ -125,5 +190,14 @@ export function buildWallSafetyChains(
     inst.instanceMatrix.needsUpdate = true;
     tagHardware(inst, 'hw_safety_chains');
     wallMountGroup.add(inst);
+
+    ctx.safetyChains?.push({
+      inst,
+      sHookGroup,
+      hookedPts,
+      hangingPts,
+      count,
+      lastU: 1
+    });
   }
 }

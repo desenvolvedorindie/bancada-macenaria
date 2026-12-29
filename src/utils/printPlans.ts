@@ -1,3 +1,4 @@
+import { CuttingUnit, formatCutBox, formatCutDim, formatSectionLabel } from '../components/cutting/cuttingUnit';
 import { PurchaseItem } from '../types/workbench';
 import { LinearCuttingGroupResult } from './cuttingOptimizer1D';
 import { CuttingResult2D } from './cuttingOptimizer2D';
@@ -67,7 +68,11 @@ function openPrintDoc(title: string, bodyHtml: string): void {
   win.document.close();
 }
 
-export function printSheetCuttingPlan(projectName: string, plans: CuttingResult2D[]): void {
+export function printSheetCuttingPlan(
+  projectName: string,
+  plans: CuttingResult2D[],
+  unit: CuttingUnit = 'mm'
+): void {
   let html = '';
   let sheetCounter = 1;
 
@@ -80,7 +85,7 @@ export function printSheetCuttingPlan(projectName: string, plans: CuttingResult2
           return `<g transform="translate(${p.x}, ${p.y})">
             <rect width="${p.w}" height="${p.h}" fill="${c.fill}" stroke="${c.stroke}" stroke-width="2" />
             <text x="${p.w / 2}" y="${p.h / 2 - 10}" text-anchor="middle" fill="#0f172a" font-size="${fs}" font-weight="700">${escapeHtml(p.label)}</text>
-            <text x="${p.w / 2}" y="${p.h / 2 + 16}" text-anchor="middle" fill="${c.text}" font-size="${Math.max(11, fs - 3)}" font-weight="700">${p.w} × ${p.h} mm ${p.rotated ? '↻' : ''}</text>
+            <text x="${p.w / 2}" y="${p.h / 2 + 16}" text-anchor="middle" fill="${c.text}" font-size="${Math.max(11, fs - 3)}" font-weight="700">${formatCutBox([p.w, p.h], unit)} ${p.rotated ? '↻' : ''}</text>
           </g>`;
         })
         .join('');
@@ -91,16 +96,16 @@ export function printSheetCuttingPlan(projectName: string, plans: CuttingResult2
             <td>#${idx + 1}</td>
             <td><strong>${escapeHtml(p.label)}</strong></td>
             <td>${escapeHtml(p.module)}</td>
-            <td>X=${p.x} mm, Y=${p.y} mm</td>
-            <td><strong>${p.w} × ${p.h} mm</strong> ${p.rotated ? '(90°)' : ''}</td>
+            <td>X=${formatCutDim(p.x, unit)}, Y=${formatCutDim(p.y, unit)}</td>
+            <td><strong>${formatCutBox([p.w, p.h], unit)}</strong> ${p.rotated ? '(90°)' : ''}</td>
           </tr>`
         )
         .join('');
 
       html += `<div class="page">
-        <h2>CHAPA ${String(sheetCounter++).padStart(2, '0')} — ${escapeHtml(plan.material)} ${plan.thicknessMm} mm</h2>
+        <h2>CHAPA ${String(sheetCounter++).padStart(2, '0')} — ${escapeHtml(plan.material)} ${formatCutDim(plan.thicknessMm, unit)}</h2>
         <div class="meta">
-          Projeto: <strong>${escapeHtml(projectName)}</strong> • Chapa: ${sheet.sheetWidthMm} × ${sheet.sheetHeightMm} mm • Refilo: ${sheet.marginMm} mm • Serra: ${sheet.kerfMm} mm •
+          Projeto: <strong>${escapeHtml(projectName)}</strong> • Chapa: ${formatCutBox([sheet.sheetWidthMm, sheet.sheetHeightMm], unit)} • Refilo: ${formatCutDim(sheet.marginMm, unit)} • Serra: ${formatCutDim(sheet.kerfMm, unit)} •
           <span class="badge">Aproveitamento: ${sheet.efficiencyPct.toFixed(1)}%</span>
         </div>
         <svg viewBox="0 0 ${sheet.sheetWidthMm} ${sheet.sheetHeightMm}" style="width:100%;max-height:420px;border:2px solid #334155;background:#fefce8;">
@@ -120,7 +125,8 @@ export function printSheetCuttingPlan(projectName: string, plans: CuttingResult2
 
 export function printLinearCuttingPlan(
   projectName: string,
-  groups: LinearCuttingGroupResult[]
+  groups: LinearCuttingGroupResult[],
+  unit: CuttingUnit = 'mm'
 ): void {
   const html = groups
     .map((g) => {
@@ -132,17 +138,18 @@ export function printLinearCuttingPlan(
               const x = cursor;
               cursor += seg.lengthMm + g.kerfMm;
               const col = BAR_COLORS[idx % BAR_COLORS.length];
+              const labelFontSize = Math.min(14, Math.max(7.5, Math.floor((seg.lengthMm - 14) / Math.max(1, seg.label.length * 0.56))));
               return `<g transform="translate(${x}, 4)">
                 <rect width="${seg.lengthMm}" height="46" rx="4" fill="${col}" />
-                <text x="${seg.lengthMm / 2}" y="22" text-anchor="middle" fill="#fff" font-size="22" font-weight="700">${seg.lengthMm} mm</text>
-                <text x="${seg.lengthMm / 2}" y="40" text-anchor="middle" fill="#e2e8f0" font-size="14">${escapeHtml(seg.label.slice(0, 22))}</text>
+                <text x="${seg.lengthMm / 2}" y="22" text-anchor="middle" fill="#fff" font-size="22" font-weight="700">${formatCutDim(seg.lengthMm, unit)}</text>
+                <text x="${seg.lengthMm / 2}" y="40" text-anchor="middle" fill="#e2e8f0" font-size="${labelFontSize}">${escapeHtml(seg.label)}</text>
               </g>`;
             })
             .join('');
 
           return `<div style="margin-bottom:14px;">
             <div style="font-size:12px;font-weight:700;margin-bottom:4px;">
-              Barra #${bar.barIndex} — Uso: ${bar.usedMm} mm (${bar.efficiencyPct.toFixed(1)}%) • Retalho: ${bar.wasteMm} mm
+              Barra #${bar.barIndex} — Uso: ${formatCutDim(bar.usedMm, unit)} (${bar.efficiencyPct.toFixed(1)}%) • Retalho: ${formatCutDim(bar.wasteMm, unit)}
             </div>
             <svg viewBox="0 0 ${bar.barLengthMm} 54" style="width:100%;height:46px;border:1px solid #94a3b8;background:#f8fafc;border-radius:4px;">
               ${rects}
@@ -152,9 +159,9 @@ export function printLinearCuttingPlan(
         .join('');
 
       return `<div class="page">
-        <h2>${escapeHtml(g.material)} — Seção ${escapeHtml(g.sectionLabel)}</h2>
+        <h2>${escapeHtml(g.material)} — Seção ${escapeHtml(formatSectionLabel(g.sectionLabel, unit))}</h2>
         <div class="meta">
-          Projeto: <strong>${escapeHtml(projectName)}</strong> • Barras comerciais de ${(g.barLengthMm / 1000).toFixed(2)} m • Total: <strong>${g.totalBars} barra(s)</strong> • Serra: ${g.kerfMm} mm •
+          Projeto: <strong>${escapeHtml(projectName)}</strong> • Barras comerciais de ${formatCutDim(g.barLengthMm, unit)} • Total: <strong>${g.totalBars} barra(s)</strong> • Serra: ${formatCutDim(g.kerfMm, unit)} •
           <span class="badge">Aproveitamento: ${g.efficiencyPct.toFixed(1)}%</span>
         </div>
         ${barsHtml}

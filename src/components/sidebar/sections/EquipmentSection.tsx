@@ -123,17 +123,18 @@ export const EquipmentSection: React.FC<EquipmentSectionProps> = ({
       {cfg.includeRouterTable && (
         <div className="field-row">
           <label className="field-label">Kit / Base da Tupia Invertida</label>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginBottom: 4 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5, marginBottom: 4 }}>
             {(
               [
-                ['plate_205x164', 'Placa 205×164 mm'],
-                ['fnicel_c8_240x200', 'FNICEL C8 240×200']
+                ['plate_205x164', '205×164 mm'],
+                ['fnicel_c8_240x200', 'FNICEL C8 240×200'],
+                ['lift_240x200_60', '240×200 + Guia 60']
               ] as const
             ).map(([kitId, label]) => (
               <button
                 key={kitId}
                 className={`btn ${(cfg.routerKitId ?? 'plate_205x164') === kitId ? 'active' : ''}`}
-                style={{ fontSize: 11, padding: '5px 6px' }}
+                style={{ fontSize: 10.5, padding: '5px 4px' }}
                 onClick={() => updateConfig({ routerKitId: kitId })}
               >
                 {label}
@@ -141,7 +142,7 @@ export const EquipmentSection: React.FC<EquipmentSectionProps> = ({
             ))}
           </div>
           {(() => {
-            const isFnicelC8 = (cfg.routerKitId ?? 'plate_205x164') === 'fnicel_c8_240x200';
+            const isFnicelC8 = (cfg.routerKitId ?? 'plate_205x164') !== 'plate_205x164';
             const rRotDeg = cfg.routerRotationDeg ?? 0;
             const rIsRot90 = rRotDeg === 90 || rRotDeg === 270;
             const baseW = isFnicelC8 ? 240 : 205;
@@ -270,9 +271,11 @@ export const EquipmentSection: React.FC<EquipmentSectionProps> = ({
             );
           })()}
           <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-            {(cfg.routerKitId ?? 'plate_205x164') === 'fnicel_c8_240x200'
-              ? 'FNICEL C8 (Conjunto A): Rebaixo 240 × 200 × 5 mm • Furo 170 × 140 mm • Encosto alumínio 60 mm + goniômetro + base transparente Ø 65 mm (3,2 kg)'
-              : 'Rebaixo 205 × 164 × 5 mm • Furo 136 × 136 mm • Makita RT0700CX3 (2,8 kg)'}
+            {(cfg.routerKitId ?? 'plate_205x164') === 'lift_240x200_60'
+              ? 'Placa Vermelha 240 × 200 × 5 mm • Furo 170 × 140 mm • Guia 60 mm + goniômetro + elevador 101 mm Ø 65 mm (3,4 kg)'
+              : (cfg.routerKitId ?? 'plate_205x164') === 'fnicel_c8_240x200'
+                ? 'FNICEL C8 (Conjunto A): Rebaixo 240 × 200 × 5 mm • Furo 170 × 140 mm • Encosto alumínio 60 mm + goniômetro + base transparente Ø 65 mm (3,2 kg)'
+                : 'Rebaixo 205 × 164 × 5 mm • Furo 136 × 136 mm • Makita RT0700CX3 (2,8 kg)'}
           </span>
         </div>
       )}

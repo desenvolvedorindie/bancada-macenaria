@@ -23,7 +23,7 @@ export function appendTopAndApronParts(
   const sawCutoutNote = config.includeTableSaw
     ? ' • Recorte em U de 690 × 690 mm para embutir Bosch GTS 254 rente à mesa'
     : '';
-  const isFnicelC8 = (config.routerKitId ?? 'plate_205x164') === 'fnicel_c8_240x200';
+  const isFnicelC8 = (config.routerKitId ?? 'plate_205x164') !== 'plate_205x164';
   const routerCutoutNote = config.includeRouterTable
     ? isFnicelC8
       ? ' • Rebaixo de 240 × 200 × 5 mm + furo 170 × 140 mm para Placa CNC FNICEL C8 (encosto alumínio + goniômetro)'
@@ -171,7 +171,7 @@ export function appendTopAndApronParts(
   if (config.doubleTop && secondTopT !== config.topThicknessMm) {
     addSheetPart(
       'top_panel',
-      'Tampo Principal (Camada Superior)',
+      'Tampo (Sup.)',
       'Tampo',
       config.tableLengthMm,
       config.tableDepthMm,
@@ -187,7 +187,7 @@ export function appendTopAndApronParts(
     );
     addSheetPart(
       'top_panel_2',
-      'Tampo Principal (Camada Inferior Colada)',
+      'Tampo (Inf. Colado)',
       'Tampo',
       config.tableLengthMm,
       config.tableDepthMm,
@@ -203,7 +203,7 @@ export function appendTopAndApronParts(
   } else {
     addSheetPart(
       'top_panel',
-      config.doubleTop ? 'Tampo Principal (Duplo Colado)' : 'Tampo Principal',
+      config.doubleTop ? 'Tampo Duplo' : 'Tampo Principal',
       'Tampo',
       config.tableLengthMm,
       config.tableDepthMm,
@@ -243,7 +243,7 @@ export function appendTopAndApronParts(
     2;
   addSheetPart(
     'apron_long',
-    'Longarina do Quadro (Frontal)',
+    'Longarina Frontal',
     'Quadro Estrutural',
     frameL,
     apronH,
@@ -254,7 +254,7 @@ export function appendTopAndApronParts(
   );
   addSheetPart(
     'apron_back',
-    'Longarina do Quadro (Traseira)',
+    'Longarina Traseira',
     'Quadro Estrutural',
     innerFrameL,
     apronH,
@@ -264,7 +264,7 @@ export function appendTopAndApronParts(
   );
   addSheetPart(
     'apron_side',
-    'Cabeceira Lateral do Quadro (Esq. e Dir.)',
+    'Cabeceira Lateral',
     'Quadro Estrutural',
     frameD - apronT,
     apronH,
@@ -274,7 +274,7 @@ export function appendTopAndApronParts(
   );
   addLumberPart(
     'apron_center',
-    'Travessa Divisória do Quadro',
+    'Travessa Divisória Tampo',
     'Quadro Estrutural',
     innerFrameD,
     strH,

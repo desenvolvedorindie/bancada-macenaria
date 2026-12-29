@@ -1,14 +1,16 @@
 import * as THREE from 'three';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { SHEET_MATERIAL_CATALOG, WOOD_SPECIES_CATALOG } from '../data/catalogs';
-import { BenchGeometryModel, CameraPreset, WorkbenchGroupVisibility } from '../types/workbench';
+import { BenchGeometryModel, CameraPreset, Parts3DGroupFilter, Parts3DGroupMode, WorkbenchGroupVisibility } from '../types/workbench';
+import { ProjectCuttingSummary } from '../utils/cuttingGroups';
+import { buildPartsLineup3D } from './builders/partsLineupBuilder';
 import { buildDimensionsGroup } from './dimensions3D';
 import { buildHumanSilhouette } from './humanSilhouette';
 import { WorkbenchRuler } from './ruler/WorkbenchRuler';
 import { createWoodTexture } from './textures';
 import { getStressSummaryForPart } from './stressHeatmap';
 import { RulerLiveState } from '../types/ruler';
-import { clamp01, smoothstep, type FlipCasterPivotItem, type LegMovingHingeLeaf, type SceneBuildContext, type TopPocketScrewAnim } from './builders/sceneBuildTypes';
+import { clamp01, smoothstep, type FlipCasterPivotItem, type LegMovingHingeLeaf, type SafetyChainAnim, type SceneBuildContext, type TopPocketScrewAnim } from './builders/sceneBuildTypes';
 import { assembleWorkbenchModel } from './builders/modelAssembler';
 import { applyAnimationAndTransformsImpl } from './builders/animationTransforms';
 import {
@@ -65,11 +67,19 @@ export class WorkbenchSceneManager {
   private flipCasterPivots: FlipCasterPivotItem[] = [];
   private legMovingHingeLeaves: LegMovingHingeLeaf[] = [];
   private topPocketScrews: TopPocketScrewAnim[] = [];
+  private safetyChains: SafetyChainAnim[] = [];
   public ruler: WorkbenchRuler;
 
   private topMaterials: THREE.MeshStandardMaterial[] = [];
   private selectableMeshes: THREE.Mesh[] = [];
   private originalEmissive = new Map<THREE.Mesh, THREE.Color>();
+  private partsLineupGroup = new THREE.Group();
+  private lineupSelectableMeshes: THREE.Mesh[] = [];
+  private lineupEmissive = new Map<THREE.Mesh, THREE.Color>();
+  private isParts3DMode = false;
+  private parts3dFilter: Parts3DGroupFilter = 'all';
+  private parts3dGroupMode: Parts3DGroupMode = 'module';
+  private parts3dCutting: ProjectCuttingSummary | null = null;
 
   private animationProgress = 1.0;
   private currentFlipLiftY = 0;
@@ -132,6 +142,8 @@ export class WorkbenchSceneManager {
     this.humanGroup = buildHumanSilhouette();
     this.humanGroup.position.set(1.55, 0, 0.85);
     this.scene.add(this.humanGroup);
+    this.partsLineupGroup.visible = false;
+    this.scene.add(this.partsLineupGroup);
 
     this.ruler = new WorkbenchRuler({
       renderer: this.renderer,
@@ -189,6 +201,7 @@ export class WorkbenchSceneManager {
     this.flipCasterPivots = [];
     this.legMovingHingeLeaves = [];
     this.topPocketScrews = [];
+    this.safetyChains = [];
     this.explodedItems = [];
 
     const g = this.groups;
@@ -248,6 +261,7 @@ export class WorkbenchSceneManager {
       flipCasterPivots: this.flipCasterPivots,
       legMovingHingeLeaves: this.legMovingHingeLeaves,
       topPocketScrews: this.topPocketScrews,
+      safetyChains: this.safetyChains,
       selectableMeshes: this.selectableMeshes
     };
 
@@ -258,6 +272,7 @@ export class WorkbenchSceneManager {
     if (this.stressMap) {
       applyStressMapToMeshes(this.selectableMeshes, true, this.model);
     }
+    if (this.isParts3DMode) this.rebuildPartsLineup(false);
     this.applyHighlights();
   }
 
@@ -286,6 +301,7 @@ export class WorkbenchSceneManager {
       flipCasterPivots: this.flipCasterPivots,
       legMovingHingeLeaves: this.legMovingHingeLeaves,
       topPocketScrews: this.topPocketScrews,
+      safetyChains: this.safetyChains,
       explodedItems: this.explodedItems
     });
   }
@@ -356,7 +372,38 @@ export class WorkbenchSceneManager {
   }
 
   private applyHighlights() {
-    applyMeshHighlights(this.selectableMeshes, this.selectedPartKey, this.hoveredPartKey, this.originalEmissive);
+    if (this.isParts3DMode) {
+      applyMeshHighlights(this.lineupSelectableMeshes, this.selectedPartKey, this.hoveredPartKey, this.lineupEmissive);
+    } else {
+      applyMeshHighlights(this.selectableMeshes, this.selectedPartKey, this.hoveredPartKey, this.originalEmissive);
+    }
+  }
+
+  public setParts3DState(enabled: boolean, filter: Parts3DGroupFilter, groupMode: Parts3DGroupMode, cutting: ProjectCuttingSummary) {
+    const modeChanged = this.isParts3DMode !== enabled;
+    const optsChanged = this.parts3dFilter !== filter || this.parts3dGroupMode !== groupMode || this.parts3dCutting !== cutting;
+    this.isParts3DMode = enabled;
+    this.parts3dFilter = filter;
+    this.parts3dGroupMode = groupMode;
+    this.parts3dCutting = cutting;
+    this.groups.benchRoot.visible = !enabled;
+    this.groups.wallMountGroup.visible = !enabled;
+    this.humanGroup.visible = !enabled && this.showHuman;
+    this.groups.envGroup.visible = !enabled && this.showWallAndFloor;
+    this.partsLineupGroup.visible = enabled;
+    if (this.dimsGroup) this.dimsGroup.visible = !enabled;
+    if (enabled && (modeChanged || optsChanged)) this.rebuildPartsLineup(modeChanged || optsChanged);
+    else if (!enabled && modeChanged) { this.rebuildDimensions(); this.setCameraPreset('perspective'); }
+    this.applyHighlights();
+  }
+
+  private rebuildPartsLineup(frameCamera: boolean) {
+    if (!this.model) return;
+    const b = buildPartsLineup3D(this.partsLineupGroup, this.model, this.parts3dCutting, this.parts3dFilter, this.parts3dGroupMode, this.showDimensions, this.lineupSelectableMeshes, this.lineupEmissive);
+    if (frameCamera) {
+      const dist = Math.max(3.6, Math.max(b.totalSpanX * 0.62, b.totalDepthZ * 0.85));
+      this.camAnim = { startPos: this.camera.position.clone(), endPos: new THREE.Vector3(b.centerX + dist * 0.14, dist * 0.78, b.centerZ + dist * 0.88), startTarget: this.controls.target.clone(), endTarget: new THREE.Vector3(b.centerX, 0.05, b.centerZ), startTime: performance.now(), durationMs: 420 };
+    }
   }
 
   public setCameraPreset(preset: CameraPreset) {
@@ -372,7 +419,8 @@ export class WorkbenchSceneManager {
   }
 
   private raycastPointer(e: PointerEvent): THREE.Mesh | null {
-    return raycastSelectableMesh(e, this.renderer.domElement, this.camera, this.raycaster, this.pointer, this.selectableMeshes);
+    const meshes = this.isParts3DMode ? this.lineupSelectableMeshes : this.selectableMeshes;
+    return raycastSelectableMesh(e, this.renderer.domElement, this.camera, this.raycaster, this.pointer, meshes);
   }
 
   private handlePointerMove = (e: PointerEvent) => {

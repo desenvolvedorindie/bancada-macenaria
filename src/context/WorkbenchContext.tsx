@@ -15,6 +15,8 @@ import {
   BenchGeometryModel,
   CameraPreset,
   CuttingSettings,
+  Parts3DGroupFilter,
+  Parts3DGroupMode,
   PurchaseItem,
   ViewMode,
   WorkbenchConfig,
@@ -72,9 +74,11 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
     const t = getUrlParam('tab');
-    const valid: ViewMode[] = ['3d', 'cutting', 'materials', 'weights', 'execution', 'tools', 'guide'];
+    const valid: ViewMode[] = ['3d', 'parts3d', 'cutting', 'materials', 'weights', 'execution', 'tools', 'guide'];
     return valid.includes(t as ViewMode) ? (t as ViewMode) : '3d';
   });
+  const [parts3dFilter, setParts3dFilter] = useState<Parts3DGroupFilter>('all');
+  const [parts3dGroupMode, setParts3dGroupMode] = useState<Parts3DGroupMode>('module');
 
   useEffect(() => {
     setUrlParams({ tab: viewMode });
@@ -434,6 +438,10 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     purchases,
     viewMode,
     setViewMode,
+    parts3dFilter,
+    setParts3dFilter,
+    parts3dGroupMode,
+    setParts3dGroupMode,
     theme,
     toggleTheme,
     updateConfig,

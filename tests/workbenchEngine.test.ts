@@ -92,7 +92,7 @@ describe('workbenchEngine — Geometria e Validações', () => {
     const leftLower = single.parts.find((p) => p.key === 'leg_left_rail');
     const leftUpper = single.parts.find((p) => p.key === 'leg_left_top_rail');
     expect(leftLower?.lengthMm).toBe(Math.round(single.dims.legCrossRailLength));
-    expect(leftUpper?.lengthMm).toBe(Math.round(single.dims.legCrossRailLength));
+    expect(leftUpper?.lengthMm).toBe(Math.round(single.dims.legCrossRailLength + 40));
     expect(leftUpper?.thicknessMm).toBe(single.dims.railT);
     expect(leftUpper?.widthMm).toBe(90);
 

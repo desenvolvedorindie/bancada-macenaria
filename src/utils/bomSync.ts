@@ -10,6 +10,7 @@ import {
   SheetMaterial,
   WoodSpecies
 } from '../types/workbench';
+import { summarizeBarCounts } from './optimizer/tTrackBarOptimizer';
 import { ProjectCuttingSummary, resolveBarLengthMm, resolveSheetDimensions } from './cuttingGroups';
 
 function estimateSheetPrice(material: string, thicknessMm: number): number {
@@ -102,16 +103,18 @@ export function syncPurchasesFromModel(
   }
 
   const tTrackPlan = cutting.linearPlans.find((lp) => lp.groupKey === 'ttrack::19x9.5');
-  const tTrackBarLenM = (tTrackPlan ? tTrackPlan.barLengthMm : resolveBarLengthMm(settings, 'ttrack::19x9.5')) / 1000;
 
   // 3. Ferragens & Insumos
   for (const hw of model.hardware) {
     if (hw.id === 'hw_ttrack' && tTrackPlan) {
-      const buyMeters = Math.round(tTrackPlan.totalBars * tTrackBarLenM * 100) / 100;
+      const buyMeters = Math.round(tTrackPlan.totalStockM * 100) / 100;
+      const breakdown = summarizeBarCounts(tTrackPlan.bars)
+        .map((c) => `${c.qty}× ${(c.lengthMm / 1000).toFixed(2).replace('.', ',')} m`)
+        .join(' + ');
       upsert(`hw::${hw.id}`, {
         name: hw.name,
         category: hw.category,
-        spec: `${hw.spec} • ${tTrackPlan.totalUsedM.toFixed(2)} m úteis (${tTrackPlan.totalBars} barra(s) de ${tTrackBarLenM.toFixed(2).replace('.', ',')} m, aprov. ${tTrackPlan.efficiencyPct.toFixed(0)}%)`,
+        spec: `${hw.spec} • ${tTrackPlan.totalUsedM.toFixed(2)} m úteis (${breakdown}, aprov. ${tTrackPlan.efficiencyPct.toFixed(0)}%)`,
         qty: buyMeters,
         unit: 'm',
         unitPriceBRL: 65
