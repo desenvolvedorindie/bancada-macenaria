@@ -31,6 +31,8 @@ export function buildTopTTracksSection(ctx: SceneBuildContext, layout: TopLayout
         ? 'Alumínio Anodizado Vermelho'
         : 'Alumínio Anodizado Branco/Prata';
 
+  let tTrackSegSeq = 0;
+
   const addTTrackBar = (
     lenM: number,
     cx: number,
@@ -59,8 +61,10 @@ export function buildTopTTracksSection(ctx: SceneBuildContext, layout: TopLayout
       const partLabel = parts > 1 ? `${customLabel} (Barra ${p}/${parts})` : customLabel;
       const dimLabel = `${Math.round(segLen * 1000)} × 19 × 9,5 mm`;
 
+      const segId = `ttrack_top_${++tTrackSegSeq}`;
       const rail = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), aluMat.clone());
       rail.position.set(px, effTopTM - h / 2 + 0.0005, pz);
+      rail.userData.tTrackSegId = segId;
       ctx.tagPart(rail, customKey, partLabel, customModule, dimLabel, colorLabel);
       ctx.registerExplode(rail, 0, 0.07, 0);
       ctx.topGroup.add(rail);
@@ -69,6 +73,7 @@ export function buildTopTTracksSection(ctx: SceneBuildContext, layout: TopLayout
       const slotD = alongZ ? visualSegLen : 0.0085;
       const slot = new THREE.Mesh(new THREE.BoxGeometry(slotW, 0.002, slotD), slotMat.clone());
       slot.position.set(px, effTopTM - 0.0002, pz);
+      slot.userData.tTrackSegId = segId;
       ctx.tagPart(slot, customKey, partLabel, customModule, dimLabel, colorLabel);
       ctx.registerExplode(slot, 0, 0.07, 0);
       ctx.topGroup.add(slot);
@@ -87,7 +92,9 @@ export function buildTopTTracksSection(ctx: SceneBuildContext, layout: TopLayout
     const lipY = effTopTM - lipH / 2 + 0.0005;
     const holeGeo = new THREE.CylinderGeometry(0.0022, 0.0022, 0.0012, 12);
 
+    const interSegId = `ttrack_inter_${++tTrackSegSeq}`;
     const tagInter = (m: THREE.Mesh) => {
+      m.userData.tTrackSegId = interSegId;
       ctx.tagPart(
         m,
         'hw_ttrack_corner',
@@ -269,6 +276,38 @@ export function buildTopTTracksSection(ctx: SceneBuildContext, layout: TopLayout
       isZoned ? 'Trilho T-Track (Fixação Frontal)' : 'Trilho T-Track Frontal',
       'Acessórios do Tampo',
       'hw_ttrack_front'
+    );
+  }
+
+  // Trilhos T-Track sobre as tampas removíveis quando fechadas
+  const addCoverTracks = (
+    cx0: number,
+    cx1: number,
+    cz0: number,
+    cz1: number,
+    coverName: string
+  ) => {
+    const hLines: number[] = [];
+    if (showBackTrack) hLines.push(tTrackBackZ);
+    if (hasFrontLine) hLines.push(tTrackFrontZ);
+    if (showMidTrack) hLines.push(tTrackMidZ);
+    for (const gz of hLines) {
+      if (gz > cz0 + 0.015 && gz < cz1 - 0.015 && cx1 - cx0 >= 0.04) {
+        addTTrackBar(cx1 - cx0, (cx0 + cx1) / 2, gz, false, `Trilho T-Track (${coverName})`, 'Acessórios do Tampo', 'hw_ttrack_cover');
+      }
+    }
+  };
+  if (layout.hasSawCutout && config.closeTableSawCutout) {
+    addCoverTracks(layout.cutMinX + 0.004, layout.cutMaxX - 0.004, layout.cutMinZ + 0.004, layout.cutMaxZ, 'Tampa Serra');
+  }
+  if (hasMiterCutout && config.closeMiterCutout) {
+    const g = 0.004;
+    addCoverTracks(
+      layout.mCutMinX + (miterOpenLeft ? 0 : g),
+      layout.mCutMaxX - (miterOpenRight ? 0 : g),
+      layout.mCutMinZ + (layout.miterOpenBack ? 0 : g),
+      layout.mCutMaxZ - (layout.miterOpenFront ? 0 : g),
+      'Tampa Esquadria'
     );
   }
 }

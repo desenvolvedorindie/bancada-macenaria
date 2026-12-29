@@ -166,6 +166,7 @@ export function buildWallMountSection(
           }
         }
         holeInst.instanceMatrix.needsUpdate = true;
+        holeInst.name = 'hw_multiboard_holes';
         wallMountGroup.add(holeInst);
       } else if (orgMode === 'french_cleat') {
         const cleatH = 0.075;
@@ -335,13 +336,21 @@ export function buildWallMountSection(
     metalness: 0.05,
     side: THREE.DoubleSide
   });
-  const addWallHexBolt = (bx: number, by: number, bzFront: number, radius = 0.0085, expZ = 0) => {
+  const addWallHexBolt = (
+    bx: number,
+    by: number,
+    bzFront: number,
+    radius = 0.0085,
+    expZ = 0,
+    wallSection: 'bottom' | 'top' = 'bottom'
+  ) => {
     const chamfer = new THREE.Mesh(
       new THREE.CylinderGeometry(radius * 1.45, 0.0055, 0.005, 16, 1, true),
       wallChamferMat
     );
     chamfer.rotation.x = Math.PI / 2;
     chamfer.position.set(bx, by, bzFront - 0.0025);
+    chamfer.userData.wallSection = wallSection;
     if (expZ) registerExplode(chamfer, 0, 0, expZ);
     wallMountGroup.add(chamfer);
 
@@ -353,6 +362,7 @@ export function buildWallMountSection(
     shaft.rotation.x = Math.PI / 2;
     shaft.position.set(bx, by, bzFront - boltShaftLen / 2);
     tagHardware(shaft, 'hw_wall_anchors');
+    shaft.userData.wallSection = wallSection;
     if (expZ) registerExplode(shaft, 0, 0, expZ);
     wallMountGroup.add(shaft);
 
@@ -363,6 +373,7 @@ export function buildWallMountSection(
     washer.rotation.x = Math.PI / 2;
     washer.position.set(bx, by, bzFront - 0.001);
     tagHardware(washer, 'hw_wall_anchors');
+    washer.userData.wallSection = wallSection;
     if (expZ) registerExplode(washer, 0, 0, expZ);
     wallMountGroup.add(washer);
 
@@ -373,20 +384,21 @@ export function buildWallMountSection(
     hexHead.rotation.x = Math.PI / 2;
     hexHead.position.set(bx, by, bzFront + 0.003);
     tagHardware(hexHead, 'hw_wall_anchors');
+    hexHead.userData.wallSection = wallSection;
     if (expZ) registerExplode(hexHead, 0, 0, expZ);
     wallMountGroup.add(hexHead);
   };
 
   const lipFrontZ = wallMountBaseT + wallLedgerT + lipT;
   for (const frac of ledgerBoltFracs) {
-    addWallHexBolt(frac * wallLedgerL, ledgerBoltY, lipFrontZ, 0.0085, 0.26);
+    addWallHexBolt(frac * wallLedgerL, ledgerBoltY, lipFrontZ, 0.0085, 0.26, 'bottom');
   }
   for (const frac of topPanelBoltFracs) {
-    addWallHexBolt(frac * backL, topPanelBoltY, wallMountBaseT, 0.0065);
+    addWallHexBolt(frac * backL, topPanelBoltY, wallMountBaseT, 0.0065, 0, 'top');
   }
   if ((config.wallBackMode ?? 'full') === 'full') {
     for (const frac of midPanelBoltFracs) {
-      addWallHexBolt(frac * backL, midPanelBoltY, backT, 0.0065);
+      addWallHexBolt(frac * backL, midPanelBoltY, backT, 0.0065, 0, 'bottom');
     }
   }
 
@@ -484,6 +496,7 @@ export function buildWallMountSection(
     boltGroup.add(boltHandle);
 
     tagHardware(boltGroup, 'hw_latches');
+    boltGroup.userData.wallSection = 'top';
     wallMountGroup.add(boltGroup);
     latchLevers.push(boltGroup);
   }

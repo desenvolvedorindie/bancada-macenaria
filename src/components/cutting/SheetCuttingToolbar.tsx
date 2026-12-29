@@ -152,6 +152,17 @@ export const SheetCuttingToolbar: React.FC<SheetCuttingToolbarProps> = ({
             />
             Linhas de Corte Reto
           </label>
+          <label
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5 }}
+            title="Prioriza agrupar todas as peças com furos, rasgos ou usinagem CNC na mesma chapa"
+          >
+            <input
+              type="checkbox"
+              checked={groupSheet.groupMachiningTogether}
+              onChange={(e) => onUpdateGroupSheetSettings({ groupMachiningTogether: e.target.checked })}
+            />
+            Agrupar Usinagem (1 Chapa)
+          </label>
         </div>
 
         <div style={{ display: 'flex', gap: 6 }}>
@@ -180,22 +191,33 @@ export const SheetCuttingToolbar: React.FC<SheetCuttingToolbarProps> = ({
 export const SheetMachiningLegend: React.FC<{
   visibleCategories: Record<MachiningCategory, boolean>;
   onToggleCategory: (cat: MachiningCategory) => void;
-}> = ({ visibleCategories, onToggleCategory }) => (
-  <div
-    style={{
-      display: 'flex',
-      alignItems: 'center',
-      gap: 10,
-      flexWrap: 'wrap',
-      fontSize: 11.5,
-      padding: '5px 10px',
-      background: 'var(--bg-elevated)',
-      border: '1px solid var(--border-color)',
-      borderRadius: 6
-    }}
-  >
-    <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Elementos:</span>
-    {CATEGORY_ITEMS.map((item) => (
+  onSetAllCategories: (checked: boolean) => void;
+}> = ({ visibleCategories, onToggleCategory, onSetAllCategories }) => {
+  const allChecked = CATEGORY_ITEMS.every((item) => visibleCategories[item.key]);
+  return (
+    <div
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 10,
+        flexWrap: 'wrap',
+        fontSize: 11.5,
+        padding: '5px 10px',
+        background: 'var(--bg-elevated)',
+        border: '1px solid var(--border-color)',
+        borderRadius: 6
+      }}
+    >
+      <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Elementos:</span>
+      <button
+        type="button"
+        className="btn btn-sm"
+        style={{ fontSize: 10.5, padding: '2px 7px' }}
+        onClick={() => onSetAllCategories(!allChecked)}
+      >
+        {allChecked ? 'Desmarcar todos' : 'Marcar todos'}
+      </button>
+      {CATEGORY_ITEMS.map((item) => (
       <label
         key={item.key}
         style={{ display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}
@@ -217,8 +239,9 @@ export const SheetMachiningLegend: React.FC<{
         <span>{item.label}</span>
       </label>
     ))}
-  </div>
-);
+    </div>
+  );
+};
 
 interface SheetKpiGridProps {
   thicknessMm: number;

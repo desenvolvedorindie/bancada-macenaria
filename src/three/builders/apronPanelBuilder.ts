@@ -278,45 +278,128 @@ export function buildApronPanelWithCuts(ctx: SceneBuildContext, opts: ApronPanel
   ctx.apronGroup.add(innerMesh);
 }
 
-/** Régua elétrica 20A vertical com botão de emergência na quina frontal ao lado da Serra de Bancada. */
-export function addApronPowerStrip(
+/** Botão de emergência tipo cogumelo em caixa amarela (estilo CP1-E) na quina frontal ao lado da Serra de Bancada. */
+export function addApronEmergencyButton(
   ctx: SceneBuildContext,
   sawCenterX: number,
   frameL: number,
   frameD: number,
   apronH: number
 ): void {
-  const stripW = 0.044;
-  const stripH = Math.max(0.11, Math.min(0.15, apronH - 0.01));
-  const stripD = 0.032;
+  const boxW = 0.068;
+  const boxH = Math.min(0.068, Math.max(0.056, apronH - 0.02));
+  const rearD = 0.026;
+  const frontD = 0.02;
   const sideSign = sawCenterX <= 0 ? -1 : 1;
-  const stripX = sideSign * (frameL / 2 - 0.048);
-  const stripY = -apronH / 2;
-  const stripZ = frameD / 2 + stripD / 2;
+  const btnX = sideSign * (frameL / 2 - 0.048);
+  const btnY = -apronH / 2;
+  const baseZ = frameD / 2;
 
-  const stripBody = new THREE.Mesh(
-    new THREE.BoxGeometry(stripW, stripH, stripD),
-    new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.45, metalness: 0.4 })
-  );
-  stripBody.position.set(stripX, stripY, stripZ);
-  ctx.tagHardware(stripBody, 'hw_power_strip');
-  ctx.apronGroup.add(stripBody);
+  const blackMat = new THREE.MeshStandardMaterial({ color: '#18181b', roughness: 0.48, metalness: 0.1 });
+  const yellowMat = new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.38, metalness: 0.08 });
+  const screwMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.25, metalness: 0.85 });
+  const redCapMat = new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.32, metalness: 0.05 });
+  const redTopMat = new THREE.MeshStandardMaterial({ color: '#ef4444', roughness: 0.28, metalness: 0.05 });
 
-  const emgCollar = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.015, 0.015, 0.008, 12),
-    new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.4 })
-  );
-  emgCollar.rotation.x = Math.PI / 2;
-  emgCollar.position.set(stripX, stripY + stripH * 0.28, stripZ + stripD / 2 + 0.004);
-  ctx.tagHardware(emgCollar, 'hw_power_strip');
-  ctx.apronGroup.add(emgCollar);
+  // Base traseira preta
+  const rearBox = new THREE.Mesh(new THREE.BoxGeometry(boxW, boxH, rearD), blackMat);
+  rearBox.position.set(btnX, btnY, baseZ + rearD / 2);
+  ctx.tagHardware(rearBox, 'hw_emergency_button');
+  ctx.apronGroup.add(rearBox);
 
-  const emgBtn = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.011, 0.011, 0.012, 12),
-    new THREE.MeshStandardMaterial({ color: '#ef4444', roughness: 0.35 })
-  );
-  emgBtn.rotation.x = Math.PI / 2;
-  emgBtn.position.set(stripX, stripY + stripH * 0.28, stripZ + stripD / 2 + 0.01);
-  ctx.tagHardware(emgBtn, 'hw_power_strip');
-  ctx.apronGroup.add(emgBtn);
+  // Tampa frontal amarela
+  const frontBox = new THREE.Mesh(new THREE.BoxGeometry(boxW, boxH, frontD), yellowMat);
+  frontBox.position.set(btnX, btnY, baseZ + rearD + frontD / 2);
+  ctx.tagHardware(frontBox, 'hw_emergency_button');
+  ctx.apronGroup.add(frontBox);
+
+  const frontFaceZ = baseZ + rearD + frontD;
+
+  // 4 parafusos metálicos nos cantos da tampa amarela
+  const sxOff = boxW * 0.36;
+  const syOff = boxH * 0.36;
+  const screwGeo = new THREE.CylinderGeometry(0.0032, 0.0032, 0.0025, 10);
+  for (const sx of [-sxOff, sxOff]) {
+    for (const sy of [-syOff, syOff]) {
+      const screw = new THREE.Mesh(screwGeo, screwMat);
+      screw.rotation.x = Math.PI / 2;
+      screw.position.set(btnX + sx, btnY + sy, frontFaceZ + 0.001);
+      ctx.tagHardware(screw, 'hw_emergency_button');
+      ctx.apronGroup.add(screw);
+    }
+  }
+
+  // Espelho preto central ("EMERGÊNCIA")
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.044, 0.003), blackMat);
+  plate.position.set(btnX, btnY + 0.002, frontFaceZ + 0.0015);
+  ctx.tagHardware(plate, 'hw_emergency_button');
+  ctx.apronGroup.add(plate);
+
+  // Pescoço preto do botão
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.0105, 0.012, 0.014, 16), blackMat);
+  collar.rotation.x = Math.PI / 2;
+  collar.position.set(btnX, btnY - 0.002, frontFaceZ + 0.009);
+  ctx.tagHardware(collar, 'hw_emergency_button');
+  ctx.apronGroup.add(collar);
+
+  // Cabeça cogumelo vermelha
+  const mushroom = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.017, 0.014, 24), redCapMat);
+  mushroom.rotation.x = Math.PI / 2;
+  mushroom.position.set(btnX, btnY - 0.002, frontFaceZ + 0.021);
+  ctx.tagHardware(mushroom, 'hw_emergency_button');
+  ctx.apronGroup.add(mushroom);
+
+  const mushroomFace = new THREE.Mesh(new THREE.CylinderGeometry(0.0145, 0.0155, 0.004, 24), redTopMat);
+  mushroomFace.rotation.x = Math.PI / 2;
+  mushroomFace.position.set(btnX, btnY - 0.002, frontFaceZ + 0.029);
+  ctx.tagHardware(mushroomFace, 'hw_emergency_button');
+  ctx.apronGroup.add(mushroomFace);
+}
+
+/** Régua elétrica 20A (4–6 tomadas) posicionada sobre a prateleira inferior. */
+export function addShelfPowerStrip(
+  ctx: SceneBuildContext,
+  targetGroup: THREE.Group,
+  shelfL: number,
+  shelfD: number,
+  shelfT: number,
+  sawCenterX: number
+): void {
+  const stripLen = 0.25;
+  const stripW = 0.052;
+  const stripH = 0.032;
+  const sideSign = sawCenterX <= 0 ? -1 : 1;
+  const stripX = sideSign * Math.min(shelfL * 0.3, Math.max(0.12, shelfL / 2 - 0.18));
+  const stripZ = -shelfD * 0.26;
+  // Em lowerShelfGroup (rotation.x = Math.PI quando aberta), -Y aponta para cima
+  const stripY = -shelfT / 2 - stripH / 2;
+
+  const grp = new THREE.Group();
+  grp.userData.deployedOnly = true;
+  grp.position.set(stripX, stripY, stripZ);
+
+  const bodyMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.45, metalness: 0.4 });
+  const outletMat = new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.7, metalness: 0.15 });
+  const switchMat = new THREE.MeshStandardMaterial({ color: '#ef4444', roughness: 0.35, emissive: '#7f1d1d', emissiveIntensity: 0.35 });
+
+  const body = new THREE.Mesh(new THREE.BoxGeometry(stripLen, stripH, stripW), bodyMat);
+  ctx.tagHardware(body, 'hw_power_strip');
+  grp.add(body);
+
+  // 5 tomadas na face superior (local -Y)
+  for (let i = 0; i < 5; i++) {
+    const ox = -stripLen * 0.28 + i * 0.036;
+    const outlet = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.004, 14), outletMat);
+    outlet.position.set(ox, -stripH / 2 - 0.001, 0);
+    ctx.tagHardware(outlet, 'hw_power_strip');
+    grp.add(outlet);
+  }
+
+  // Chave liga/desliga iluminada na extremidade
+  const rocker = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.006, 0.014), switchMat);
+  rocker.position.set(stripLen * 0.38, -stripH / 2 - 0.002, 0);
+  ctx.tagHardware(rocker, 'hw_power_strip');
+  grp.add(rocker);
+
+  targetGroup.add(grp);
 }

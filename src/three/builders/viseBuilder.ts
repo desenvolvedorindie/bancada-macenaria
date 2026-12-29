@@ -108,5 +108,6 @@ export function buildViseSection(ctx: SceneBuildContext, layout: TopLayoutData) 
   } else {
     viseGroup.position.set(viseFrontU, 0, frameOffsetZ + frameD / 2);
   }
+  viseGroup.name = 'hw_vise_group';
   ctx.topGroup.add(viseGroup);
 }

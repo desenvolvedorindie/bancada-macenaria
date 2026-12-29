@@ -236,6 +236,20 @@ export function buildHardwarePreviewMesh(
     guard.position.set(0, 0.065, 0.015);
     group.add(base, fence, arm, guard);
     heightM = 0.105;
+  } else if (id.includes('emergency_button') || id.includes('botão de emergência')) {
+    const yellowMat = new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.38 });
+    const rear = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.026, 0.068), blackMat);
+    rear.position.y = 0.013;
+    const front = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.02, 0.068), yellowMat);
+    front.position.y = 0.036;
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.004, 0.044), blackMat);
+    plate.position.y = 0.048;
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.012, 0.014, 14), blackMat);
+    stem.position.y = 0.056;
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.017, 0.014, 20), redMat);
+    cap.position.y = 0.068;
+    group.add(rear, front, plate, stem, cap);
+    heightM = 0.08;
   } else if (id.includes('power_strip') || id.includes('régua elétrica')) {
     const bar = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.022, 0.155), blackMat);
     bar.position.y = 0.012;
@@ -244,10 +258,10 @@ export function buildHardwarePreviewMesh(
       outlet.position.set(0, 0.024, i * 0.034 - 0.015);
       group.add(outlet);
     }
-    const eStop = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.016, 14), redMat);
-    eStop.position.set(0, 0.03, 0.055);
-    group.add(bar, eStop);
-    heightM = 0.045;
+    const rocker = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.006, 0.02), redMat);
+    rocker.position.set(0, 0.025, 0.055);
+    group.add(bar, rocker);
+    heightM = 0.04;
   } else {
     const box = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.032, 0.09), accentMat);
     box.position.y = 0.018;

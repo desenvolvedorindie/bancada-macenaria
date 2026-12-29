@@ -112,6 +112,7 @@ export function buildWallSafetyChains(
     const hookBottomY = wallY - wallLedgerH;
     const hookZ = wallMountBaseT + wallLedgerT + lipT / 2;
     const hookGroup = new THREE.Group();
+    hookGroup.name = 'hw_safety_chains_hook';
     hookGroup.position.set(hookX, hookBottomY, hookZ);
     hookGroup.rotation.y = Math.PI;
     const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.0038, 0.0038, 0.020, 8), galvMat);
@@ -126,6 +127,7 @@ export function buildWallSafetyChains(
 
     // 3. Gancho S engatado diretamente na curva do gancho sob o barrote
     const sHookGroup = new THREE.Group();
+    sHookGroup.name = 'hw_safety_chains_shook';
     sHookGroup.position.set(hookX, hookBottomY - 0.027, hookZ - 0.011);
     const sBot = new THREE.Mesh(new THREE.TorusGeometry(0.009, 0.0028, 8, 14, Math.PI * 1.3), galvMat);
     sBot.rotation.y = Math.PI / 2;

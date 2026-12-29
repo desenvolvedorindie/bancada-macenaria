@@ -378,16 +378,23 @@ export function applyMeshHighlights(
   selectableMeshes: THREE.Mesh[],
   selectedPartKey: string | null,
   hoveredPartKey: string | null,
-  originalEmissive: Map<THREE.Mesh, THREE.Color>
+  originalEmissive: Map<THREE.Mesh, THREE.Color>,
+  hoveredTTrackSegId: string | null = null
 ) {
   for (const mesh of selectableMeshes) {
     const mat = mesh.material as THREE.MeshStandardMaterial;
     if (!mat?.emissive) continue;
     const pk = mesh.userData.partKey as string;
+    const segId = mesh.userData.tTrackSegId as string | undefined;
+    const isHoveredTTrack = Boolean(hoveredTTrackSegId && segId === hoveredTTrackSegId);
+    const isHoveredOther = Boolean(!hoveredTTrackSegId && hoveredPartKey && pk === hoveredPartKey);
     if (selectedPartKey && pk === selectedPartKey) {
       mat.emissive.setHex(0x0284c7);
       mat.emissiveIntensity = 0.55;
-    } else if (hoveredPartKey && pk === hoveredPartKey) {
+    } else if (isHoveredTTrack) {
+      mat.emissive.setHex(0xfacc15);
+      mat.emissiveIntensity = 1.15;
+    } else if (isHoveredOther) {
       mat.emissive.setHex(0xf59e0b);
       mat.emissiveIntensity = 0.32;
     } else {

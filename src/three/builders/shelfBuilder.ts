@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { SceneBuildContext } from './sceneBuildTypes';
 import { computeMiterCleatLocalZ } from '../../utils/engine/dimensions';
 import { addChromeShelfHandle, addShelfClasp } from './shelfLatchesHelper';
+import { addShelfPowerStrip } from './apronPanelBuilder';
 
 export interface ShelfBuildParams {
   frameL: number;
@@ -418,6 +419,10 @@ export function buildShelvesSection(ctx: SceneBuildContext, p: ShelfBuildParams)
 
   for (const hx of topHandles) {
     addChromeShelfHandle(ctx, lowerShelfGroup, hx, handleZ, shelfT);
+  }
+
+  if (config.includeTableSaw && hasSawCutout) {
+    addShelfPowerStrip(ctx, lowerShelfGroup, shelfL, shelfD, shelfT, sawCenterX);
   }
 
   if (hasBottomShelf) {

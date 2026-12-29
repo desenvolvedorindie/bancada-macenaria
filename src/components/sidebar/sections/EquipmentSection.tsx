@@ -6,6 +6,7 @@ import {
   computeOptimalTableSawPosition
 } from '../../../utils/routerOptimizer';
 import { computeDogHoleGridMm } from '../../../utils/engine/dimensions';
+import { computeTopLayoutData } from '../../../three/builders/topLayoutComputed';
 import { MiterSawSectionBlock } from './MiterSawSectionBlock';
 import { SliderField } from './SliderField';
 
@@ -277,6 +278,17 @@ export const EquipmentSection: React.FC<EquipmentSectionProps> = ({
                 ? 'FNICEL C8 (Conjunto A): Rebaixo 240 × 200 × 5 mm • Furo 170 × 140 mm • Encosto alumínio 60 mm + goniômetro + base transparente Ø 65 mm (3,2 kg)'
                 : 'Rebaixo 205 × 164 × 5 mm • Furo 136 × 136 mm • Makita RT0700CX3 (2,8 kg)'}
           </span>
+          {cfg.includeTTrack && (cfg.tTrackLayout ?? 'double_long') === 'zoned' && (() => {
+            const topLayout = computeTopLayoutData(model);
+            const leftT = topLayout.zonedTransTracks.find((t) => t.label.includes('Esq. Tupia'));
+            const rightT = topLayout.zonedTransTracks.find((t) => t.label.includes('Dir. Tupia'));
+            if (!leftT || !rightT) return null;
+            return (
+              <span style={{ fontSize: 10.5, color: '#fb7185', display: 'block', marginTop: 2 }}>
+                Distância entre os 2 T-Tracks da tupia: <strong>{Math.round((rightT.x - leftT.x) * 1000)} mm</strong> (centro a centro)
+              </span>
+            );
+          })()}
         </div>
       )}
 

@@ -110,15 +110,23 @@ export function buildTopPanelSection(ctx: SceneBuildContext, layout: TopLayoutDa
     }
 
     const addCutoutHolesToShape = (shape: THREE.Shape, xMin: number, xMax: number, zMin: number, zMax: number) => {
+      const eps = 0.0005;
       for (const hole of dogHolePoints) {
         if (
-          hole.x - hole.r > xMin &&
-          hole.x + hole.r < xMax &&
-          hole.z - hole.r > zMin &&
-          hole.z + hole.r < zMax
+          hole.x - hole.r >= xMin - eps &&
+          hole.x + hole.r <= xMax + eps &&
+          hole.z - hole.r >= zMin - eps &&
+          hole.z + hole.r <= zMax + eps
         ) {
+          const maxR = Math.min(
+            hole.r,
+            Math.max(0.001, hole.x - xMin - 0.0002),
+            Math.max(0.001, xMax - hole.x - 0.0002),
+            Math.max(0.001, hole.z - zMin - 0.0002),
+            Math.max(0.001, zMax - hole.z - 0.0002)
+          );
           const hp = new THREE.Path();
-          hp.absarc(hole.x, hole.z, hole.r, 0, Math.PI * 2, true);
+          hp.absarc(hole.x, hole.z, maxR, 0, Math.PI * 2, true);
           shape.holes.push(hp);
         }
       }
@@ -175,7 +183,7 @@ export function buildTopPanelSection(ctx: SceneBuildContext, layout: TopLayoutDa
         if (hasSawCutout && xPos >= cutMinX - 0.035 && xPos <= cutMaxX + 0.035) sub(cutMinZ - 0.045, cutMaxZ + 0.045);
         if (hasRouterCutout && xPos >= rMinX - 0.035 && xPos <= rMaxX + 0.035) sub(rMinZ, rMaxZ);
         if (hasMiterCutout && xPos >= mCutMinX - 0.035 && xPos <= mCutMaxX + 0.035) sub(mCutMinZ - 0.035, mCutMaxZ + 0.035);
-        return segs.filter(([a, b]) => b - a >= 0.12);
+        return segs.filter(([a, b]) => b - a >= 0.04);
       };
 
       const transGrooves: Array<{ x: number; z0: number; z1: number }> = [];
@@ -183,6 +191,20 @@ export function buildTopPanelSection(ctx: SceneBuildContext, layout: TopLayoutDa
         for (const tr of zonedTransTracks) {
           for (const [sz0, sz1] of filterGrooveRangeZ(tr.x, tr.z0, tr.z1)) {
             transGrooves.push({ x: tr.x, z0: sz0, z1: sz1 });
+          }
+        }
+        // Inclui a fresagem das junções de 100 mm nos cruzamentos com os trilhos longitudinais
+        for (const gz of longGroovesZ) {
+          const xsAtCross = new Set<number>();
+          for (const tg of transGrooves) {
+            if (Math.abs(tg.z1 - (gz - 0.05)) < 0.008 || Math.abs(tg.z0 - (gz + 0.05)) < 0.008) {
+              xsAtCross.add(tg.x);
+            }
+          }
+          for (const tx of xsAtCross) {
+            for (const [sz0, sz1] of filterGrooveRangeZ(tx, gz - 0.05, gz + 0.05)) {
+              transGrooves.push({ x: tx, z0: sz0, z1: sz1 });
+            }
           }
         }
       } else if (isLShape) {
@@ -303,9 +325,39 @@ export function buildTopPanelSection(ctx: SceneBuildContext, layout: TopLayoutDa
     return out;
   };
 
-  let frontSegs: Array<[number, number]> = [[-L / 2, L / 2]];
+  const grooveMouthH = config.includeTTrack ? Math.max(0.004, totalTopH - 0.0095) : totalTopH;
+  const frontGroovesX: number[] = [];
+  const backGroovesX: number[] = [];
+  const sideGroovesZ: number[] = [];
+  if (config.includeTTrack) {
+    const showBackG = !isZoned || !hasMiterCutout || !miterIsRot90;
+    if (!isLShape) {
+      if (showBackG) sideGroovesZ.push(tTrackBackZ);
+      if (hasFrontLine) sideGroovesZ.push(tTrackFrontZ);
+      if (tTrackLayout === 'double_long') sideGroovesZ.push(tTrackMidZ);
+    }
+    if (isZoned) {
+      for (const tr of zonedTransTracks) {
+        if (tr.z0 <= -D / 2 + 0.01) backGroovesX.push(tr.x);
+        if (tr.z1 >= D / 2 - 0.01) frontGroovesX.push(tr.x);
+      }
+    }
+  }
+
+  const edgeBaseCornerR = Math.min(0.025, L * 0.45, D * 0.45);
+  const edgeBackCornerR = ovM <= 0 ? 0 : isBackOnlyOverhang ? Math.min(edgeBaseCornerR, ovM) : edgeBaseCornerR;
+  const edgeFrontCornerR = isBackOnlyOverhang || ovM <= 0 ? 0 : edgeBaseCornerR;
+
+  let frontSegs: Array<[number, number]> = [[-L / 2 + edgeFrontCornerR, L / 2 - edgeFrontCornerR]];
   if (hasSawCutout) frontSegs = subtractSpan(frontSegs, cutMinX, cutMaxX);
   if (hasMiterCutout && miterOpenFront) frontSegs = subtractSpan(frontSegs, mCutMinX, mCutMaxX);
+  for (const gx of frontGroovesX) {
+    frontSegs = subtractSpan(frontSegs, gx - 0.0095, gx + 0.0095);
+    const mouthEdge = new THREE.Mesh(new THREE.BoxGeometry(0.019, grooveMouthH, 0.0015), edgeMat);
+    mouthEdge.position.set(gx, grooveMouthH / 2, D / 2 + 0.0008);
+    ctx.tagHardware(mouthEdge, 'hw_edge_banding');
+    ctx.topGroup.add(mouthEdge);
+  }
   for (const [x0, x1] of frontSegs) {
     const segW = x1 - x0;
     const frontEdge = new THREE.Mesh(new THREE.BoxGeometry(segW, totalTopH, 0.0015), edgeMat);
@@ -315,9 +367,16 @@ export function buildTopPanelSection(ctx: SceneBuildContext, layout: TopLayoutDa
   }
 
   for (const sx of [-1, 1]) {
-    let sideSegs: Array<[number, number]> = [[-D / 2, D / 2]];
+    let sideSegs: Array<[number, number]> = [[-D / 2 + edgeBackCornerR, D / 2 - edgeFrontCornerR]];
     if (hasMiterCutout && ((sx < 0 && miterOpenLeft) || (sx > 0 && miterOpenRight))) {
       sideSegs = subtractSpan(sideSegs, mCutMinZ, mCutMaxZ);
+    }
+    for (const gz of sideGroovesZ) {
+      sideSegs = subtractSpan(sideSegs, gz - 0.0095, gz + 0.0095);
+      const mouthEdge = new THREE.Mesh(new THREE.BoxGeometry(0.0015, grooveMouthH, 0.019), edgeMat);
+      mouthEdge.position.set(sx * (L / 2 + 0.0008), grooveMouthH / 2, gz);
+      ctx.tagHardware(mouthEdge, 'hw_edge_banding');
+      ctx.topGroup.add(mouthEdge);
     }
     for (const [z0, z1] of sideSegs) {
       const sideEdge = new THREE.Mesh(new THREE.BoxGeometry(0.0015, totalTopH, z1 - z0), edgeMat);
@@ -327,8 +386,11 @@ export function buildTopPanelSection(ctx: SceneBuildContext, layout: TopLayoutDa
     }
   }
 
-  let rearSegs: Array<[number, number]> = [[-L / 2, L / 2]];
+  let rearSegs: Array<[number, number]> = [[-L / 2 + edgeBackCornerR, L / 2 - edgeBackCornerR]];
   if (hasMiterCutout && miterOpenBack) rearSegs = subtractSpan(rearSegs, mCutMinX, mCutMaxX);
+  for (const gx of backGroovesX) {
+    rearSegs = subtractSpan(rearSegs, gx - 0.0095, gx + 0.0095);
+  }
   for (const [x0, x1] of rearSegs) {
     const rearUhmw = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, Math.min(0.025, totalTopH), 0.002), uhmwMat);
     rearUhmw.position.set((x0 + x1) / 2, Math.min(0.0125, totalTopH / 2), -D / 2 - 0.001);

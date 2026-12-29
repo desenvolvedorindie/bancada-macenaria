@@ -89,7 +89,7 @@ export const SheetCutting2DPanel: React.FC<SheetCutting2DPanelProps> = ({
       }
     });
   };
-  const [visibleCategories, setVisibleCategories] = useState<Record<MachiningCategory, boolean>>({
+  const DEFAULT_VISIBLE_CATEGORIES: Record<MachiningCategory, boolean> = {
     box: true,
     dogHoles: true,
     tTrack: true,
@@ -100,9 +100,46 @@ export const SheetCutting2DPanel: React.FC<SheetCutting2DPanelProps> = ({
     wallHoles: true,
     shelfCuts: true,
     rounding: true
+  };
+  const SHEET_ELEMENTS_STORAGE_KEY = 'bancada_studio_sheet_elements_v1';
+  const [savedCategoriesBySheet, setSavedCategoriesBySheet] = useState<
+    Record<string, Partial<Record<MachiningCategory, boolean>>>
+  >(() => {
+    try {
+      const raw = localStorage.getItem(SHEET_ELEMENTS_STORAGE_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
   });
+  const sheetFilterKey = `${plan.groupKey}::${activeSheetIdx}`;
+  const visibleCategories: Record<MachiningCategory, boolean> = useMemo(
+    () => ({
+      ...DEFAULT_VISIBLE_CATEGORIES,
+      ...(savedCategoriesBySheet[sheetFilterKey] ?? {})
+    }),
+    [savedCategoriesBySheet, sheetFilterKey]
+  );
+  const updateSheetCategories = (next: Record<MachiningCategory, boolean>) => {
+    setSavedCategoriesBySheet((prev) => {
+      const updated = { ...prev, [sheetFilterKey]: next };
+      try {
+        localStorage.setItem(SHEET_ELEMENTS_STORAGE_KEY, JSON.stringify(updated));
+      } catch {
+        // ignore storage quota errors
+      }
+      return updated;
+    });
+  };
   const toggleCategory = (cat: MachiningCategory) =>
-    setVisibleCategories((prev) => ({ ...prev, [cat]: !prev[cat] }));
+    updateSheetCategories({ ...visibleCategories, [cat]: !visibleCategories[cat] });
+  const setAllCategories = (checked: boolean) => {
+    const next = { ...DEFAULT_VISIBLE_CATEGORIES };
+    (Object.keys(next) as MachiningCategory[]).forEach((k) => {
+      next[k] = checked;
+    });
+    updateSheetCategories(next);
+  };
   const [hoveredMachining, setHoveredMachining] = useState<HoveredMachiningInfo | null>(null);
   const [dragging, setDragging] = useState<{
     pieceId: string;
@@ -282,7 +319,14 @@ export const SheetCutting2DPanel: React.FC<SheetCutting2DPanelProps> = ({
         onAddBlankSheet={handleAddBlankSheet}
         onExportDxf={() => {
           if (currentSheet) {
-            downloadSheetDxf(projectName, localPlan.material, localPlan.thicknessMm, currentSheet, model);
+            downloadSheetDxf(
+              projectName,
+              localPlan.material,
+              localPlan.thicknessMm,
+              currentSheet,
+              model,
+              visibleCategories
+            );
           }
         }}
         onPrint={() => printSheetCuttingPlan(projectName, allPlans, unit)}
@@ -321,6 +365,7 @@ export const SheetCutting2DPanel: React.FC<SheetCutting2DPanelProps> = ({
         <SheetMachiningLegend
           visibleCategories={visibleCategories}
           onToggleCategory={toggleCategory}
+          onSetAllCategories={setAllCategories}
         />
       )}
 

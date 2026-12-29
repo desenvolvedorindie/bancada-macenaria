@@ -144,6 +144,10 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setGroupVisibility((prev) => ({ ...prev, [key]: !prev[key] }));
   }, []);
 
+  const setGroupVisibilityPatch = useCallback((patch: Partial<WorkbenchGroupVisibility>) => {
+    setGroupVisibility((prev) => ({ ...prev, ...patch }));
+  }, []);
+
   const resetGroupVisibility = useCallback(() => {
     setGroupVisibility(DEFAULT_GROUP_VISIBILITY);
   }, []);
@@ -478,6 +482,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setStressMap,
     groupVisibility,
     toggleGroupVisibility,
+    setGroupVisibilityPatch,
     resetGroupVisibility,
     cameraRequest,
     requestCamera

@@ -177,26 +177,26 @@ export function appendTopTracksAndDogHoles2D(
     };
     const filterTrackX2D = (yPos: number, baseIntervals: Array<[number, number]>) => {
       let res = baseIntervals;
-      if (hasSaw && yPos >= cutY0 - 35) {
+      if (hasSaw && !config.closeTableSawCutout && yPos >= cutY0 - 35) {
         res = subtractRange2D(res, cutX0, cutX1);
       }
       if (hasRouter && yPos >= routerCY - routerPlateD / 2 - 35 && yPos <= routerCY + routerPlateD / 2 + 35) {
         res = subtractRange2D(res, routerCX - routerPlateW / 2, routerCX + routerPlateW / 2);
       }
-      if (hasMiter && yPos >= mCutY0 - 35 && yPos <= mCutY1 + 35) {
+      if (hasMiter && !config.closeMiterCutout && yPos >= mCutY0 - 35 && yPos <= mCutY1 + 35) {
         res = subtractRange2D(res, mCutX0, mCutX1);
       }
-      return res.filter(([a, b]) => b - a >= 150);
+      return res.filter(([a, b]) => b - a >= 40);
     };
     const filterTrackY2D = (xPos: number, baseIntervals: Array<[number, number]>) => {
       let res = baseIntervals;
-      if (hasSaw && xPos >= cutX0 - 35 && xPos <= cutX1 + 35) {
+      if (hasSaw && !config.closeTableSawCutout && xPos >= cutX0 - 35 && xPos <= cutX1 + 35) {
         res = subtractRange2D(res, cutY0, D);
       }
       if (hasRouter && xPos >= routerCX - routerPlateW / 2 - 35 && xPos <= routerCX + routerPlateW / 2 + 35) {
         res = subtractRange2D(res, routerCY - routerPlateD / 2, routerCY + routerPlateD / 2);
       }
-      if (hasMiter && xPos >= mCutX0 - 35 && xPos <= mCutX1 + 35) {
+      if (hasMiter && !config.closeMiterCutout && xPos >= mCutX0 - 35 && xPos <= mCutX1 + 35) {
         res = subtractRange2D(res, mCutY0, mCutY1);
       }
       return res.filter(([a, b]) => b - a >= 40);

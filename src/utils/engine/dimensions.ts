@@ -209,37 +209,6 @@ export function computeDogHoleGridMm(
   const L = config.tableLengthMm;
   const D = config.tableDepthMm;
 
-  if (spacing === 96) {
-    const ovData = computeOverhangsMm(config, dims.wallLedgerH);
-    const minLeft = ovData.sideOv + dims.apronT + rDog + 8;
-    const minRight = ovData.sideOv + dims.apronT + rDog + 8;
-    const minFront = ovData.frontOv + dims.apronT + rDog + 8;
-    const minBack = ovData.backOv + dims.apronT + rDog + 8;
-    const requested = config.dogHoleEdgeGuideMm ?? 96;
-    const snap32 = (minV: number) => Math.max(requested, Math.min(256, Math.ceil(Math.max(64, minV) / 32) * 32));
-    const effRight = snap32(minRight);
-    const effFront = snap32(minFront);
-    const lastXMm = L / 2 - effRight;
-    const countX = Math.max(2, Math.floor((lastXMm - (-L / 2 + minLeft)) / 96) + 1);
-    const startXMm = lastXMm - (countX - 1) * 96;
-    const lastZMm = D / 2 - effFront;
-    const countZ = Math.max(1, Math.floor((lastZMm - (-D / 2 + minBack)) / 96) + 1);
-    const startZMm = lastZMm - (countZ - 1) * 96;
-    return {
-      spacing,
-      rDog,
-      countX,
-      countZ,
-      startXMm,
-      startZMm,
-      lastZMm,
-      distLeftCenterMm: Math.round(L / 2 + startXMm),
-      distRightCenterMm: Math.round(effRight),
-      distFrontCenterMm: Math.round(effFront),
-      distBackCenterMm: Math.round(D / 2 + startZMm)
-    };
-  }
-
   const dogMargin = config.dogHoleMarginMm ?? 55;
   const usableHalfX = Math.max(0, dims.frameL / 2 - dims.apronT - rDog - dogMargin);
   const usableHalfZ = Math.max(0, dims.frameD / 2 - dims.apronT - rDog - dogMargin);

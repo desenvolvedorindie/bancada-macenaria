@@ -222,6 +222,8 @@ export function applyAnimationAndTransformsImpl(p: AnimationApplyParams): number
     for (const ch of lowerShelfGroup.children) {
       if (ch.userData?.stowedCover) {
         ch.visible = t <= topRemoveEnd;
+      } else if (ch.userData?.deployedOnly) {
+        ch.visible = t >= shelfStart;
       }
     }
 
@@ -345,10 +347,50 @@ export function applyAnimationAndTransformsImpl(p: AnimationApplyParams): number
 
   topGroup.visible = groupVisibility.top;
   apronGroup.visible = groupVisibility.apron;
+  const showTTracks = groupVisibility.tTrack ?? true;
+  const showVise = groupVisibility.vise ?? true;
+  for (const grp of [topGroup, apronGroup]) {
+    grp.traverse((obj) => {
+      if (obj.name === 'hw_vise_group') {
+        obj.visible = showVise;
+        return;
+      }
+      const pk = obj.userData?.partKey;
+      if (typeof pk === 'string' && pk.startsWith('hw_ttrack')) {
+        obj.visible = showTTracks;
+      }
+    });
+  }
   leftLegPivot.visible = groupVisibility.leftLeg;
   rightLegPivot.visible = groupVisibility.rightLeg;
   centralStretcherMesh.visible = groupVisibility.stretchers;
-  wallMountGroup.visible = groupVisibility.wallMount;
+  const showWallBottom = groupVisibility.wallMount;
+  const showWallTop = groupVisibility.wallTop ?? true;
+  const showMultiboard = groupVisibility.multiboard ?? true;
+  const showChains = groupVisibility.chains ?? true;
+  wallMountGroup.visible = showWallBottom || showWallTop || showMultiboard || showChains;
+  for (const child of wallMountGroup.children) {
+    const pk = child.userData?.partKey;
+    if (pk === 'hw_multiboard' || child.name === 'hw_multiboard_holes') {
+      child.visible = showMultiboard;
+    } else if (
+      pk === 'hw_safety_chains' ||
+      pk === 'hw_safety_chain_hooks' ||
+      child.name === 'hw_safety_chains_shook' ||
+      child.name === 'hw_safety_chains_hook'
+    ) {
+      child.visible = showChains;
+    } else if (
+      child.userData?.wallSection === 'top' ||
+      pk === 'wall_ledger_back_top' ||
+      pk === 'wall_latch_block' ||
+      pk === 'hw_latches'
+    ) {
+      child.visible = showWallTop;
+    } else {
+      child.visible = showWallBottom;
+    }
+  }
 
   const exp = exploded ? 1 : 0;
   for (const item of explodedItems) {

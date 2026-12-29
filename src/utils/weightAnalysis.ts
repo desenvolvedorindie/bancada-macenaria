@@ -120,6 +120,7 @@ export function computeWeightAnalysis(
     'hw_ttrack',
     'hw_ttrack_corner',
     'hw_vise',
+    'hw_emergency_button',
     'hw_power_strip',
     'hw_edge_banding'
   ]);

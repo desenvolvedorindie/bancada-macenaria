@@ -4,7 +4,7 @@ import { computeWallLatchOffsetMm, getDogHoleSpacingMm } from '../../utils/engin
 import { computeApronDogHoleYFromTopMm, computeFrontApronDogHoleXsMm } from '../../utils/pieceMachining2D';
 import type { SceneBuildContext } from './sceneBuildTypes';
 import type { TopLayoutData } from './topLayoutComputed';
-import { addApronPowerStrip, buildApronPanelWithCuts, type PocketCutSpec } from './apronPanelBuilder';
+import { addApronEmergencyButton, buildApronPanelWithCuts, type PocketCutSpec } from './apronPanelBuilder';
 
 export function buildApronSection(ctx: SceneBuildContext, layout: TopLayoutData) {
   const { config, dims } = ctx.model;
@@ -228,8 +228,10 @@ export function buildApronSection(ctx: SceneBuildContext, layout: TopLayoutData)
           const segCx = curX + segLen / 2;
           curX += segLen;
 
+          const segId = `ttrack_apron_f_${p}_${Math.round(segCx * 1000)}`;
           const rail = new THREE.Mesh(new THREE.BoxGeometry(visualSegLen, 0.019, 0.0095), aluMat.clone());
           rail.position.set(segCx, frontTrackY, trackZ);
+          rail.userData.tTrackSegId = segId;
           ctx.tagPart(
             rail,
             'hw_ttrack',
@@ -385,8 +387,10 @@ export function buildApronSection(ctx: SceneBuildContext, layout: TopLayoutData)
           const segCz = curZ - segLen / 2;
           curZ -= segLen;
 
+          const segId = `ttrack_apron_s_${sign}_${p}_${Math.round(segCz * 1000)}`;
           const rail = new THREE.Mesh(new THREE.BoxGeometry(0.0095, 0.019, visualSegLen), aluMat.clone());
           rail.position.set(trackX, sideTrackY, segCz);
+          rail.userData.tTrackSegId = segId;
           ctx.tagPart(
             rail,
             'hw_ttrack',
@@ -484,8 +488,8 @@ export function buildApronSection(ctx: SceneBuildContext, layout: TopLayoutData)
     }
   }
 
-  // Régua elétrica 20A vertical com botão de emergência na quina frontal ao lado da Serra de Bancada
+  // Botão de emergência tipo cogumelo (caixa amarela CP1-E) na quina frontal ao lado da Serra de Bancada
   if (config.includeTableSaw && layout.hasSawCutout) {
-    addApronPowerStrip(ctx, layout.sawCenterX, frameL, frameD, apronH);
+    addApronEmergencyButton(ctx, layout.sawCenterX, frameL, frameD, apronH);
   }
 }

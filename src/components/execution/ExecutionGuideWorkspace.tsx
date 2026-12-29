@@ -56,10 +56,48 @@ export const ExecutionGuideWorkspace: React.FC = () => {
   const getCachedTtsUrl = (narration: string): Promise<string | null> => {
     const existing = audioCacheRef.current.get(narration);
     if (existing) return existing;
-    const p = fetchNeuralTtsBlobUrl(narration);
+    const p = fetchNeuralTtsBlobUrl(narration).then((url) => {
+      if (!url) audioCacheRef.current.delete(narration);
+      return url;
+    });
     audioCacheRef.current.set(narration, p);
     return p;
   };
+
+  // Preload do áudio neural de todos os conteúdos (slides) da fase ativa (e 1º slide da próxima fase)
+  useEffect(() => {
+    if (!activePhase || slides.length === 0) return;
+    let cancelled = false;
+
+    const orderedSlides = [
+      ...slides.slice(slideIdx),
+      ...slides.slice(0, slideIdx)
+    ];
+    const nextPhase = phases[Math.max(0, phases.findIndex((p) => p.id === activePhase.id)) + 1];
+    const nextFirstNarration = nextPhase ? buildLiveSlides(nextPhase)[0]?.narration : undefined;
+    const queue = [
+      ...orderedSlides.map((s) => s.narration),
+      ...(nextFirstNarration ? [nextFirstNarration] : [])
+    ];
+
+    const runPreload = async () => {
+      const concurrency = 2;
+      let cursor = 0;
+      const worker = async () => {
+        while (!cancelled && cursor < queue.length) {
+          const text = queue[cursor++];
+          if (!text) continue;
+          await getCachedTtsUrl(text);
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, () => worker()));
+    };
+
+    void runPreload();
+    return () => {
+      cancelled = true;
+    };
+  }, [activePhase, slides, slideIdx, phases]);
 
   useEffect(() => {
     if (!activePhase || slides.length === 0) return;

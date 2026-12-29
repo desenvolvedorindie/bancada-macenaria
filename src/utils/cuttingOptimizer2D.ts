@@ -8,6 +8,7 @@ export interface CutPiece2DInput {
   thicknessMm: number;
   material: string;
   canRotate?: boolean;
+  hasMachining?: boolean;
 }
 
 export interface PlacedPiece2D {
@@ -60,6 +61,7 @@ export interface CuttingOptions2D {
   kerfMm?: number;
   marginMm?: number;
   allowRotation?: boolean;
+  groupMachiningTogether?: boolean;
 }
 
 interface FreeRect {
@@ -121,8 +123,13 @@ export function optimizeCuttingPlan2D(
   const kerfMm = options?.kerfMm ?? 3;
   const marginMm = options?.marginMm ?? 10;
   const allowRotation = options?.allowRotation ?? true;
+  const groupMachiningTogether = options?.groupMachiningTogether ?? false;
 
   const sorted = [...pieces].sort((a, b) => {
+    if (groupMachiningTogether) {
+      const mDiff = (b.hasMachining ? 1 : 0) - (a.hasMachining ? 1 : 0);
+      if (mDiff !== 0) return mDiff;
+    }
     const areaDiff = b.lengthMm * b.widthMm - a.lengthMm * a.widthMm;
     if (Math.abs(areaDiff) > 100) return areaDiff;
     return Math.max(b.lengthMm, b.widthMm) - Math.max(a.lengthMm, a.widthMm);

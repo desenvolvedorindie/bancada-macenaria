@@ -63,16 +63,28 @@ export function buildEdgeUhmwAndPowerHardware(
       defaultUnitPriceBRL: 14
     },
     ...(includeTableSaw
-      ? [{
-          id: 'hw_power_strip',
-          name: 'Régua Elétrica 20A (4–6 Tomadas) + Botão Emergência',
-          category: 'Extras' as const,
-          spec: 'Fixada verticalmente na quina frontal ao lado da Serra de Bancada GTS 254',
-          qty: 1,
-          unit: 'un',
-          unitWeightKg: 0.85,
-          defaultUnitPriceBRL: 135
-        }]
+      ? [
+          {
+            id: 'hw_emergency_button',
+            name: 'Botão de Emergência Cogumelo c/ Caixa Amarela (CP1-E)',
+            category: 'Extras' as const,
+            spec: 'Caixa amarela c/ cogumelo vermelho na quina frontal ao lado da Serra de Bancada (corta alimentação geral)',
+            qty: 1,
+            unit: 'un',
+            unitWeightKg: 0.25,
+            defaultUnitPriceBRL: 45
+          },
+          {
+            id: 'hw_power_strip',
+            name: 'Régua Elétrica 20A (4–6 Tomadas)',
+            category: 'Extras' as const,
+            spec: 'Posicionada sobre a prateleira inferior (alimentação controlada pelo botão de emergência)',
+            qty: 1,
+            unit: 'un',
+            unitWeightKg: 0.65,
+            defaultUnitPriceBRL: 95
+          }
+        ]
       : [])
   ];
 }

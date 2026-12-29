@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BenchGeometryModel } from '../types/workbench';
 import { computeBenchTiltPose } from '../utils/tiltKinematics';
+import { computeTopLayoutData } from './builders/topLayoutComputed';
 import { getWallStripLayoutMm } from '../utils/engine/dimensions';
 
 function createLabelSprite(text: string, bgColor = '#0f172a', textColor = '#38bdf8'): THREE.Sprite {
@@ -235,6 +236,27 @@ export function buildDimensionsGroup(
           0xfb923c,
           '#fdba74'
         );
+      }
+    }
+
+    // Cota de distância entre os 2 T-Tracks da Tupia (quando por zona)
+    if (model.config.includeTTrack) {
+      const topLayout = computeTopLayoutData(model);
+      if (topLayout.isZoned && topLayout.hasRouterCutout) {
+        const leftTrack = topLayout.zonedTransTracks.find((t) => t.label.includes('Esq. Tupia'));
+        const rightTrack = topLayout.zonedTransTracks.find((t) => t.label.includes('Dir. Tupia'));
+        if (leftTrack && rightTrack && rightTrack.x > leftTrack.x + 0.02) {
+          const distMm = Math.round((rightTrack.x - leftTrack.x) * 1000);
+          const dimZ = openPose.benchZ + Math.max(-D / 2 + 0.14, Math.min(D / 2 - 0.14, topLayout.routerCenterZ - 0.16));
+          addDimLine(
+            group,
+            new THREE.Vector3(leftTrack.x, topH + 0.04, dimZ),
+            new THREE.Vector3(rightTrack.x, topH + 0.04, dimZ),
+            `T-Tracks = ${distMm} mm`,
+            0xf43f5e,
+            '#fb7185'
+          );
+        }
       }
     }
   }

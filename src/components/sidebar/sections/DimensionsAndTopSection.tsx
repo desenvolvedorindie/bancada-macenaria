@@ -276,7 +276,7 @@ export const DimensionsAndTopSection: React.FC<DimensionsAndTopSectionProps> = (
             ))}
           </div>
           <label className="field-label" style={{ marginTop: 8 }}>
-            Espaçamento da Malha (Gabarito)
+            Espaçamento da Malha (CNC)
           </label>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 6 }}>
             <button
@@ -284,7 +284,7 @@ export const DimensionsAndTopSection: React.FC<DimensionsAndTopSectionProps> = (
               style={{ fontSize: 11, padding: '5px 6px' }}
               onClick={() => updateConfig({ dogHoleSpacingMm: 96 })}
             >
-              96 × 96 mm (MFT / Goingmake)
+              96 × 96 mm (Padrão MFT)
             </button>
           </div>
           <label className="toggle-row" style={{ marginTop: 6 }}>
@@ -295,32 +295,14 @@ export const DimensionsAndTopSection: React.FC<DimensionsAndTopSectionProps> = (
               onChange={(e) => updateConfig({ includeFrontApronDogHoles: e.target.checked })}
             />
           </label>
-          {getDogHoleSpacingMm(cfg) === 96 ? (
-            <div style={{ marginTop: 8 }}>
-              <label className="field-label">Distância da Borda ao 1º Furo (Ref. Frente/Dir. • Goingmake)</label>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4 }}>
-                {([64, 96, 128, 160, 192, 224, 256] as const).map((ed) => (
-                  <button
-                    key={ed}
-                    className={`btn ${(cfg.dogHoleEdgeGuideMm ?? 96) === ed ? 'active' : ''}`}
-                    style={{ fontSize: 11, padding: '4px 4px' }}
-                    onClick={() => updateConfig({ dogHoleEdgeGuideMm: ed })}
-                  >
-                    {ed} mm
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : (
-            <SliderField
-              label="Margem da Borda (Dog Holes)"
-              value={cfg.dogHoleMarginMm ?? 55}
-              min={0}
-              max={150}
-              step={5}
-              onChange={(v) => updateConfig({ dogHoleMarginMm: v })}
-            />
-          )}
+          <SliderField
+            label="Margem da Borda (Dog Holes)"
+            value={cfg.dogHoleMarginMm ?? 55}
+            min={0}
+            max={150}
+            step={5}
+            onChange={(v) => updateConfig({ dogHoleMarginMm: v })}
+          />
           {(() => {
             const frameOffsetZ = cfg.overhangMode === 'back_only' ? cfg.overhangMm / 2 : 0;
             const dogGrid = computeDogHoleGridMm(cfg, model.dims, frameOffsetZ);

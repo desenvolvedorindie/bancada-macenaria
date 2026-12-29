@@ -65,6 +65,7 @@ export interface WorkbenchContextValue {
   setStressMap: (v: boolean) => void;
   groupVisibility: WorkbenchGroupVisibility;
   toggleGroupVisibility: (key: WorkbenchGroupKey) => void;
+  setGroupVisibilityPatch: (patch: Partial<WorkbenchGroupVisibility>) => void;
   resetGroupVisibility: () => void;
   cameraRequest: { preset: CameraPreset; seq: number } | null;
   requestCamera: (preset: CameraPreset) => void;
@@ -80,5 +81,10 @@ export const DEFAULT_GROUP_VISIBILITY: WorkbenchGroupVisibility = {
   wallMount: true,
   tableSaw: true,
   router: true,
-  miterSaw: true
+  miterSaw: true,
+  tTrack: true,
+  vise: true,
+  multiboard: true,
+  chains: true,
+  wallTop: true
 };

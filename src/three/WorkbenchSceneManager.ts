@@ -101,11 +101,18 @@ export class WorkbenchSceneManager {
     wallMount: true,
     tableSaw: true,
     router: true,
-    miterSaw: true
+    miterSaw: true,
+    tTrack: true,
+    vise: true,
+    multiboard: true,
+    chains: true,
+    wallTop: true
   };
   private isLightTheme = false;
   private selectedPartKey: string | null = null;
   private hoveredPartKey: string | null = null;
+  private hoveredTTrackSegId: string | null = null;
+  private hoverTTrackOutline: THREE.LineSegments | null = null;
 
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
@@ -372,11 +379,48 @@ export class WorkbenchSceneManager {
   }
 
   private applyHighlights() {
-    if (this.isParts3DMode) {
-      applyMeshHighlights(this.lineupSelectableMeshes, this.selectedPartKey, this.hoveredPartKey, this.lineupEmissive);
-    } else {
-      applyMeshHighlights(this.selectableMeshes, this.selectedPartKey, this.hoveredPartKey, this.originalEmissive);
+    const meshes = this.isParts3DMode ? this.lineupSelectableMeshes : this.selectableMeshes;
+    const emissiveMap = this.isParts3DMode ? this.lineupEmissive : this.originalEmissive;
+    applyMeshHighlights(meshes, this.selectedPartKey, this.hoveredPartKey, emissiveMap, this.hoveredTTrackSegId);
+    this.updateHoverTTrackOutline(meshes);
+  }
+
+  private clearHoverTTrackOutline() {
+    if (!this.hoverTTrackOutline) return;
+    this.scene.remove(this.hoverTTrackOutline);
+    this.hoverTTrackOutline.geometry.dispose();
+    (this.hoverTTrackOutline.material as THREE.Material).dispose();
+    this.hoverTTrackOutline = null;
+  }
+
+  private updateHoverTTrackOutline(meshes: THREE.Mesh[]) {
+    this.clearHoverTTrackOutline();
+    if (!this.hoveredTTrackSegId) return;
+    const box = new THREE.Box3();
+    let hasAny = false;
+    for (const m of meshes) {
+      if (m.userData.tTrackSegId !== this.hoveredTTrackSegId || !m.visible) continue;
+      box.expandByObject(m);
+      hasAny = true;
     }
+    if (!hasAny || box.isEmpty()) return;
+    box.expandByScalar(0.002);
+    const size = new THREE.Vector3();
+    const center = new THREE.Vector3();
+    box.getSize(size);
+    box.getCenter(center);
+    const edges = new THREE.EdgesGeometry(new THREE.BoxGeometry(size.x, size.y, size.z));
+    const mat = new THREE.LineBasicMaterial({
+      color: 0xfef08a,
+      depthTest: false,
+      transparent: true,
+      opacity: 0.98
+    });
+    const outline = new THREE.LineSegments(edges, mat);
+    outline.position.copy(center);
+    outline.renderOrder = 25;
+    this.scene.add(outline);
+    this.hoverTTrackOutline = outline;
   }
 
   public setParts3DState(enabled: boolean, filter: Parts3DGroupFilter, groupMode: Parts3DGroupMode, cutting: ProjectCuttingSummary) {
@@ -425,8 +469,9 @@ export class WorkbenchSceneManager {
 
   private handlePointerMove = (e: PointerEvent) => {
     if (this.ruler.isActive) {
-      if (this.hoveredPartKey !== null) {
+      if (this.hoveredPartKey !== null || this.hoveredTTrackSegId !== null) {
         this.hoveredPartKey = null;
+        this.hoveredTTrackSegId = null;
         this.applyHighlights();
       }
       this.callbacks.onHoverPart?.(null);
@@ -437,8 +482,10 @@ export class WorkbenchSceneManager {
     const hit = this.raycastPointer(e);
     if (hit && hit.userData.partKey) {
       const key = hit.userData.partKey as string;
-      if (this.hoveredPartKey !== key) {
+      const segId = (hit.userData.tTrackSegId as string | undefined) ?? null;
+      if (this.hoveredPartKey !== key || this.hoveredTTrackSegId !== segId) {
         this.hoveredPartKey = key;
+        this.hoveredTTrackSegId = segId;
         this.applyHighlights();
       }
       this.renderer.domElement.style.cursor = 'pointer';
@@ -457,8 +504,9 @@ export class WorkbenchSceneManager {
         screenY: e.clientY
       });
     } else {
-      if (this.hoveredPartKey !== null) {
+      if (this.hoveredPartKey !== null || this.hoveredTTrackSegId !== null) {
         this.hoveredPartKey = null;
+        this.hoveredTTrackSegId = null;
         this.applyHighlights();
       }
       this.renderer.domElement.style.cursor = 'grab';
@@ -483,8 +531,9 @@ export class WorkbenchSceneManager {
 
   private handlePointerLeave = () => {
     if (this.ruler.isActive) this.ruler.handleMouseLeave();
-    if (this.hoveredPartKey !== null) {
+    if (this.hoveredPartKey !== null || this.hoveredTTrackSegId !== null) {
       this.hoveredPartKey = null;
+      this.hoveredTTrackSegId = null;
       this.applyHighlights();
     }
     this.callbacks.onHoverPart?.(null);

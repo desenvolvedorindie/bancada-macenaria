@@ -11,8 +11,8 @@ import {
 } from 'lucide-react';
 import { SidebarResizer } from '../layout/SidebarResizer';
 import { useWorkbench } from '../../context/WorkbenchContext';
-import { WorkbenchGroupKey } from '../../types/workbench';
 import { computeBenchMachiningSummary } from '../../utils/pieceMachining2D';
+import { PartsVisibilityTree } from './PartsVisibilityTree';
 
 export const InspectorPanel: React.FC<{ visible: boolean }> = ({ visible }) => {
   const {
@@ -32,6 +32,7 @@ export const InspectorPanel: React.FC<{ visible: boolean }> = ({ visible }) => {
     setStressMap,
     groupVisibility,
     toggleGroupVisibility,
+    setGroupVisibilityPatch,
     resetGroupVisibility
   } = useWorkbench();
 
@@ -216,47 +217,15 @@ export const InspectorPanel: React.FC<{ visible: boolean }> = ({ visible }) => {
         </div>
 
         {/* Ocultar/Exibir Grupos da Bancada para Inspeção Interna */}
-        <div className="card">
-          <div className="card-title">
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-              <Eye size={13} /> Partes da Bancada
-            </span>
-            {Object.values(groupVisibility).some((v) => !v) && (
-              <button
-                className="btn"
-                style={{ padding: '2px 7px', fontSize: 11 }}
-                onClick={resetGroupVisibility}
-              >
-                Mostrar Tudo
-              </button>
-            )}
-          </div>
-          {(
-            [
-              { key: 'top', label: 'Tampo Principal', show: true },
-              { key: 'apron', label: 'Quadro Estrutural', show: true },
-              { key: 'leftLeg', label: 'Pernas Esquerda', show: true },
-              { key: 'rightLeg', label: 'Pernas Direita', show: true },
-              { key: 'stretchers', label: 'Travessas Longitudinais', show: true },
-              { key: 'lowerShelf', label: 'Prateleira Inferior', show: model.config.includeLowerShelf },
-              { key: 'wallMount', label: 'Fixação na Parede', show: true },
-              { key: 'tableSaw', label: 'Serra de Bancada', show: model.config.includeTableSaw },
-              { key: 'router', label: 'Tupia Invertida', show: model.config.includeRouterTable },
-              { key: 'miterSaw', label: 'Serra de Esquadria', show: model.config.includeMiterSaw }
-            ] as Array<{ key: WorkbenchGroupKey; label: string; show: boolean }>
-          )
-            .filter((item) => item.show)
-            .map((item) => (
-              <label key={item.key} className="toggle-row">
-                <span>{item.label}</span>
-                <input
-                  type="checkbox"
-                  checked={groupVisibility[item.key]}
-                  onChange={() => toggleGroupVisibility(item.key)}
-                />
-              </label>
-            ))}
-        </div>
+        <PartsVisibilityTree
+          config={model.config}
+          groupVisibility={groupVisibility}
+          selectedPartKey={selectedPartKey}
+          onSelectPartKey={setSelectedPartKey}
+          onToggleGroupVisibility={toggleGroupVisibility}
+          onSetGroupVisibilityPatch={setGroupVisibilityPatch}
+          onResetGroupVisibility={resetGroupVisibility}
+        />
 
         {/* Resumo de Furos & Usinagens */}
         <div className="card">
@@ -318,8 +287,8 @@ export const InspectorPanel: React.FC<{ visible: boolean }> = ({ visible }) => {
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
                     {part.qty}× {part.label}
                   </span>
-                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10.5, opacity: 0.85 }}>
-                    {part.lengthMm}mm
+                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10.5, opacity: 0.85, whiteSpace: 'nowrap', flexShrink: 0 }}>
+                    {Math.round(part.lengthMm)}×{Math.round(part.widthMm)} mm
                   </span>
                 </button>
               );

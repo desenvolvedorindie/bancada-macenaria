@@ -29,6 +29,7 @@ export function resolveSheetSettingsForGroup(
   sheetKerfMm: number;
   sheetMarginMm: number;
   allowRotation: boolean;
+  groupMachiningTogether: boolean;
 } {
   const ov = groupKey ? settings.sheetGroupOverrides?.[groupKey] : undefined;
   const sheetStandard = ov?.sheetStandard ?? settings.sheetStandard;
@@ -37,6 +38,7 @@ export function resolveSheetSettingsForGroup(
   const sheetKerfMm = ov?.sheetKerfMm ?? settings.sheetKerfMm;
   const sheetMarginMm = ov?.sheetMarginMm ?? settings.sheetMarginMm;
   const allowRotation = ov?.allowRotation ?? true;
+  const groupMachiningTogether = ov?.groupMachiningTogether ?? false;
 
   let widthMm = 2440;
   let heightMm = 1220;
@@ -59,7 +61,8 @@ export function resolveSheetSettingsForGroup(
     heightMm,
     sheetKerfMm,
     sheetMarginMm,
-    allowRotation
+    allowRotation,
+    groupMachiningTogether
   };
 }
 
@@ -261,6 +264,21 @@ export function computeAllCuttingPlans(
       }
       const entry = sheetMap.get(key)!;
       for (let i = 0; i < part.qty; i++) {
+        const hasMachining = getPieceMachining2D(
+          part.key,
+          i,
+          part.lengthMm,
+          part.widthMm,
+          model.config,
+          model.dims
+        ).some(
+          (s) =>
+            s.category === 'dogHoles' ||
+            s.category === 'tTrack' ||
+            s.category === 'router' ||
+            s.category === 'tableSaw' ||
+            s.category === 'miterSaw'
+        );
         entry.pieces.push({
           id: `${part.key}_${i}`,
           pieceKey: part.key,
@@ -270,7 +288,8 @@ export function computeAllCuttingPlans(
           widthMm: part.widthMm,
           thicknessMm: part.thicknessMm,
           material: part.material,
-          canRotate: true
+          canRotate: true,
+          hasMachining
         });
       }
     } else {
@@ -324,7 +343,8 @@ export function computeAllCuttingPlans(
         sheetHeightMm: groupSheet.heightMm,
         kerfMm: groupSheet.sheetKerfMm,
         marginMm: groupSheet.sheetMarginMm,
-        allowRotation: groupSheet.allowRotation
+        allowRotation: groupSheet.allowRotation,
+        groupMachiningTogether: groupSheet.groupMachiningTogether
       })
     );
   }

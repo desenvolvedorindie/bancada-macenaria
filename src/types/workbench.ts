@@ -265,6 +265,7 @@ export interface SheetGroupOverride {
   sheetKerfMm?: number;
   sheetMarginMm?: number;
   allowRotation?: boolean;
+  groupMachiningTogether?: boolean;
 }
 
 export interface BarGroupOverride {
@@ -327,6 +328,11 @@ export type WorkbenchGroupKey =
   | 'wallMount'
   | 'tableSaw'
   | 'router'
-  | 'miterSaw';
+  | 'miterSaw'
+  | 'tTrack'
+  | 'vise'
+  | 'multiboard'
+  | 'chains'
+  | 'wallTop';
 
 export type WorkbenchGroupVisibility = Record<WorkbenchGroupKey, boolean>;

@@ -2,6 +2,121 @@ import * as THREE from 'three';
 import type { SceneBuildContext } from './sceneBuildTypes';
 import type { TopLayoutData } from './topLayoutComputed';
 
+function addCoverTopWithTracksAndHoles(
+  ctx: SceneBuildContext,
+  layout: TopLayoutData,
+  targetGroup: THREE.Group,
+  opts: {
+    x0: number;
+    x1: number;
+    z0: number;
+    z1: number;
+    effTopTM: number;
+    holes: Array<{ x: number; z: number; r: number }>;
+    partKey: string;
+    label: string;
+    dimLabel: string;
+  }
+): void {
+  const { config } = ctx.model;
+  const { x0, x1, z0, z1, effTopTM, holes, partKey, label, dimLabel } = opts;
+  const cutCenterX = (x0 + x1) / 2;
+  const cutCenterZ = (z0 + z1) / 2;
+  const coverW = Math.max(0.12, x1 - x0);
+  const coverD = Math.max(0.12, z1 - z0);
+  const coverMatTop = ctx.makeTopMat();
+
+  const grooveRects: Array<[number, number, number, number]> = [];
+  if (config.includeTTrack) {
+    const showBack = !layout.isZoned || !layout.hasMiterCutout || !layout.miterIsRot90;
+    const hLines: number[] = [];
+    if (showBack) hLines.push(layout.tTrackBackZ);
+    if (layout.hasFrontLine) hLines.push(layout.tTrackFrontZ);
+    if (layout.tTrackLayout === 'double_long') hLines.push(layout.tTrackMidZ);
+    for (const gz of hLines) {
+      if (gz + 0.0095 > z0 + 0.001 && gz - 0.0095 < z1 - 0.001) {
+        grooveRects.push([x0, x1, Math.max(z0, gz - 0.0095), Math.min(z1, gz + 0.0095)]);
+      }
+    }
+    const vLines: Array<{ x: number; zA: number; zB: number }> = [];
+    if (layout.isZoned) {
+      for (const tr of layout.zonedTransTracks) vLines.push({ x: tr.x, zA: tr.z0, zB: tr.z1 });
+    } else if (layout.isLShape) {
+      for (const sx of [layout.transLeftX, layout.transRightX]) {
+        vLines.push({ x: sx, zA: layout.tTrackBackZ - 0.0095, zB: layout.tTrackFrontZ + 0.0095 });
+      }
+    }
+    for (const vl of vLines) {
+      if (vl.x + 0.0095 > x0 + 0.001 && vl.x - 0.0095 < x1 - 0.001 && vl.zB > z0 + 0.001 && vl.zA < z1 - 0.001) {
+        grooveRects.push([Math.max(x0, vl.x - 0.0095), Math.min(x1, vl.x + 0.0095), Math.max(z0, vl.zA), Math.min(z1, vl.zB)]);
+      }
+    }
+  }
+
+  const dadoDepth = grooveRects.length > 0 ? Math.min(0.0095, Math.max(0.002, effTopTM - 0.005)) : 0;
+  const baseH = effTopTM - dadoDepth;
+
+  const extrudeCell = (cx0: number, cx1: number, cz0: number, cz1: number, h: number, yPos: number) => {
+    const cw = cx1 - cx0;
+    const cd = cz1 - cz0;
+    if (cw < 0.002 || cd < 0.002) return;
+    const ccx = (cx0 + cx1) / 2;
+    const ccz = (cz0 + cz1) / 2;
+    const s = new THREE.Shape();
+    s.moveTo(-cw / 2, -cd / 2);
+    s.lineTo(cw / 2, -cd / 2);
+    s.lineTo(cw / 2, cd / 2);
+    s.lineTo(-cw / 2, cd / 2);
+    s.closePath();
+    if (config.includeDogHoles && holes.length > 0) {
+      for (const dh of holes) {
+        const lx = dh.x - ccx;
+        const lz = dh.z - ccz;
+        if (Math.abs(lx) + dh.r <= cw / 2 && Math.abs(lz) + dh.r <= cd / 2) {
+          const hp = new THREE.Path();
+          hp.absarc(lx, lz, dh.r, 0, Math.PI * 2, true);
+          s.holes.push(hp);
+        }
+      }
+    }
+    const geo = new THREE.ExtrudeGeometry(s, { depth: h, bevelEnabled: false, curveSegments: 14 });
+    geo.rotateX(Math.PI / 2);
+    geo.translate(0, h / 2, 0);
+    const mesh = new THREE.Mesh(geo, coverMatTop);
+    mesh.position.set(ccx, yPos, ccz);
+    ctx.tagPart(mesh, partKey, label, 'Tampo', dimLabel, config.topMaterial);
+    targetGroup.add(mesh);
+  };
+
+  extrudeCell(cutCenterX - coverW / 2, cutCenterX + coverW / 2, cutCenterZ - coverD / 2, cutCenterZ + coverD / 2, baseH, baseH / 2);
+
+  if (dadoDepth > 0.001) {
+    let cells: Array<[number, number, number, number]> = [[x0, x1, z0, z1]];
+    for (const [rx0, rx1, rz0, rz1] of grooveRects) {
+      const next: Array<[number, number, number, number]> = [];
+      for (const [ax0, ax1, az0, az1] of cells) {
+        if (rx1 <= ax0 + 0.0005 || rx0 >= ax1 - 0.0005 || rz1 <= az0 + 0.0005 || rz0 >= az1 - 0.0005) {
+          next.push([ax0, ax1, az0, az1]);
+        } else {
+          if (rx0 - ax0 > 0.002) next.push([ax0, rx0, az0, az1]);
+          if (ax1 - rx1 > 0.002) next.push([rx1, ax1, az0, az1]);
+          const midX0 = Math.max(ax0, rx0);
+          const midX1 = Math.min(ax1, rx1);
+          if (midX1 - midX0 > 0.002) {
+            if (rz0 - az0 > 0.002) next.push([midX0, midX1, az0, rz0]);
+            if (az1 - rz1 > 0.002) next.push([midX0, midX1, rz1, az1]);
+          }
+        }
+      }
+      cells = next;
+    }
+    const dadoY = baseH + dadoDepth / 2;
+    for (const [cx0, cx1, cz0, cz1] of cells) {
+      extrudeCell(cx0, cx1, cz0, cz1, dadoDepth, dadoY);
+    }
+  }
+}
+
 /** Constrói a base elevatória removível e o recorte reaproveitado do tampo (com Dog Holes) para fechar o nicho da esquadria. */
 export function buildMiterCoverAssembly(
   ctx: SceneBuildContext,
@@ -56,37 +171,17 @@ export function buildMiterCoverAssembly(
   );
   coverGroup.add(coverBottom);
 
-  const coverShape = new THREE.Shape();
-  coverShape.moveTo(-coverW / 2, -coverD / 2);
-  coverShape.lineTo(coverW / 2, -coverD / 2);
-  coverShape.lineTo(coverW / 2, coverD / 2);
-  coverShape.lineTo(-coverW / 2, coverD / 2);
-  coverShape.closePath();
-  if (config.includeDogHoles && miterCoverDogHolePoints.length > 0) {
-    for (const dh of miterCoverDogHolePoints) {
-      const lx = dh.x - cutCenterX;
-      const lz = dh.z - cutCenterZ;
-      if (Math.abs(lx) + dh.r <= coverW / 2 && Math.abs(lz) + dh.r <= coverD / 2) {
-        const hp = new THREE.Path();
-        hp.absarc(lx, lz, dh.r, 0, Math.PI * 2, true);
-        coverShape.holes.push(hp);
-      }
-    }
-  }
-  const coverGeo = new THREE.ExtrudeGeometry(coverShape, { depth: effTopTM, bevelEnabled: false, curveSegments: 14 });
-  coverGeo.rotateX(Math.PI / 2);
-  coverGeo.translate(0, effTopTM / 2, 0);
-  const coverTop = new THREE.Mesh(coverGeo, coverMatTop);
-  coverTop.position.set(cutCenterX, effTopTM / 2, cutCenterZ);
-  ctx.tagPart(
-    coverTop,
-    'miter_cover_top',
-    'Tampa de Fechamento (Recorte Reaproveitado do Tampo)',
-    'Tampo',
-    `${Math.round(coverW * 1000)} × ${Math.round(coverD * 1000)} × ${dims.effectiveTopT} mm`,
-    config.topMaterial
-  );
-  coverGroup.add(coverTop);
+  addCoverTopWithTracksAndHoles(ctx, layout, coverGroup, {
+    x0,
+    x1,
+    z0,
+    z1,
+    effTopTM,
+    holes: miterCoverDogHolePoints,
+    partKey: 'miter_cover_top',
+    label: 'Tampa de Fechamento (Recorte Reaproveitado do Tampo)',
+    dimLabel: `${Math.round(coverW * 1000)} × ${Math.round(coverD * 1000)} × ${dims.effectiveTopT} mm`
+  });
 
   if (miterOpenBack) {
     const coverUhmw = new THREE.Mesh(
@@ -165,37 +260,17 @@ export function buildSawCoverAssembly(ctx: SceneBuildContext, layout: TopLayoutD
   );
   coverGroup.add(coverBottom);
 
-  const coverShape = new THREE.Shape();
-  coverShape.moveTo(-coverW / 2, -coverD / 2);
-  coverShape.lineTo(coverW / 2, -coverD / 2);
-  coverShape.lineTo(coverW / 2, coverD / 2);
-  coverShape.lineTo(-coverW / 2, coverD / 2);
-  coverShape.closePath();
-  if (config.includeDogHoles && sawCoverDogHolePoints.length > 0) {
-    for (const dh of sawCoverDogHolePoints) {
-      const lx = dh.x - cutCenterX;
-      const lz = dh.z - cutCenterZ;
-      if (Math.abs(lx) + dh.r <= coverW / 2 && Math.abs(lz) + dh.r <= coverD / 2) {
-        const hp = new THREE.Path();
-        hp.absarc(lx, lz, dh.r, 0, Math.PI * 2, true);
-        coverShape.holes.push(hp);
-      }
-    }
-  }
-  const coverGeo = new THREE.ExtrudeGeometry(coverShape, { depth: effTopTM, bevelEnabled: false, curveSegments: 14 });
-  coverGeo.rotateX(Math.PI / 2);
-  coverGeo.translate(0, effTopTM / 2, 0);
-  const coverTop = new THREE.Mesh(coverGeo, ctx.makeTopMat());
-  coverTop.position.set(cutCenterX, effTopTM / 2, cutCenterZ);
-  ctx.tagPart(
-    coverTop,
-    'saw_cover_top',
-    'Tampa de Fechamento (Recorte Reaproveitado da Serra)',
-    'Tampo',
-    `${Math.round(coverW * 1000)} × ${Math.round(coverD * 1000)} × ${dims.effectiveTopT} mm`,
-    config.topMaterial
-  );
-  coverGroup.add(coverTop);
+  addCoverTopWithTracksAndHoles(ctx, layout, coverGroup, {
+    x0: sx0,
+    x1: sx1,
+    z0: sz0,
+    z1: sz1,
+    effTopTM,
+    holes: sawCoverDogHolePoints,
+    partKey: 'saw_cover_top',
+    label: 'Tampa de Fechamento (Recorte Reaproveitado da Serra)',
+    dimLabel: `${Math.round(coverW * 1000)} × ${Math.round(coverD * 1000)} × ${dims.effectiveTopT} mm`
+  });
 
   const sawFrontEdge = new THREE.Mesh(
     new THREE.BoxGeometry(coverW, effTopTM, 0.0015),
